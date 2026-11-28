@@ -60,7 +60,7 @@ function StatusPill({ status }: { status: OfficeStatus }) {
   )
 }
 
-type Decision = 'hl' | 'ghl' | 'identified' | 'no' | 'submit' | 'hold' | 'retry' | 'buy' | 'build' | 'publish' | 'connect' | 'send'
+type Decision = 'hl' | 'ghl' | 'identified' | 'no' | 'submit' | 'hold' | 'retry' | 'buy' | 'build' | 'publish' | 'connect' | 'send' | 'add'
 /** Answers that leave things as they are (shown quietly). */
 const quiet = (d: Decision) => d === 'no' || d === 'hold'
 type Answer = { decision: Decision; text: string }
@@ -70,6 +70,8 @@ const BTN_SECONDARY = 'inline-flex items-center gap-1.5 rounded-lg border border
 const BTN_GHOST = 'inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[12px] font-medium text-zinc-400 transition hover:bg-white/5 hover:text-zinc-200 disabled:opacity-40'
 /** Hide / Show again: small, so it never looks like an answer. */
 const HIDE_BTN = 'inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-zinc-500 transition hover:bg-white/5 hover:text-zinc-200'
+/** Forge's photo question shows this many photos until "+N more" is pressed. */
+const THUMBS_SHOWN = 12
 
 /**
  * A bot's question waiting for an answer. Echo asking where to get a new
@@ -110,15 +112,20 @@ function ApprovalCard({
   const color = bot?.color ?? '#f472b6'
   const locked = demo || !canAnswer || !!busy || !!done
   const spin = (d: string) => busy === d && <Loader2 className="h-3.5 w-3.5 animate-spin" />
+  // Forge's photo question: the photos it shows, the ones tapped to leave out, and whether all of them show.
+  const photos = a.kind === 'photos' ? (a.photos ?? []) : []
+  const [left, setLeft] = useState<string[]>([])
+  const [allPhotos, setAllPhotos] = useState(false)
+  const keep = photos.filter((p) => !left.includes(p.id)).length
 
-  async function answer(decision: Decision, name?: string) {
+  async function answer(decision: Decision, name?: string, extra?: Record<string, unknown>) {
     setBusy(name ? `buy:${name}` : decision)
     setErr(null)
     try {
       const res = await fetch('/api/office/approvals', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: a.id, kind: a.kind, decision, ...(name ? { name } : {}) }),
+        body: JSON.stringify({ id: a.id, kind: a.kind, decision, ...(name ? { name } : {}), ...(extra ?? {}) }),
       })
       const out = (await res.json().catch(() => ({}))) as { error?: string; detail?: string | null }
       if (!res.ok) throw new Error(out.error || `HTTP ${res.status}`)
@@ -180,6 +187,46 @@ function ApprovalCard({
           <p className="mt-0.5 text-[13px] font-medium leading-snug text-zinc-100">{a.question}</p>
           <p className="mt-1 text-[11px] leading-snug text-zinc-500">{a.note}</p>
           {a.detail && <p className="mt-1.5 rounded-md bg-amber-400/10 px-2 py-1 text-[11px] leading-snug text-amber-300">{a.detail}</p>}
+          {photos.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {(allPhotos ? photos : photos.slice(0, THUMBS_SHOWN)).map((p, i) => {
+                const out = left.includes(p.id)
+                return (
+                  <div key={p.id} className="group relative h-14 w-14">
+                    <button
+                      type="button"
+                      disabled={locked}
+                      onClick={() => setLeft((prev) => (out ? prev.filter((x) => x !== p.id) : [...prev, p.id]))}
+                      aria-pressed={out}
+                      aria-label={`Photo ${i + 1}${out ? ', left out' : ''}`}
+                      title={out ? 'Left out. Tap to put it back.' : 'Tap to leave this one out.'}
+                      className={cn('block h-full w-full overflow-hidden rounded-md border transition disabled:cursor-default', out ? 'border-red-400/70' : 'border-white/15 hover:border-white/50')}
+                    >
+                      {/* GHL's own link: the photo isn't copied into the Hub until the Yes. */}
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={p.url} alt="" loading="lazy" referrerPolicy="no-referrer" className={cn('h-full w-full object-cover', out && 'opacity-30 grayscale')} />
+                      {out && <X className="absolute inset-0 m-auto h-5 w-5 text-red-300" />}
+                    </button>
+                    <a
+                      href={p.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="Open it full size"
+                      aria-label={`Open photo ${i + 1} full size`}
+                      className="absolute right-0.5 top-0.5 hidden rounded bg-black/70 p-0.5 text-zinc-200 group-hover:block group-focus-within:block"
+                    >
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
+                )
+              })}
+              {!allPhotos && photos.length > THUMBS_SHOWN && (
+                <button type="button" onClick={() => setAllPhotos(true)} className="h-14 rounded-md border border-white/10 px-2.5 text-[11px] text-zinc-400 transition hover:bg-white/5 hover:text-zinc-200">
+                  +{photos.length - THUMBS_SHOWN} more
+                </button>
+              )}
+            </div>
+          )}
           {err && <p className="mt-1.5 text-[11px] text-red-300">{err}</p>}
           <div className="mt-2.5 flex flex-wrap items-center gap-2">
             {done ? (
@@ -225,6 +272,25 @@ function ApprovalCard({
                 )}
                 <button type="button" onClick={() => answer('no')} disabled={locked} className={BTN_GHOST}>
                   {spin('no') || <X className="h-3.5 w-3.5" />} Not now
+                </button>
+              </>
+            ) : a.kind === 'photos' ? (
+              <>
+                <button type="button" onClick={() => answer('add', undefined, { photos: photos.map((p) => p.id), skip: left })} disabled={locked || keep === 0} className={BTN_PRIMARY}>
+                  {spin('add') || <Check className="h-3.5 w-3.5" />} {keep === photos.length ? `Yes, add ${photos.length === 1 ? 'it' : 'them'}` : `Yes, add ${keep}`}
+                </button>
+                {a.reviewLink && (
+                  <a href={a.reviewLink} target="_blank" rel="noopener noreferrer" className={BTN_SECONDARY}>
+                    Their folder <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                )}
+                {a.setupLink && (
+                  <a href={a.setupLink} target="_blank" rel="noopener noreferrer" className={BTN_SECONDARY} title="The one-time Lovable prompt that puts the Recent Work feed on their site">
+                    Feed prompt <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                )}
+                <button type="button" onClick={() => answer('no', undefined, { photos: photos.map((p) => p.id) })} disabled={locked} className={BTN_GHOST}>
+                  {spin('no') || <X className="h-3.5 w-3.5" />} No
                 </button>
               </>
             ) : a.kind === 'gbp' ? (

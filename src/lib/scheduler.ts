@@ -59,6 +59,7 @@ import { maybeRefreshVerifications } from './hl/verification'
 import { maybeSweepNumberRequests } from './hl/number-request'
 import { maybeSweepDomainRequests } from './hl/domain-request'
 import { maybeSweepSiteRequests } from './hl/site-request'
+import { maybeRunPhotoTexts } from './hl/photo-texts'
 import { maybeSweepWidgetSwaps } from './hl/widget-swap'
 import { maybeAdvanceA2p } from './hl/a2p'
 import { maybeSendCalendarReminders } from './hl/calendar-notify'
@@ -672,6 +673,8 @@ export function initScheduler() {
         if (n) console.log(`[scheduler] genisys-os: ${n} website build(s) moved on`)
       })
       .catch((err) => console.error('[scheduler] genisys-os website builds failed:', err))
+    // Photos clients text to Lead Genisys's GHL line: read every 2 minutes (live Hub only), asked about in the Office.
+    void maybeRunPhotoTexts().catch((err) => console.error('[scheduler] photo texts failed:', err))
     // Client sites moving from GoHighLevel's form and chat to Genisys OS's: only the ones a person queued.
     void maybeSweepWidgetSwaps()
       .then((n) => {

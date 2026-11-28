@@ -6,6 +6,7 @@ import { decideGhlRegistration } from '@/lib/ghl-number/queue'
 import { decideClientNumber } from '@/lib/hl/number-request'
 import { decideClientDomain } from '@/lib/hl/domain-request'
 import { decideClientSite } from '@/lib/hl/site-request'
+import { decidePhotoTexts } from '@/lib/hl/photo-texts'
 
 /**
  * POST /api/office/approvals { id, decision, kind? } — answer a bot's question
@@ -35,16 +36,31 @@ import { decideClientSite } from '@/lib/hl/site-request'
  * Scout asking whether to send a client their Google profile page (kind
  * "gbp", id = the client's): 'send' texts and emails the owner, in daytime
  * where they are; 'no' (Not now) drops the question.
+ *
+ * Forge asking whether to put the photos a client texted in on their website
+ * (kind "photos", id = their Genisys OS sub-account's): 'add' with `photos`
+ * (the ids the question showed) and `skip` (the ones left out) adds the rest
+ * to their Recent Work feed; 'no' with `photos` leaves them all out.
  */
 export const dynamic = 'force-dynamic'
+
+const ids = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x.trim()).map((x) => x.trim()) : [])
 
 export async function POST(req: Request) {
   const denied = await requireAdmin()
   if (denied) return denied
-  const body = (await req.json().catch(() => null)) as { id?: unknown; kind?: unknown; decision?: unknown; name?: unknown } | null
+  const body = (await req.json().catch(() => null)) as { id?: unknown; kind?: unknown; decision?: unknown; name?: unknown; photos?: unknown; skip?: unknown } | null
   const id = typeof body?.id === 'string' ? body.id.trim() : ''
   const session = await auth()
   const by = session?.user?.name || session?.user?.email || 'an admin'
+  if (body?.kind === 'photos') {
+    const decision = body?.decision === 'add' || body?.decision === 'no' ? body.decision : null
+    const photos = ids(body?.photos)
+    if (!id || !decision || !photos.length) return NextResponse.json({ error: 'send { "id": "...", "kind": "photos", "decision": "add" | "no", "photos": ["..."], "skip": ["..."] }' }, { status: 400 })
+    const res = await decidePhotoTexts(id, { decision, photos, skip: ids(body?.skip) }, by)
+    if (!res.ok) return NextResponse.json({ error: res.reason }, { status: 409 })
+    return NextResponse.json(res)
+  }
   if (body?.kind === 'domain') {
     const decision = body?.decision === 'buy' || body?.decision === 'no' ? body.decision : null
     const name = typeof body?.name === 'string' ? body.name.trim().toLowerCase() : null

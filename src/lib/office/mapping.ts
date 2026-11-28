@@ -25,7 +25,7 @@ export const ROSTER: readonly RosterEntry[] = [
   { id: 'wren', name: 'Wren', role: 'Whop signup intake', color: '#38bdf8', source: 'Journey stage "signup", WhopSignupClaim' },
   { id: 'ivy', name: 'Ivy', role: 'Onboarding form', color: '#a78bfa', source: 'ClientIntake, journey stage "intake"' },
   { id: 'atlas', name: 'Atlas', role: 'CRM sub-accounts', color: '#34d399', source: 'Journey stage "subaccount", SubaccountMatchSuggestion, GhlSubaccountJob, GhlCustomizeJob' },
-  { id: 'forge', name: 'Forge', role: 'Website build', color: '#fb923c', source: 'Journey stage "website", HlDomainRequest, HlSiteRequest' },
+  { id: 'forge', name: 'Forge', role: 'Website build', color: '#fb923c', source: 'Journey stage "website", HlDomainRequest, HlSiteRequest, HlRecord "photo_text"' },
   { id: 'echo', name: 'Echo', role: 'A2P registration', color: '#f472b6', source: 'Journey stage "a2p", HlA2p, HlNumberRequest' },
   { id: 'tally', name: 'Tally', role: 'Tracker & QA', color: '#facc15', source: 'Journey stage "qa"' },
   { id: 'scout', name: 'Scout', role: 'SEO engine', color: '#22d3ee', source: 'SeoRun, AppSetting "gbp.send.*"' },
@@ -134,8 +134,11 @@ export type SubaccountJobIn = {
  */
 export type ApprovalIn = {
   id: string
-  /** gbp: Scout asking whether to send a client their Google profile page; the id is then the client's. */
-  kind: 'number' | 'registration' | 'domain' | 'site' | 'gbp'
+  /**
+   * gbp: Scout asking whether to send a client their Google profile page; the id is then the client's.
+   * photos: Forge asking whether to put the photos a client texted in on their website; the id is then their Genisys OS sub-account's.
+   */
+  kind: 'number' | 'registration' | 'domain' | 'site' | 'gbp' | 'photos'
   clientName: string
   ringTo?: string | null
   at: Date
@@ -160,7 +163,14 @@ export type ApprovalIn = {
   siteDomain?: { name: string; managed: boolean } | null
   /** gbp: what Google Maps shows, whether their site is live, how the page reaches them, and when it goes out (null = now). */
   gbp?: { listing: 'create' | 'claim' | 'maybe' | 'unchecked'; listingName: string | null; siteLive: boolean; text: boolean; email: boolean; later: string | null }
+  /**
+   * photos: the photos (as GHL links them), the question and note (src/lib/hl/photo-texts-plan.ts photoAskWords,
+   * shared with the Slack bot's API), their Hub photo page, and their Genisys OS Sites page when the site lacks the feed.
+   */
+  photos?: { items: { id: string; url: string }[]; question: string; note: string; feedPage: string; setupLink: string | null }
 }
+/** How an answer to a photo question went (src/lib/hl/photo-texts.ts): added, left out, failed, still being added. */
+export type PhotoResultIn = { accountId: string; clientId: string | null; clientName: string; at: Date; added: number; declined: number; failed: number; adding: number; detail: string | null }
 /** A client's Google profile page that didn't go out (src/lib/gbp-setup.ts). */
 export type GbpFailedIn = { clientId: string; clientName: string; detail: string | null; at: Date }
 /** A domain Forge suggests: Porkbun's all-in first-year price and the renewal, in cents. */
@@ -244,6 +254,7 @@ export type OfficeInput = {
   domainRequests?: DomainRequestIn[]
   siteRequests?: SiteRequestIn[]
   gbpFailed?: GbpFailedIn[]
+  photoResults?: PhotoResultIn[]
 }
 
 export const emptyInput = (): OfficeInput => ({
@@ -273,7 +284,7 @@ export type OfficeActivity = { id: string; at: string; botId: BotId; text: strin
 export type OfficeHandoff = { id: string; from: BotId; to: BotId; at: string; clientName: string }
 export type OfficeApproval = {
   id: string
-  kind: 'number' | 'registration' | 'domain' | 'site' | 'gbp'
+  kind: 'number' | 'registration' | 'domain' | 'site' | 'gbp' | 'photos'
   botId: BotId
   /** What the bot asks, e.g. "Buy a toll-free number for Acme Roofing in Genisys OS?" */
   question: string
@@ -290,6 +301,10 @@ export type OfficeApproval = {
   /** domain: the suggestions to buy one of, and the client's Genisys OS Domains page. */
   choices?: DomainChoiceView[]
   domainsLink?: string | null
+  /** photos: the photos the question shows (each can be left out), their Hub photo page, and where the site's one-time feed prompt is. */
+  photos?: { id: string; url: string }[]
+  feedPage?: string | null
+  setupLink?: string | null
 }
 /**
  * Something a bot needs from a person, or that broke, one per item (a bot's
@@ -742,8 +757,61 @@ export function deriveOffice(input: OfficeInput, now: Date, opts: { demo?: boole
     }
   }
 
+  // Forge asks whether to put the photos a client texted to Lead Genisys's GHL line on their website
+  // (src/lib/hl/photo-texts.ts). The words come with the question: the Slack bot's API shows the same.
+  const photoAsks = input.approvals.filter((a) => a.kind === 'photos' && a.photos).sort((a, b) => a.at.getTime() - b.at.getTime())
+  const plural = (n: number) => (n === 1 ? '' : 's')
+  for (const a of photoAsks) {
+    const p = a.photos!
+    approvals.push({
+      id: a.id,
+      kind: 'photos',
+      botId: 'forge',
+      stage: 'ask',
+      question: p.question,
+      note: p.note,
+      clientName: a.clientName,
+      ringTo: null,
+      ghlLink: null,
+      detail: a.detail ?? null,
+      reviewLink: a.reviewLink ?? null,
+      photos: p.items,
+      feedPage: p.feedPage,
+      setupLink: p.setupLink,
+      at: a.at.toISOString(),
+    })
+    feed(`pq:${a.id}:${a.at.getTime()}`, a.at, 'forge', `Asked whether to put ${p.items.length} texted photo${plural(p.items.length)} on ${a.clientName}’s website`, 'needs_you')
+  }
+  if (photoAsks.length) {
+    const newest = photoAsks[photoAsks.length - 1]
+    const n = newest.photos!.items.length
+    add('forge', {
+      status: 'needs_you',
+      task: photoAsks.length === 1 ? `Asking: put ${newest.clientName}’s ${n} texted photo${plural(n)} on their website?` : `${photoAsks.length} clients’ texted photos waiting for you`,
+      icon: 'alert',
+      at: newest.at,
+    })
+  }
+  // After the answer: being added, added, left out, failed.
+  for (const r of input.photoResults ?? []) {
+    const key = `pr:${r.accountId}:${r.at.getTime()}`
+    if (r.adding) add('forge', { status: 'coding', task: `Adding ${r.adding} texted photo${plural(r.adding)} to ${r.clientName}’s website`, icon: 'code', at: r.at })
+    if (r.added) {
+      feed(`${key}:added`, r.at, 'forge', `Added ${r.added} texted photo${plural(r.added)} to ${r.clientName}’s Recent Work`, 'done')
+      if (!r.adding && age(r.at) <= DONE_MS) add('forge', { status: 'coding', task: `Added ${r.added} photo${plural(r.added)} to ${r.clientName}’s website`, icon: 'check', at: r.at })
+    } else if (r.declined && !r.adding && !r.failed) {
+      feed(`${key}:no`, r.at, 'forge', `Not putting ${r.clientName}’s texted photo${plural(r.declined)} on their website`, 'thinking')
+    }
+    if (r.failed) {
+      const text = `${r.failed} of ${r.clientName}’s texted photo${plural(r.failed)} couldn’t be added${r.detail ? `: ${r.detail}` : ''}`
+      add('forge', { status: 'error', task: clip(text), icon: 'error', at: r.at })
+      request(`${key}:failed`, 'forge', 'error', text, r.at, r.clientId ? `/sites/${r.clientId}` : null)
+      feed(`${key}:failed`, r.at, 'forge', clip(text, 140), 'error')
+    }
+  }
+
   // Scout asks whether to send a client their Google profile page (src/lib/gbp-setup.ts).
-  const profileAsks = input.approvals.filter((a) => a.kind === 'gbp').sort((a, b) => a.at.getTime() - b.at.getTime())
+  const profileAsks =input.approvals.filter((a) => a.kind === 'gbp').sort((a, b) => a.at.getTime() - b.at.getTime())
   for (const a of profileAsks) {
     const g = a.gbp
     const listed = g?.listingName ? `“${g.listingName}”` : 'a listing'

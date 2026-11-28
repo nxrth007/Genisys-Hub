@@ -9,6 +9,8 @@ import { readProfile } from '@/lib/hl/accounts'
 import { readChoices } from '@/lib/hl/domain-plan'
 import { ringTo } from '@/lib/hl/number-plan'
 import { bareHost, siteDomainChoice } from '@/lib/hl/site-plan'
+import { photoTextOffice } from '@/lib/hl/photo-texts'
+import { LEAVE_OUT_HINT } from '@/lib/hl/photo-texts-plan'
 import { pauseAnswerableInHub, readSavedPause } from '@/lib/hl/site-pause'
 import { deriveOffice, emptyInput, SUBACCOUNT_OPEN_MS, type OfficeInput, type OfficeState, type RenderMonitorIn } from './mapping'
 
@@ -279,6 +281,26 @@ export async function buildOfficeState(now = new Date()): Promise<OfficeState> {
       finishedAt: s.finishedAt,
       updatedAt: s.updatedAt,
     }))
+  // Forge: photos a client texted to Lead Genisys's GHL line (put them on their website?), and how the answers went.
+  const photoTexts = await safe('photo texts', () => photoTextOffice(now), { asks: [], results: [] })
+  for (const p of photoTexts.asks) {
+    input.approvals.push({
+      id: p.accountId,
+      kind: 'photos',
+      clientName: p.clientName,
+      at: new Date(p.last),
+      stage: 'ask',
+      reviewLink: p.clientId ? `/sites/${p.clientId}` : null,
+      photos: {
+        items: p.photos.map((x) => ({ id: x.id, url: x.url })),
+        question: p.question,
+        note: `${p.note} ${LEAVE_OUT_HINT}`,
+        feedPage: p.feedPage,
+        setupLink: p.website && !p.showsFeed ? `/genisys-os/${p.accountId}/sites` : null,
+      },
+    })
+  }
+  input.photoResults = photoTexts.results.map((r) => ({ ...r, at: new Date(r.at) }))
   // Scout: new clients without a Google profile (send them their setup page?), and pages that didn't go out.
   const profiles = await safe('google profiles', () => gbpOfficeItems(now), [])
   for (const p of profiles) {

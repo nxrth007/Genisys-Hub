@@ -60,8 +60,8 @@ export async function saveMedia(o: { accountId: string; bytes: Uint8Array; name?
   return item(row)
 }
 
-/** Local and private addresses aren't images anyone means to fetch. */
-function privateHost(host: string): boolean {
+/** Local and private addresses aren't images anyone means to fetch (also ./photo-texts.ts's downloads). */
+export function privateHost(host: string): boolean {
   const h = host.toLowerCase().replace(/^\[|\]$/g, '')
   if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.internal') || h === '::1') return true
   const v4 = h.match(/^(\d+)\.(\d+)\.\d+\.\d+$/)

@@ -668,6 +668,18 @@ export async function getConversationMessages(
 }
 
 /**
+ * One conversation message by its id. A text's attachments come back as
+ * GHL links them now (src/lib/hl/photo-texts.ts asks again when a kept
+ * link stops working).
+ */
+export async function getConversationMessage(
+  messageId: string,
+  vaultEntryName: string,
+) {
+  return ghlFetch(`/conversations/messages/${encodeURIComponent(messageId)}`, vaultEntryName)
+}
+
+/**
  * Fetch a single email message by ID from GHL. The conversations
  * messages list endpoint returns email metadata (id, type, dates,
  * direction) but NOT the body for inbound emails — those need a
