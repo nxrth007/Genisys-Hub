@@ -7,6 +7,7 @@ import { decideClientNumber } from '@/lib/hl/number-request'
 import { decideClientDomain } from '@/lib/hl/domain-request'
 import { decideClientSite } from '@/lib/hl/site-request'
 import { decidePhotoTexts } from '@/lib/hl/photo-texts'
+import { accountOfAsk } from '@/lib/hl/photo-texts-plan'
 
 /**
  * POST /api/office/approvals { id, decision, kind? } — answer a bot's question
@@ -38,9 +39,10 @@ import { decidePhotoTexts } from '@/lib/hl/photo-texts'
  * where they are; 'no' (Not now) drops the question.
  *
  * Forge asking whether to put the photos a client texted in on their website
- * (kind "photos", id = their Genisys OS sub-account's): 'add' with `photos`
- * (the ids the question showed) and `skip` (the ones left out) adds the rest
- * to their Recent Work feed; 'no' with `photos` leaves them all out.
+ * (kind "photos", id = the question's, "<sub-account id>:<first photo id>"):
+ * 'add' with `photos` (the ids the question showed) and `skip` (the ones left
+ * out) adds the rest to their Recent Work feed; 'no' with `photos` leaves them
+ * all out.
  */
 export const dynamic = 'force-dynamic'
 
@@ -57,7 +59,7 @@ export async function POST(req: Request) {
     const decision = body?.decision === 'add' || body?.decision === 'no' ? body.decision : null
     const photos = ids(body?.photos)
     if (!id || !decision || !photos.length) return NextResponse.json({ error: 'send { "id": "...", "kind": "photos", "decision": "add" | "no", "photos": ["..."], "skip": ["..."] }' }, { status: 400 })
-    const res = await decidePhotoTexts(id, { decision, photos, skip: ids(body?.skip) }, by)
+    const res = await decidePhotoTexts(accountOfAsk(id), { decision, photos, skip: ids(body?.skip) }, by)
     if (!res.ok) return NextResponse.json({ error: res.reason }, { status: 409 })
     return NextResponse.json(res)
   }

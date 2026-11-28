@@ -285,7 +285,8 @@ export async function buildOfficeState(now = new Date()): Promise<OfficeState> {
   const photoTexts = await safe('photo texts', () => photoTextOffice(now), { asks: [], results: [] })
   for (const p of photoTexts.asks) {
     input.approvals.push({
-      id: p.accountId,
+      // One question per burst of photos, so hiding it never hides a later one (src/lib/hl/photo-texts-plan.ts askId).
+      id: p.id,
       kind: 'photos',
       clientName: p.clientName,
       at: new Date(p.last),

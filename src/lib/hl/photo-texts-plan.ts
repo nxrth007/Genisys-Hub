@@ -74,16 +74,31 @@ export function messagesOf(payload: unknown): unknown[] {
   return Array.isArray(inner) ? inner : []
 }
 
-const isEmail = (m: Record<string, unknown>) => /EMAIL/i.test(String(m.messageType ?? '')) || m.type === 3
+/** A page of messages, and the id to ask for the older page after it (GHL's lastMessageId, while nextPage is true). */
+export function messagePage(payload: unknown): { messages: unknown[]; next: string | null } {
+  const nested = (payload as { messages?: unknown } | null)?.messages
+  const meta = nested && typeof nested === 'object' && !Array.isArray(nested) ? (nested as { lastMessageId?: unknown; nextPage?: unknown }) : null
+  const next = meta?.nextPage === true && typeof meta.lastMessageId === 'string' && meta.lastMessageId ? meta.lastMessageId : null
+  return { messages: messagesOf(payload), next }
+}
 
-/** The pictures in a page of messages: the client's own texts (never ours, never an email), sent since `since`, oldest first. */
+/** The oldest message time on a page (GHL lists newest first; not relied on). */
+export function oldestAt(messages: unknown[]): number | null {
+  const times = messages.map((m) => ghlTime((m as { dateAdded?: unknown } | null)?.dateAdded)).filter((t): t is number => t !== null)
+  return times.length ? Math.min(...times) : null
+}
+
+/** A text (SMS or MMS): calls, voicemail, email, Facebook, Instagram and chat aren't. GHL's older shape numbers SMS 2. */
+const isText = (m: Record<string, unknown>) => /^TYPE_(SMS|MMS)$/i.test(String(m.messageType ?? '')) || m.type === 2
+
+/** The pictures in a page of messages: the client's own texts (never ours), sent since `since`, oldest first. */
 export function photosInMessages(messages: unknown[], since: number): FoundPhoto[] {
   const out: FoundPhoto[] = []
   for (const raw of messages) {
     if (!raw || typeof raw !== 'object') continue
     const m = raw as Record<string, unknown>
     const id = typeof m.id === 'string' ? m.id.trim() : ''
-    if (!id || m.direction !== 'inbound' || isEmail(m)) continue
+    if (!id || m.direction !== 'inbound' || !isText(m)) continue
     const at = ghlTime(m.dateAdded)
     if (at === null || at < since) continue
     attachmentUrls(m.attachments).forEach((url, index) => {
@@ -173,8 +188,11 @@ export function conversationsToRead(convs: ConversationIn[], seen: SeenMap, inde
   return out
 }
 
-/** What a photo's record keeps. */
-export type PhotoData = { conversationId: string; messageId: string; index: number; url: string; at: string; from: string | null; decidedBy?: string; decidedAt?: string; mediaId?: string; addedAt?: string; detail?: string; tries?: number }
+/**
+ * What a photo's record keeps. `tries` counts downloads that failed for a while (GHL down, a timeout) and
+ * restarts mid-add; `retryAt` is when a queued photo may be tried again.
+ */
+export type PhotoData = { conversationId: string; messageId: string; index: number; url: string; at: string; from: string | null; decidedBy?: string; decidedAt?: string; mediaId?: string; addedAt?: string; detail?: string; tries?: number; retryAt?: string }
 
 export function readPhotoData(raw: unknown): PhotoData | null {
   const d = (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>
@@ -196,12 +214,38 @@ export function readPhotoData(raw: unknown): PhotoData | null {
     ...(str(d.addedAt) ? { addedAt: str(d.addedAt)! } : {}),
     ...(str(d.detail) ? { detail: str(d.detail)! } : {}),
     ...(typeof d.tries === 'number' ? { tries: d.tries } : {}),
+    ...(str(d.retryAt) ? { retryAt: str(d.retryAt)! } : {}),
   }
 }
 
 export type WaitingPhoto = { id: string; accountId: string; url: string; at: string; from: string | null }
-/** One question per client: their waiting photos (the first PHOTOS_PER_ASK), once the newest is QUIET_MS old. */
-export type PhotoAsk = { accountId: string; photos: WaitingPhoto[]; more: number; last: string; from: string | null }
+/**
+ * One question at a time per client: the photos of their oldest burst (the first PHOTOS_PER_ASK), once that
+ * burst is QUIET_MS old. `id` names this burst, so hiding it never hides a later one; `more` is how many
+ * other photos of theirs wait.
+ */
+export type PhotoAsk = { id: string; accountId: string; photos: WaitingPhoto[]; more: number; last: string; from: string | null }
+
+/** A question's id: the client's sub-account and the burst's first photo. */
+export const askId = (accountId: string, firstPhotoId: string) => `${accountId}:${firstPhotoId}`
+/** The client's sub-account, from a question's id (or from a bare sub-account id). */
+export const accountOfAsk = (id: string) => id.split(':')[0]?.trim() ?? ''
+
+/**
+ * A client's photos in bursts: one QUIET_MS or more after the one before starts a new burst. Once a burst is
+ * asked about, a photo texted later can only start the next one, so the question in front of a person never
+ * changes under them (nor forgets the photos they tapped out).
+ */
+export function bursts(sorted: WaitingPhoto[]): WaitingPhoto[][] {
+  const out: WaitingPhoto[][] = []
+  for (const p of sorted) {
+    const cur = out[out.length - 1]
+    const prev = cur?.[cur.length - 1]
+    if (cur && prev && Date.parse(p.at) - Date.parse(prev.at) < QUIET_MS) cur.push(p)
+    else out.push([p])
+  }
+  return out
+}
 
 export function photoAsks(waiting: WaitingPhoto[], now: number): PhotoAsk[] {
   const by = new Map<string, WaitingPhoto[]>()
@@ -209,11 +253,12 @@ export function photoAsks(waiting: WaitingPhoto[], now: number): PhotoAsk[] {
   const out: PhotoAsk[] = []
   for (const [accountId, list] of by) {
     const sorted = [...list].sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id))
-    const last = sorted[sorted.length - 1]
+    const [first] = bursts(sorted)
+    const last = first[first.length - 1]
     // Still coming in: asked about once they've stopped.
     if (now - Date.parse(last.at) < QUIET_MS) continue
-    const photos = sorted.slice(0, PHOTOS_PER_ASK)
-    out.push({ accountId, photos, more: sorted.length - photos.length, last: last.at, from: last.from })
+    const photos = first.slice(0, PHOTOS_PER_ASK)
+    out.push({ id: askId(accountId, photos[0].id), accountId, photos, more: sorted.length - photos.length, last: photos[photos.length - 1].at, from: last.from })
   }
   return out.sort((a, b) => a.last.localeCompare(b.last))
 }

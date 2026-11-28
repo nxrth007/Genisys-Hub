@@ -276,9 +276,16 @@ function ApprovalCard({
               </>
             ) : a.kind === 'photos' ? (
               <>
-                <button type="button" onClick={() => answer('add', undefined, { photos: photos.map((p) => p.id), skip: left })} disabled={locked || keep === 0} className={BTN_PRIMARY}>
-                  {spin('add') || <Check className="h-3.5 w-3.5" />} {keep === photos.length ? `Yes, add ${photos.length === 1 ? 'it' : 'them'}` : `Yes, add ${keep}`}
-                </button>
+                {photos.length > THUMBS_SHOWN && !allPhotos ? (
+                  // Nothing goes on a website unseen: every photo is on screen before Yes is.
+                  <button type="button" onClick={() => setAllPhotos(true)} className={BTN_PRIMARY}>
+                    <Eye className="h-3.5 w-3.5" /> See all {photos.length} first
+                  </button>
+                ) : (
+                  <button type="button" onClick={() => answer('add', undefined, { photos: photos.map((p) => p.id), skip: left })} disabled={locked || keep === 0} className={BTN_PRIMARY}>
+                    {spin('add') || <Check className="h-3.5 w-3.5" />} {keep === photos.length ? `Yes, add ${photos.length === 1 ? 'it' : 'them'}` : `Yes, add ${keep}`}
+                  </button>
+                )}
                 {a.reviewLink && (
                   <a href={a.reviewLink} target="_blank" rel="noopener noreferrer" className={BTN_SECONDARY}>
                     Their folder <ExternalLink className="h-3.5 w-3.5" />

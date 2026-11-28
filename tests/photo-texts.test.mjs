@@ -51,16 +51,20 @@ test('a picture is a JPEG, PNG or WebP link, or one with no extension (its bytes
   for (const u of ['https://x.test/a.mp4', 'https://x.test/a.mov', 'https://x.test/a.gif', 'https://x.test/a.heic', 'https://x.test/card.vcf', 'https://x.test/a.pdf', 'https://x.test/a.3gp', 'not a link']) assert.equal(plan.isPictureUrl(u), false, u)
 })
 
-test('only the client’s own texts count: never ours, never an email, never before the lookback', () => {
+test('only the client’s own texts count: never ours, never an email, call, Facebook or chat, never before the lookback', () => {
   const since = NOW.getTime() - plan.LOOKBACK_MS
   const messages = [
     { id: 'm3', direction: 'inbound', messageType: 'TYPE_SMS', dateAdded: ago(5), attachments: [jpg(3)] },
     { id: 'm1', direction: 'inbound', messageType: 'TYPE_SMS', dateAdded: ago(20), body: '', attachments: [jpg(1), { url: jpg(2) }, 'https://x.test/clip.mp4'] },
+    { id: 'old-shape', direction: 'inbound', type: 2, dateAdded: ago(6), attachments: [jpg(4)] },
     { id: 'out', direction: 'outbound', messageType: 'TYPE_SMS', dateAdded: ago(4), attachments: [jpg(9)] },
     { id: 'mail', direction: 'inbound', messageType: 'TYPE_EMAIL', dateAdded: ago(4), attachments: [jpg(8)] },
+    { id: 'call', direction: 'inbound', messageType: 'TYPE_CALL', dateAdded: ago(4), attachments: ['https://x.test/recording/abc'] },
+    { id: 'fb', direction: 'inbound', messageType: 'TYPE_FACEBOOK', dateAdded: ago(4), attachments: [jpg(10)] },
+    { id: 'chat', direction: 'inbound', messageType: 'TYPE_LIVE_CHAT', dateAdded: ago(4), attachments: [jpg(11)] },
     { id: 'old', direction: 'inbound', messageType: 'TYPE_SMS', dateAdded: new Date(since - MIN).toISOString(), attachments: [jpg(7)] },
     { id: 'text', direction: 'inbound', messageType: 'TYPE_SMS', dateAdded: ago(3), body: 'thanks!' },
-    { direction: 'inbound', dateAdded: ago(3), attachments: [jpg(6)] },
+    { direction: 'inbound', messageType: 'TYPE_SMS', dateAdded: ago(3), attachments: [jpg(6)] },
   ]
   const found = plan.photosInMessages(messages, since)
   assert.deepEqual(
@@ -68,6 +72,7 @@ test('only the client’s own texts count: never ours, never an email, never bef
     [
       ['m1', 0, jpg(1)],
       ['m1', 1, jpg(2)],
+      ['old-shape', 0, jpg(4)],
       ['m3', 0, jpg(3)],
     ],
     'oldest first; the video keeps its place among the attachments but is not a photo',
@@ -76,6 +81,12 @@ test('only the client’s own texts count: never ours, never an email, never bef
   assert.deepEqual(plan.messagesOf({ messages: { messages: [1, 2] } }), [1, 2])
   assert.deepEqual(plan.messagesOf({ messages: [3] }), [3])
   assert.deepEqual(plan.messagesOf(null), [])
+  // GHL's pages: the id to ask for the next (older) page, only while it says there is one.
+  assert.deepEqual(plan.messagePage({ messages: { lastMessageId: 'm9', nextPage: true, messages: [{ id: 'm9' }] } }), { messages: [{ id: 'm9' }], next: 'm9' })
+  assert.deepEqual(plan.messagePage({ messages: { lastMessageId: 'm9', nextPage: false, messages: [] } }), { messages: [], next: null })
+  assert.deepEqual(plan.messagePage({ messages: [{ id: 'x' }] }), { messages: [{ id: 'x' }], next: null })
+  assert.equal(plan.oldestAt([{ dateAdded: ago(1) }, { dateAdded: ago(9) }, { dateAdded: 'nope' }]), NOW.getTime() - 9 * MIN)
+  assert.equal(plan.oldestAt([]), null)
   assert.equal(plan.ghlTime(1764367200000), 1764367200000)
   assert.equal(plan.ghlTime('1764367200000'), 1764367200000)
   assert.equal(plan.ghlTime(ago(1)), NOW.getTime() - MIN)
@@ -132,22 +143,43 @@ test('a conversation is read when a client’s has a newer message than the last
 
 // ---- when they're asked about, and what an answer does ----
 
-test('a client’s photos are asked about once they’ve stopped sending for 10 minutes, 60 at a time', () => {
+test('a client’s photos are asked about once they’ve stopped sending for 10 minutes, one burst and 60 at a time', () => {
   const photo = (id, accountId, min) => ({ id, accountId, url: jpg(id), at: ago(min), from: '+16035551234' })
-  assert.deepEqual(plan.photoAsks([photo('a', 'sam', 30), photo('b', 'sam', 9)], NOW.getTime()), [], 'the last one came 9 minutes ago: still sending')
-  const asks = plan.photoAsks([photo('b', 'sam', 11), photo('a', 'sam', 30), photo('z', 'dana', 50)], NOW.getTime())
+  assert.deepEqual(plan.photoAsks([photo('a', 'sam', 15), photo('b', 'sam', 9)], NOW.getTime()), [], 'one burst, the last photo 9 minutes ago: still sending')
+  const asks = plan.photoAsks([photo('b', 'sam', 11), photo('a', 'sam', 15), photo('z', 'dana', 50)], NOW.getTime())
   assert.deepEqual(
-    asks.map((a) => [a.accountId, a.photos.map((p) => p.id), a.more, a.last]),
+    asks.map((a) => [a.id, a.accountId, a.photos.map((p) => p.id), a.more, a.last]),
     [
-      ['dana', ['z'], 0, ago(50)],
-      ['sam', ['a', 'b'], 0, ago(11)],
+      ['dana:z', 'dana', ['z'], 0, ago(50)],
+      ['sam:a', 'sam', ['a', 'b'], 0, ago(11)],
     ],
   )
+  assert.equal(plan.accountOfAsk('sam:a'), 'sam')
+  assert.equal(plan.accountOfAsk('sam'), 'sam', 'a bare sub-account id works too')
   const many = Array.from({ length: 65 }, (_, i) => photo(`p${String(i).padStart(2, '0')}`, 'sam', 100 - i))
   const [big] = plan.photoAsks(many, NOW.getTime())
   assert.equal(big.photos.length, plan.PHOTOS_PER_ASK)
   assert.equal(big.more, 5)
   assert.equal(big.photos[0].id, 'p00', 'oldest first')
+  assert.equal(big.id, 'sam:p00')
+})
+
+test('a question never changes under the person answering it: photos texted after it are the next question', () => {
+  const photo = (id, min) => ({ id, accountId: 'sam', url: jpg(id), at: ago(min), from: '+16035551234' })
+  const first = [photo('a', 40), photo('b', 35), photo('c', 31)]
+  const [shown] = plan.photoAsks(first, NOW.getTime())
+  assert.deepEqual([shown.id, shown.photos.map((p) => p.id), shown.more], ['sam:a', ['a', 'b', 'c'], 0])
+  // While the question is up, Sam sends two more (a new burst: 11 minutes after the last).
+  const later = [...first, photo('d', 20), photo('e', 1)]
+  const [still] = plan.photoAsks(later, NOW.getTime())
+  assert.deepEqual([still.id, still.photos.map((p) => p.id), still.more], ['sam:a', ['a', 'b', 'c'], 2], 'same question, same photos; the new ones wait')
+  assert.deepEqual(
+    plan.bursts(later.map((p) => ({ ...p }))).map((b) => b.map((p) => p.id)),
+    [['a', 'b', 'c'], ['d'], ['e']],
+  )
+  // Answered: the next burst is its own question, with its own id (so hiding one never hides another).
+  const [next] = plan.photoAsks(later.slice(3), NOW.getTime())
+  assert.deepEqual([next.id, next.photos.map((p) => p.id), next.more], ['sam:d', ['d'], 1])
 })
 
 test('an answer only touches the photos the question showed that still wait', () => {
@@ -190,6 +222,7 @@ function makeDb(o = {}) {
   // The live Hub has read the line since a day ago, unless this is its first read ever.
   const settings = new Map(o.firstRead ? [] : [['hl.photoTexts.since', ago(24 * 60)]])
   const accounts = []
+  const deletedMedia = []
   let seq = 0
   const tick = () => new Promise((r) => setImmediate(r))
   const copy = (v) => structuredClone(v)
@@ -199,6 +232,7 @@ function makeDb(o = {}) {
     if ('in' in c) return c.in.includes(v)
     if ('gte' in c) return v >= c.gte
     if ('lt' in c) return v < c.lt
+    if ('startsWith' in c) return typeof v === 'string' && v.startsWith(c.startsWith)
     throw new Error(`unsupported condition ${JSON.stringify(c)}`)
   }
   const match = (r, w = {}) => {
@@ -259,6 +293,7 @@ function makeDb(o = {}) {
       },
     },
     hlPhoneNumber: { findMany: async () => (await tick(), accounts.flatMap((a) => (a.numbers ?? []).map((n) => ({ number: n.number })))) },
+    hlMedia: { delete: async ({ where }) => (await tick(), deletedMedia.push(where.id), {}) },
     remindersConfig: { findUnique: async () => ({ senderPhone: '+16038034828' }) },
     appSetting: {
       findUnique: async ({ where }) => (await tick(), settings.has(where.key) ? { key: where.key, value: settings.get(where.key) } : null),
@@ -282,12 +317,17 @@ function makeDb(o = {}) {
     accounts.push(a)
     return a
   }
-  return { prisma, records, settings, accounts, account }
+  return { prisma, records, settings, accounts, account, deletedMedia }
 }
 
-/** One Hub process (photo-texts.ts with its own module state) on the given database, GHL line and web. */
+/**
+ * One Hub process (photo-texts.ts with its own module state) on the given database, GHL line and web.
+ * The line is `conversations` (one page) or `convPages` ([{ cursor, conversations }], page 0 without a
+ * cursor); a conversation's messages are `messages[id]` (one page) or `pages[id]` ([{ before, messages,
+ * next }], page 0 without `before`). A link on the web answers `status` (200), or each of `statuses` in turn.
+ */
 function hub(db, o = {}) {
-  const ghl = { conversations: [], messages: {}, fresh: {}, ...o.ghl }
+  const ghl = { conversations: [], messages: {}, pages: {}, fresh: {}, convCalls: [], msgCalls: [], ...o.ghl }
   const web = new Map(Object.entries(o.web ?? {}))
   const fetched = []
   const saved = []
@@ -296,15 +336,25 @@ function hub(db, o = {}) {
     fetched.push(url)
     const hit = web.get(url)
     if (!hit) return new Response('gone', { status: 404 })
-    return new Response(hit.bytes, { status: hit.status ?? 200 })
+    const status = hit.statuses ? (hit.statuses.length > 1 ? hit.statuses.shift() : hit.statuses[0]) : (hit.status ?? 200)
+    return new Response(hit.bytes, { status })
   }
   const stubs = {
     '@/lib/prisma': { prisma: db.prisma },
     '@/lib/ghl': {
-      getConversations: async () => ({ conversations: ghl.conversations }),
-      getConversationMessages: async (id) => {
+      getConversations: async (_vault, p = {}) => {
+        ghl.convCalls.push(p.cursor ?? null)
+        if (!ghl.convPages) return { conversations: ghl.conversations }
+        const page = p.cursor ? ghl.convPages.find((pg) => pg.cursor === p.cursor) : ghl.convPages[0]
+        return { conversations: page?.conversations ?? [] }
+      },
+      getConversationMessages: async (id, _vault, _limit, before) => {
+        ghl.msgCalls.push([id, before ?? null])
         if (ghl.failRead?.includes(id)) throw new Error('GHL API error 502: busy')
-        return { messages: { messages: ghl.messages[id] ?? [] } }
+        const pages = ghl.pages[id]
+        if (!pages) return { messages: { messages: ghl.messages[id] ?? [] } }
+        const page = before ? pages.find((pg) => pg.before === before) : pages[0]
+        return { messages: { messages: page?.messages ?? [], lastMessageId: page?.next ?? null, nextPage: !!page?.next } }
       },
       getConversationMessage: async (id) => ({ message: ghl.fresh[id] ?? {} }),
     },
@@ -314,6 +364,7 @@ function hub(db, o = {}) {
       privateHost: (h) => /^(localhost|127\.|10\.|192\.168\.)/.test(h),
       saveMedia: async (m) => {
         saved.push(m)
+        o.onSave?.(m)
         return { id: `media${saved.length}`, url: `https://hub.test/hl/media/media${saved.length}.jpg` }
       },
     },
@@ -424,6 +475,7 @@ test('Forge asks once Sam has stopped for 10 minutes; Yes adds the photos kept i
   assert.equal(asks.length, 1)
   const ask = asks[0]
   assert.equal(ask.accountId, 'sam')
+  assert.equal(ask.id, `sam:${ask.photos[0].id}`, 'the question is this burst’s')
   assert.equal(ask.clientName, 'Ortiz Roofing')
   assert.equal(ask.question, 'Sam Ortiz sent 3 service photos. Update Ortiz Roofing’s website?')
   assert.match(ask.note, /Recent Work section on ortizroofing\.com/)
@@ -480,6 +532,36 @@ test('two answers at once (the Office and the Slack bot): one acts, the other is
   assert.deepEqual(status(db), ['added', 'added', 'added'])
 })
 
+test('two answers that leave out different photos: only one of them acts, never a mix', async () => {
+  const db = makeDb()
+  const h = hub(db, { ghl: samTexts(db), web: web(1, 2, 3) })
+  await h.scanPhotoTexts(NOW)
+  const [p1, p2, p3] = (await h.photoTextOffice(NOW)).asks[0].photos.map((p) => p.id)
+  const answers = await Promise.all([
+    h.decidePhotoTexts('sam', { decision: 'add', photos: [p1, p2, p3], skip: [p2] }, 'Alex'),
+    h.decidePhotoTexts('sam', { decision: 'add', photos: [p1, p2, p3], skip: [p3] }, 'Slack bot'),
+  ])
+  assert.equal(answers.filter((x) => x.ok).length, 1)
+  await h.settle()
+  assert.deepEqual(status(db), ['added', 'added', 'declined'], 'one photo left out: the winner’s choice, whole')
+  const left = db.records.find((r) => r.kind === 'photo_text' && r.name === 'declined')
+  const winner = answers[0].ok ? 'Alex' : 'Slack bot'
+  assert.equal(left.id, winner === 'Alex' ? p2 : p3)
+  assert.ok(db.records.filter((r) => r.kind === 'photo_text').every((r) => r.data.decidedBy === winner))
+})
+
+test('an answer a crash cut off gives its photos back to the question', async () => {
+  const db = makeDb()
+  const h = hub(db, { ghl: samTexts(db) })
+  await h.scanPhotoTexts(NOW)
+  const [r1, r2] = db.records
+  Object.assign(r1, { name: 'deciding:crashed', updatedAt: new Date(Date.now() - 6 * MIN) })
+  Object.assign(r2, { name: 'deciding:now', updatedAt: new Date() })
+  await h.settle()
+  assert.equal(r1.name, 'waiting', 'the stale mark is lifted')
+  assert.equal(r2.name, 'deciding:now', 'an answer under way right now is left alone')
+})
+
 test('No leaves them all out, and a photo that came after the question is asked about next', async () => {
   const db = makeDb()
   const h = hub(db, { ghl: samTexts(db), web: web(1, 2, 3, 4) })
@@ -503,7 +585,7 @@ test('No leaves them all out, and a photo that came after the question is asked 
   assert.match(next[0].question, /sent 1 service photo\./)
 })
 
-test('a GHL link that ran out is asked for again; a file that isn’t a photo fails and says so', async () => {
+test('a GHL link that ran out is asked for again; a file that isn’t a photo is left out and says why', async () => {
   const db = makeDb()
   const fresh = 'https://storage.googleapis.com/msgsndr/loc1/media/photo-1.jpeg?signed=new'
   const h = hub(db, {
@@ -518,13 +600,95 @@ test('a GHL link that ran out is asked for again; a file that isn’t a photo fa
   const byUrl = Object.fromEntries(db.records.filter((r) => r.kind === 'photo_text').map((r) => [r.ghlId, r]))
   assert.equal(byUrl['r1:0'].name, 'added')
   assert.equal(byUrl['r1:0'].data.url, fresh, 'kept with the link that worked')
-  assert.equal(byUrl['r1:1'].name, 'failed')
+  assert.equal(byUrl['r1:1'].name, 'declined', 'not a Forge error: nothing anyone can fix')
   assert.match(byUrl['r1:1'].data.detail, /isn’t a JPEG, PNG or WebP/)
   assert.equal(byUrl['r2:0'].name, 'added')
   assert.equal(feedRows(db).length, 2)
   const [result] = (await h.photoTextOffice(NOW)).results
-  assert.deepEqual([result.added, result.failed], [2, 1])
-  assert.match(result.detail, /isn’t a JPEG/)
+  assert.deepEqual([result.added, result.declined, result.failed], [2, 1, 0])
+})
+
+test('a download GHL fails for a while is tried again a few minutes later, three times in all', async () => {
+  const db = makeDb()
+  const h = hub(db, {
+    ghl: samTexts(db),
+    web: { [jpg(1)]: { bytes: JPEG, statuses: [503, 200] }, [jpg(2)]: { bytes: JPEG, statuses: [503] }, [jpg(3)]: { bytes: JPEG } },
+  })
+  await h.scanPhotoTexts(NOW)
+  const ids = (await h.photoTextOffice(NOW)).asks[0].photos.map((p) => p.id)
+  await h.decidePhotoTexts('sam', { decision: 'add', photos: ids }, 'Alex')
+  await h.settle()
+  const rec = (key) => db.records.find((r) => r.ghlId === key)
+  assert.deepEqual(status(db), ['added', 'queued', 'queued'], 'the two GHL wouldn’t give are queued again, not failed')
+  assert.equal(rec('r1:0').data.tries, 1)
+  assert.ok(Date.parse(rec('r1:0').data.retryAt) > Date.now(), 'and wait a few minutes')
+  await h.settle()
+  assert.equal(rec('r1:0').name, 'queued', 'not tried again before its time')
+  const due = () => {
+    for (const k of ['r1:0', 'r1:1']) if (rec(k).name === 'queued') rec(k).data.retryAt = ago(1)
+  }
+  due()
+  await h.settle()
+  assert.equal(rec('r1:0').name, 'added', 'GHL came back')
+  assert.equal(rec('r1:0').data.retryAt, undefined)
+  assert.equal(rec('r1:1').name, 'queued')
+  due()
+  await h.settle()
+  assert.equal(rec('r1:1').name, 'failed', 'given up on after three tries')
+  assert.match(rec('r1:1').data.detail, /it answered 503/)
+  assert.equal(feedRows(db).length, 2)
+})
+
+test('a burst bigger than a page of GHL messages is read in full, and so is a client pushed past the first page of conversations', async () => {
+  const db = makeDb()
+  db.account('sam', { name: 'Ortiz Roofing', person: 'Sam Ortiz', phone: '603-555-1234' })
+  const t = NOW.getTime()
+  // 55 photos, one text each, newest first as GHL lists them: 50 on the first page, 5 on the next.
+  const msgs = Array.from({ length: 55 }, (_, i) => ({ id: `m${String(i).padStart(2, '0')}`, direction: 'inbound', messageType: 'TYPE_SMS', dateAdded: new Date(t - 40 * MIN + i * 30_000).toISOString(), attachments: [jpg(i)] })).reverse()
+  const strangers = Array.from({ length: 100 }, (_, i) => ({ id: `x${i}`, phone: `+1617555${String(1000 + i)}`, lastMessageDate: t - MIN }))
+  const h = hub(db, {
+    ghl: {
+      convPages: [{ conversations: strangers }, { cursor: String(t - MIN), conversations: [{ id: 'c-sam', phone: '+16035551234', lastMessageDate: t - 13 * MIN }] }],
+      pages: { 'c-sam': [{ messages: msgs.slice(0, 50), next: 'm05' }, { before: 'm05', messages: msgs.slice(50) }] },
+    },
+  })
+  const r = await h.scanPhotoTexts(NOW)
+  assert.equal(r.kept, 55)
+  assert.deepEqual(h.ghl.convCalls, [null, String(t - MIN)])
+  assert.deepEqual(h.ghl.msgCalls, [
+    ['c-sam', null],
+    ['c-sam', 'm05'],
+  ])
+  const [ask] = (await h.photoTextOffice(NOW)).asks
+  assert.equal(ask.photos.length, 55)
+  // Two new photos later: only the newest page is read, back to where the last read stopped.
+  const newer = [0, 1].map((i) => ({ id: `n${i}`, direction: 'inbound', messageType: 'TYPE_SMS', dateAdded: new Date(t + (i + 1) * MIN).toISOString(), attachments: [jpg(100 + i)] })).reverse()
+  h.ghl.pages['c-sam'] = [{ messages: [...newer, ...msgs.slice(0, 48)], next: 'm07' }, { before: 'm07', messages: msgs.slice(48) }]
+  h.ghl.convPages = [{ conversations: [{ id: 'c-sam', phone: '+16035551234', lastMessageDate: t + 2 * MIN }] }]
+  h.ghl.msgCalls.length = 0
+  assert.equal((await h.scanPhotoTexts(new Date(t + 4 * MIN))).kept, 2)
+  assert.deepEqual(h.ghl.msgCalls, [['c-sam', null]])
+})
+
+test('a copy of a photo another run already put up is dropped from Media Storage', async () => {
+  const db = makeDb()
+  db.account('dana', { name: 'Lee Paving', person: 'Dana Lee', contactPhone: '(571) 555-0175' })
+  const t = NOW.getTime()
+  const h = hub(db, {
+    ghl: { conversations: [{ id: 'c-dana', phone: '+15715550175', lastMessageDate: t - 20 * MIN }], messages: { 'c-dana': [{ id: 'd1', direction: 'inbound', messageType: 'TYPE_SMS', dateAdded: ago(20), attachments: [jpg(5)] }] } },
+    web: web(5),
+    // Another process finishes the same photo while this one is saving its copy.
+    onSave: () => {
+      for (const p of db.records.filter((r) => r.kind === 'photo_text')) db.records.push({ id: `theirs-${p.id}`, accountId: 'dana', kind: 'work_photo', ghlId: `photo_text:${p.id}`, name: '', data: { mediaId: 'media-theirs' }, createdAt: new Date(), updatedAt: new Date() })
+    },
+  })
+  await h.scanPhotoTexts(NOW)
+  const ids = (await h.photoTextOffice(NOW)).asks[0].photos.map((p) => p.id)
+  await h.decidePhotoTexts('dana', { decision: 'add', photos: ids }, 'Alex')
+  await h.settle()
+  assert.deepEqual(db.deletedMedia, ['media1'])
+  assert.equal(db.records.find((r) => r.kind === 'photo_text').data.mediaId, 'media-theirs')
+  assert.equal(feedRows(db).length, 1)
 })
 
 test('a photo a restart cut off is finished without being added twice', async () => {
@@ -561,12 +725,21 @@ test('archived and churned clients aren’t asked about, and their phones match 
         { id: 'c2', phone: '+16035550002', lastMessageDate: t - 20 * MIN },
       ],
       messages: {
-        c1: [{ id: 'g1', direction: 'inbound', dateAdded: ago(20), attachments: [jpg(1)] }],
-        c2: [{ id: 'o1', direction: 'inbound', dateAdded: ago(20), attachments: [jpg(2)] }],
+        c1: [{ id: 'g1', direction: 'inbound', messageType: 'TYPE_SMS', dateAdded: ago(20), attachments: [jpg(1)] }],
+        c2: [{ id: 'o1', direction: 'inbound', messageType: 'TYPE_SMS', dateAdded: ago(20), attachments: [jpg(2)] }],
       },
     },
   })
   assert.equal((await h.scanPhotoTexts(NOW)).kept, 0)
+  assert.deepEqual((await h.photoTextOffice(NOW)).asks, [])
+})
+
+test('a client who churns after texting photos isn’t asked about them', async () => {
+  const db = makeDb()
+  const h = hub(db, { ghl: samTexts(db) })
+  await h.scanPhotoTexts(NOW)
+  assert.equal((await h.photoTextOffice(NOW)).asks.length, 1)
+  db.accounts.find((a) => a.id === 'sam').client.lifecycle = 'churned'
   assert.deepEqual((await h.photoTextOffice(NOW)).asks, [])
 })
 
@@ -575,7 +748,7 @@ test('archived and churned clients aren’t asked about, and their phones match 
 test('the Office: Forge asks with the photos, the answers show in the feed, a failure is a request', () => {
   const input = mapping.emptyInput()
   input.approvals.push({
-    id: 'sam',
+    id: 'sam:p1',
     kind: 'photos',
     clientName: 'Ortiz Roofing',
     at: new Date(ago(11)),
@@ -589,7 +762,7 @@ test('the Office: Forge asks with the photos, the answers show in the feed, a fa
   ]
   const s = mapping.deriveOffice(input, NOW)
   const [a] = s.approvals
-  assert.deepEqual([a.kind, a.botId, a.stage, a.id, a.question], ['photos', 'forge', 'ask', 'sam', 'Sam Ortiz sent 1 service photo. Update Ortiz Roofing’s website?'])
+  assert.deepEqual([a.kind, a.botId, a.stage, a.id, a.question], ['photos', 'forge', 'ask', 'sam:p1', 'Sam Ortiz sent 1 service photo. Update Ortiz Roofing’s website?'])
   assert.deepEqual(a.photos, [{ id: 'p1', url: jpg(1) }])
   assert.equal(a.reviewLink, '/sites/client-sam')
   const forge = s.bots.find((b) => b.id === 'forge')

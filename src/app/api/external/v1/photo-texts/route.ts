@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server'
 import { externalOptions, withOwnerApi } from '@/lib/external-api'
 import { externalWrite, requireOwner, WriteError } from '@/lib/external-write'
 import { decidePhotoTexts, photoTextOffice } from '@/lib/hl/photo-texts'
+import { accountOfAsk } from '@/lib/hl/photo-texts-plan'
 
 /**
  * Photos clients texted to Lead Genisys's GHL line, waiting for a Yes or No (src/lib/hl/photo-texts.ts):
@@ -9,7 +10,8 @@ import { decidePhotoTexts, photoTextOffice } from '@/lib/hl/photo-texts'
  * customer's home can be in these photos, and a Yes puts them on a public website.
  *
  * GET  → { waiting: [{ id, client, person, from, photos: [{ id, url, at }], more, website, showsFeed,
- *          feedPage, question, note, lastPhotoAt }] }   (a client shows once they've stopped sending for 10 minutes)
+ *          feedPage, question, note, lastPhotoAt }] }   (one question per burst of photos, once the client
+ *          has stopped sending for 10 minutes; show every photo before asking)
  * POST { id, decision: "add" | "no", photos: [the ids shown], skip?: [ids left out] }
  *      → { ok, detail, added, declined }. Only photos still waiting are touched: one already answered
  *        (in the Office, say) is a 409 "already answered", and photos that came after the question are
@@ -22,7 +24,8 @@ export const GET = withOwnerApi(async () => {
   const { asks } = await photoTextOffice()
   return {
     waiting: asks.map((a) => ({
-      id: a.accountId,
+      id: a.id,
+      accountId: a.accountId,
       clientId: a.clientId,
       client: a.clientName,
       person: a.person,
@@ -47,7 +50,7 @@ export const POST = externalWrite(async ({ auth, body }) => {
   if (!id || !decision || !photos.length) {
     throw new WriteError('Send { "id": "<from GET>", "decision": "add" | "no", "photos": ["<the ids you showed>"], "skip": ["<ids left out>"] }.')
   }
-  const res = await decidePhotoTexts(id, { decision, photos, skip: ids(body.skip) }, auth.user.name || auth.user.email)
+  const res = await decidePhotoTexts(accountOfAsk(id), { decision, photos, skip: ids(body.skip) }, auth.user.name || auth.user.email)
   if (!res.ok) throw new WriteError(res.reason, 409)
   return res
 })

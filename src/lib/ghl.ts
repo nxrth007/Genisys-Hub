@@ -661,9 +661,12 @@ export async function getConversation(
 export async function getConversationMessages(
   conversationId: string,
   vaultEntryName: string,
-  limit = 50
+  limit = 50,
+  /** The page after this message (GHL's `messages.lastMessageId` from the page before): older messages. */
+  lastMessageId?: string,
 ) {
   const params = new URLSearchParams({ limit: String(limit) })
+  if (lastMessageId) params.set('lastMessageId', lastMessageId)
   return ghlFetch(`/conversations/${conversationId}/messages?${params}`, vaultEntryName)
 }
 
