@@ -24,6 +24,15 @@
  *     sitemap entry to a domain that wasn't the site's (Stable Lift,
  *     2026-11-20). Blank, not "as it is": the template is a live client
  *     site whose own SITE_URL names its own domain.
+ *   - section 3's Reviews block only put a button to their Google profile
+ *     "if the template has a reviews area", and the template shows none
+ *     (ReviewsStrip renders nothing; its review button opens an email), so
+ *     no site got reviews. With a profile link it now builds a Google
+ *     Reviews section (2026-11-28): their real reviews, read live through
+ *     Lovable's Google Maps connector (Places API, cached for a day), shown
+ *     the way Google's Places policies require, and a Leave us a review
+ *     button to Google. Section 1's review rule, the no-new-sections rule,
+ *     the structured data and the final check make room for it.
  *
  * Fill it with renderOneShot(vars): {{NAME}} takes a value, and
  * [IF NAME] … [/IF] / [IF NO NAME] … [/IF] / [IF A OR B] … [/IF] keep their
@@ -42,6 +51,7 @@ Keep this project exactly the same, but swap out the current information with th
 - Make "Our Services" centered, and center anything that isn't 3 across in the rest of the project.
 - Image layout: if a section has 4 images, put all 4 on one row. If a section has 6 images, show them as two rows of 3. On mobile, let them stack so they stay readable.
 - Do not add any sections that aren't currently in this project template. Just replace content. If a section mentioned below doesn't exist in the template, skip it.
+[IF GBP_LINK] - The one exception: build the Google Reviews section in section 3, even though the template doesn't show reviews yet. [/IF]
 - Make sure it has a map in the proper section, exactly like it is in this project. If they have many service areas, zoom the map out to cover most of the service area.
 - Make sure every service in the service dropdowns has an icon.
 - Only create 9 blog posts.
@@ -67,7 +77,8 @@ Keep this project exactly the same, but swap out the current information with th
 [IF SOCIAL_LINKS] - **Social media:** {{SOCIAL_LINKS}} [/IF]
 [IF NO SOCIAL_LINKS] - **Social media:** None. Remove any social icons from the template. [/IF]
 [IF GBP_LINK] - **Google Business Profile:** {{GBP_LINK}} [/IF]
-- **Reviews:** Do not create testimonials, star ratings, or review counts.
+[IF GBP_LINK] - **Reviews:** Only their real Google reviews, shown the way "Google Reviews" in section 3 describes. Do not write or invent testimonials, star ratings, review counts, or reviews anywhere on the site. [/IF]
+[IF NO GBP_LINK] - **Reviews:** Do not create testimonials, star ratings, or review counts. [/IF]
 [IF EXTRA_FACTS] - **Also supplied by the owner (use exactly as written; don't add terms, rates or conditions):** {{EXTRA_FACTS}} [/IF]
 
 **About (supplied by the owner):** {{ABOUT}}
@@ -135,8 +146,26 @@ Our recent-work feed shows photos the owner texts in after launch, and shows not
 Do not invent review counts, project totals, awards, certifications, licensing, insurance, warranties, or claims of being "the best."
 
 [IF GBP_LINK]
-### Reviews
-If the template has a reviews area, replace it with a simple button linking to the client's Google Business Profile: {{GBP_LINK}}. Do not offer any discount or reward for leaving a review.
+### Google Reviews (their real reviews, live from Google)
+The template has an empty slot for reviews: ReviewsStrip in src/components/site/Sections.tsx (it shows nothing today), the empty reviews list in src/data/site.ts, and LeaveReviewButton (it opens an email today). Build this section as ReviewsStrip, in the template's own heading, card, and button styles, and show it on the home page just above the service-area map and on the About page just above the closing call-to-action band. Leave the /reviews page as it is. Reviewer photos are Google's and show exactly as Google gives them, faces included: the rules above for the site's own photos (no faces, a different photo in every section) don't apply to them.
+
+**Where the reviews come from**
+- Use Lovable's Google Maps connector (Google Maps Platform), and link this project to it if it isn't linked yet. Read their listing with Places API (New) Place Details, fields rating, userRatingCount, reviews, and googleMapsUri, only from the site's server code: never from the visitor's browser, never with an API key in the code, and don't ask anyone for a key.
+[IF GBP_PLACE_ID] - Their listing's Place ID is {{GBP_PLACE_ID}}. Save it in the business details in src/data/site.ts and read the reviews by it. [/IF]
+[IF NO GBP_PLACE_ID] - Find their listing now, while you build: search "{{DISPLAY_NAME}}, {{CITY_STATE}}" with Places API (New) Text Search through the connector. Take a listing only when its name is theirs and it has the same {{GBP_MATCH}} (these are only for recognizing the listing: don't put them on the site). A matching name alone isn't enough: many contractors share a name, and someone else's reviews are worse than none. Save its Place ID in the business details in src/data/site.ts and read the reviews by it. If no listing clearly matches, don't guess: build the section without review cards. [/IF]
+- Keep Google's answer cached for up to 24 hours, in a cache shared across visits (such as the Cache API on this site's Cloudflare hosting), so Google is asked about once a day, not on every visit: every lookup costs credits.
+- If the connector isn't available, don't stop or ask: build the section without review cards and say so in your final summary. If a lookup fails on the live site, show the section without review cards, never an error.
+- Reviews appear only as the connector returns them, read live. Never write, invent, reword, shorten, translate, or combine a review. Never add sample or placeholder reviews, don't copy reviews from Google's website or search results, and don't save reviews into the reviews list in src/data/site.ts or anywhere else in the code.
+
+**What it shows**
+- The eyebrow "Google reviews" and the heading "What our customers say". When Google's overall rating is 4.0 or higher, show it and the number of reviews exactly as Google gives them, for example "4.8 ★ · 23 reviews on Google".
+- Up to 3 review cards, 3 across on desktop (centered when there are fewer) and stacked on mobile: the first reviews in Google's order that are rated 4 or 5 stars and have text. Each card shows the reviewer's name and photo (authorAttribution), both linking to their Google profile, with the photo loaded from Google's address (don't save copies into the project); the stars that reviewer gave (the template's Stars component always shows five, so don't use it as is); when it was posted, as Google words it ("2 months ago"); the review word for word as the reviewer wrote it (originalText); and a "Read on Google" link to that review (its googleMapsUri). A long review may be clamped to a few lines, but never cut or changed.
+- Under the cards, in small text: "A selection of Google's most relevant reviews rated 4 stars and up." Credit Google with the words "Google Maps", exactly as written and with translate="no", at the top or bottom of the section. Google requires both, so the rule against labels and disclaimers doesn't apply to them.
+- Buttons: "Leave us a review" (primary), and "Read all reviews on Google", which opens {{GBP_LINK}}.
+[IF GBP_REVIEW_LINK] - "Leave us a review" opens {{GBP_REVIEW_LINK}}. Point LeaveReviewButton there too, labeled "Leave us a review", so no review button opens an email. [/IF]
+[IF NO GBP_REVIEW_LINK] - "Leave us a review" opens https://search.google.com/local/writereview?placeid= followed by their Place ID, or {{GBP_LINK}} when no listing was found. Point LeaveReviewButton there too, labeled "Leave us a review", so no review button opens an email. [/IF]
+- With no reviews to show (none yet, none rated 4 stars and up, or none loaded), the section is only the eyebrow "Google reviews", the heading "Worked with us?", one line asking customers to review them on Google, and the "Leave us a review" button: no empty cards, no rating, no "coming soon".
+- Both buttons go straight to Google, for everyone: don't ask visitors first whether they were happy, don't send anyone to a private feedback form instead, and don't offer a discount or reward for a review.
 [/IF]
 
 ### Service Areas
@@ -281,13 +310,14 @@ If we update this policy we will change the date above and post the new version 
 - Page title: "{{DISPLAY_NAME}} | {{TRADE}} in {{CITY_STATE}}"
 - Meta description: one or two sentences naming the main services, the main service areas, and "Call {{PHONE_DISPLAY}}." Include the promotion or the license line only if one is given above.
 - Canonical URL: set SITE_URL in src/lib/seo.ts to an empty string ("") and leave it that way. Don't set it from the domain above, the business's website field or this template's own domain. The Genisys Hub sets it once the site is live on its own domain, and canonical links, og:url, the sitemap and structured data all read it.
-- LocalBusiness structured data: name, phone, email, {{CITY_STATE}}, areaServed ({{SERVICE_AREA_SUMMARY}}), foundingDate (only if supplied), and sameAs (only real social/GBP links). Do not invent reviews, ratings, licenses, hours, or prices.
+- LocalBusiness structured data: name, phone, email, {{CITY_STATE}}, areaServed ({{SERVICE_AREA_SUMMARY}}), foundingDate (only if supplied), and sameAs (only real social/GBP links). Do not invent reviews, ratings, licenses, hours, or prices, and add no aggregateRating or Review markup at all.
 
 ## 8. FINAL CHECK
 
 1. Name is "{{LEGAL_NAME}}" (legal pages, footer) or "{{DISPLAY_NAME}}" (display), owner is {{OWNER_NAME}}, phone is {{PHONE_DISPLAY}}, and email is {{EMAIL}}.
 2. A new icon logo and favicon were generated in the brand colors.
-3. No new sections were added; only content was replaced.
+[IF NO GBP_LINK] 3. No new sections were added; only content was replaced. [/IF]
+[IF GBP_LINK] 3. No new sections were added other than the Google Reviews section; everything else only had its content replaced. [/IF]
 4. "Our Services" is centered, every service has an icon in the dropdown, anything not 3 across is centered, 4-image sections are on one row, and 6-image sections are two rows of 3.
 5. Client photos are matched to the correct services, every section uses different images, AI images look like real photos, and no image shows a face.
 6. No image anywhere has a caption, label, or "Illustrative image" text.
@@ -299,6 +329,7 @@ If we update this policy we will change the date above and post the new version 
 12. Buttons, banners, header, footer, icons, and accents all use the colors from the generated logo, defined once as design tokens and applied consistently.
 13. Test on desktop and mobile.
 14. Our recent-work feed: its script (hl/work.js) loads once in index.html, and its placeholder div is at the top of the Gallery page above the gallery photos, both exactly as given.
+[IF GBP_LINK] 15. Google Reviews: the section is on the home page above the map and on the About page. Its reviews come live from the Google Maps connector through the site's server, cached so Google is asked about once a day. Every review shown is real and word for word, with the reviewer's name, photo (as Google gives it), and stars and a link to it on Google. The "Google Maps" credit and the selection note are there, "Leave us a review" opens Google, and there are no placeholder or invented reviews and no review markup. [/IF]
 `
 
 /** Every {{NAME}} the template uses. */
@@ -321,6 +352,9 @@ export const ONE_SHOT_VARIABLES = [
   'LICENSE_LINE',
   'SOCIAL_LINKS',
   'GBP_LINK',
+  'GBP_REVIEW_LINK',
+  'GBP_PLACE_ID',
+  'GBP_MATCH',
   'EXTRA_FACTS',
   'ABOUT',
   'WHY_CHOOSE_US',

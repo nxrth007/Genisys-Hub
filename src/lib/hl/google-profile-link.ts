@@ -44,3 +44,24 @@ export function knownGoogleProfileLink(o: { board: string | null | undefined; in
   }
   return ''
 }
+
+/**
+ * Their saved Google review link ("Google review link" on the Business Profile), when it's a Google
+ * address, with the Maps listing's Place ID when the link carries one: the review links the Hub
+ * found on Google Maps are …/writereview?placeid=…, while "Ask for reviews" gives g.page/r/<id>/review
+ * (no Place ID). Null for a blank or anything that isn't Google's.
+ */
+export function googleReviewLinkFrom(raw: string | null | undefined): { url: string; placeId: string | null } | null {
+  const text = (raw ?? '').trim()
+  if (!text || /\s/.test(text) || text.length > 2000) return null
+  let url: URL
+  try {
+    url = new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`)
+  } catch {
+    return null
+  }
+  if (!GOOGLE_HOST.test(url.hostname)) return null
+  url.protocol = 'https:'
+  const id = (url.searchParams.get('placeid') ?? url.searchParams.get('place_id') ?? '').trim()
+  return { url: url.toString(), placeId: /^[A-Za-z0-9_-]{16,400}$/.test(id) ? id : null }
+}

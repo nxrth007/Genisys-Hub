@@ -63,6 +63,19 @@ test('the link already known for a client: the board’s, else their onboarding 
   assert.equal(link.knownGoogleProfileLink({ board: null, intake: null }), '')
 })
 
+test('their saved review link, with the Maps listing’s Place ID when it carries one (the website’s Google Reviews section)', () => {
+  const place = 'ChIJN1t_tDeuEmsRUsoyG83frY4'
+  assert.deepEqual(link.googleReviewLinkFrom(`https://search.google.com/local/writereview?placeid=${place}`), { url: `https://search.google.com/local/writereview?placeid=${place}`, placeId: place })
+  assert.deepEqual(link.googleReviewLinkFrom(`search.google.com/local/writereview?placeid=${place}`), { url: `https://search.google.com/local/writereview?placeid=${place}`, placeId: place })
+  // "Ask for reviews" in Google gives a g.page link: a fine review link, with no Place ID in it.
+  assert.deepEqual(link.googleReviewLinkFrom('https://g.page/r/CabcDEF123/review'), { url: 'https://g.page/r/CabcDEF123/review', placeId: null })
+  // A Place ID that isn't one stays out; the link still counts.
+  assert.equal(link.googleReviewLinkFrom('https://search.google.com/local/writereview?placeid=ChIJ123').placeId, null)
+  for (const typed of ['', null, 'yes', 'https://www.yelp.com/biz/acme', 'https://google.com.evil.example/writereview?placeid=' + place, 'two links here']) {
+    assert.equal(link.googleReviewLinkFrom(typed), null, String(typed))
+  }
+})
+
 test('the Business Profile has the box, right after the review link, with its own merge field', () => {
   const keys = types.PROFILE_FIELDS.map((f) => f.key)
   assert.equal(keys[keys.indexOf('reviewLink') + 1], 'googleProfileUrl')

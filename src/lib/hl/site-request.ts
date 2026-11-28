@@ -75,6 +75,7 @@ import { domainCandidates } from './domain-plan'
 import { listRegistrarDomains } from './porkbun'
 import { readProfile, zoneFromAnswers } from './accounts'
 import { REVIEW_REQUEST_FORM } from './client-kit'
+import { checkGoogleProfileLink, googleReviewLinkFrom } from './google-profile-link'
 import { metaOf, siteRecords } from './domain-shared'
 import { connectDomain, connectLovable, verifyExternal } from './domains'
 import { fillOneShot } from './site-fill'
@@ -100,6 +101,7 @@ import {
   firstEmail,
   gbpLinkFrom,
   isLovableHost,
+  listingWebsites,
   lovablePublicId,
   lovableVerifyCodes,
   outsideHosts,
@@ -282,6 +284,15 @@ export async function gatherSite(clientId: string): Promise<Gathered | null> {
   const legalName = clean(p.legalName) || (notABusinessName(i?.businessName) ? '' : clean(i?.businessName)) || clean(c.name)
   const { photos, skipped } = pickPhotos(i?.files ?? [])
 
+  // Their Google Business Profile: the link saved on their Business Profile (staff correct it there), else the onboarding answer.
+  const savedProfile = checkGoogleProfileLink(p.googleProfileUrl)
+  const answeredProfile = /^no$/i.test(i?.hasGoogleProfile?.trim() ?? '') ? null : gbpLinkFrom([i?.googleProfileLink, i?.reviewLinks].filter(Boolean).join('\n'))
+  const reviewLink = googleReviewLinkFrom(p.reviewLink)
+  // Every number they use, so Lovable can tell their own Google listing from one with the same name.
+  const knownPhones = [hlNumber?.number, ghlNumber, p.businessPhone, p.notifyPhone, i?.customerPhone, i?.businessContact, c.contactPhone]
+    .map((n) => phoneParts(n)?.display)
+    .filter((d): d is string => !!d)
+
   const facts: SiteFacts = {
     clientName: c.name,
     legalName,
@@ -306,7 +317,10 @@ export async function gatherSite(clientId: string): Promise<Gathered | null> {
     yearStarted: answer(i?.yearStarted),
     licenseInfo: answer(i?.licenseInfo),
     socialLinks: socialLinksFrom([i?.socialLinks, i?.reviewLinks].filter(Boolean).join('\n')),
-    gbpLink: /^no$/i.test(i?.hasGoogleProfile?.trim() ?? '') ? null : gbpLinkFrom([i?.googleProfileLink, i?.reviewLinks].filter(Boolean).join('\n')),
+    gbpLink: (savedProfile.ok && savedProfile.url) || answeredProfile,
+    gbpReviewLink: reviewLink?.url ?? null,
+    gbpPlaceId: reviewLink?.placeId ?? null,
+    listingHints: { phones: [...new Set(knownPhones)], websites: listingWebsites([i?.website, c.website, p.website, domain]) },
     photos,
     skipped,
   }
