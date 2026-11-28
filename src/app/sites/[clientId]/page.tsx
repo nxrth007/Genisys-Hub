@@ -2,6 +2,7 @@ import { notFound, redirect } from 'next/navigation'
 import { auth } from '@/auth'
 import { getSiteDetail } from '@/lib/sites'
 import { canAccessSeo } from '@/lib/seo/access'
+import { canAccessHellLevel } from '@/lib/hl/access'
 import { SiteDetailView } from '@/components/sites/site-detail'
 
 /**
@@ -29,5 +30,14 @@ export default async function SitePage({
   // ?builder=1 (the Office's link for connecting a domain) opens the builder window straight away.
   const { builder } = await searchParams
   // "Check now" on the On Google card can change the site's code: the SEO allowlist (Alex + Ethan) only.
-  return <SiteDetailView d={detail} canAsk={role === 'admin'} canCheckGoogle={canAccessSeo(session?.user?.email)} openBuilder={builder === '1'} />
+  // "Open Genisys Sub-Account" only for those Genisys OS lets in (the same allowlist): other admins would be turned away.
+  return (
+    <SiteDetailView
+      d={detail}
+      canAsk={role === 'admin'}
+      canCheckGoogle={canAccessSeo(session?.user?.email)}
+      canOpenOs={canAccessHellLevel(session?.user?.email)}
+      openBuilder={builder === '1'}
+    />
+  )
 }

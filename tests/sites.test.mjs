@@ -23,6 +23,13 @@ test('siteStatus: ✓ once the Clients page has the site link; otherwise the web
   assert.equal(s.SITE_STATUS_LABEL.needs_site, 'Needs a site')
 })
 
+test('Open Genisys Sub-Account goes straight to their Dashboard, past the entrance splash', () => {
+  assert.equal(s.subAccountHref('cmabc123'), '/genisys-os/cmabc123/dashboard')
+  // The splash plays only on ?enter=1 (the Hub sidebar's link): this link never carries it.
+  assert.doesNotMatch(s.subAccountHref('cmabc123'), /[?&]enter=/)
+  assert.equal(s.subAccountHref('a/b?enter=1'), '/genisys-os/a%2Fb%3Fenter%3D1/dashboard')
+})
+
 test('siteHost and siteHref', () => {
   assert.equal(s.siteHost('https://www.acmeroofing.com/'), 'acmeroofing.com')
   assert.equal(s.siteHost('acmeroofing.com/about'), 'acmeroofing.com')

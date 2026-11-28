@@ -53,6 +53,15 @@ export function siteHref(url: string): string {
   return /^https?:\/\//i.test(url) ? url : `https://${url}`
 }
 
+/**
+ * The folder's "Open Genisys Sub-Account": straight into their sub-account, on its Dashboard (where
+ * the entrance's Enter lands). Without ?enter=1, so Genisys OS's entrance splash
+ * (src/components/genisys-os/enter-splash.tsx) doesn't play.
+ */
+export function subAccountHref(accountId: string): string {
+  return `/genisys-os/${encodeURIComponent(accountId)}/dashboard`
+}
+
 const ORDER: Record<SiteStatus, number> = { blocked: 0, needs_site: 1, building: 2, live: 3 }
 
 /** Folders that need a site first (blocked, not started, being built), then live ones; by name within each. */

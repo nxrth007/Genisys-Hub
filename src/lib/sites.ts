@@ -16,7 +16,7 @@ import { getJourney, type JourneyStage } from '@/lib/client-journey'
 import { readProfile } from '@/lib/hl/accounts'
 import { SITE_STATUS_TEXT, siteDomainChoice, type SiteDomainChoice, type SiteStatus as BuildStatus } from '@/lib/hl/site-plan'
 import { readSavedPause, type SitePause } from '@/lib/hl/site-pause'
-import { domainStage, hellLevelStage, personName, siteHost, siteHref, siteStatus, sortFolders, stageView, tollFreeStage, type SiteStatus } from '@/lib/site-status'
+import { domainStage, hellLevelStage, personName, siteHost, siteHref, siteStatus, sortFolders, stageView, subAccountHref, tollFreeStage, type SiteStatus } from '@/lib/site-status'
 import { DOMAIN_GUARD_KEY_PREFIX } from '@/lib/seo/domain-guard-plan'
 import { GSC_CONNECT_KEY, GSC_HEALTH_KEY, connectReasons, connectedAt, googleVerdict, storedSites, type GoogleVerdict } from '@/lib/seo/google-verdict'
 import type { DomainGuardState } from '@/lib/seo/domain-guard'
@@ -159,6 +159,8 @@ export type SiteDetail = {
     address: string | null
     logoUrl: string | null
   } | null
+  /** "Open Genisys Sub-Account": their sub-account's Dashboard, past the entrance splash; null without a live sub-account. */
+  osHref: string | null
   number: {
     number: string
     /** hl = a Genisys OS number on Genisys's Twilio; ghl = in the client's GHL sub-account. */
@@ -391,6 +393,7 @@ export async function getSiteDetail(clientId: string): Promise<SiteDetail | null
             logoUrl: p.logoUrl || null,
           }
         : null,
+    osHref: hasAccount && c.hlAccount ? subAccountHref(c.hlAccount.id) : null,
     number: n
       ? { number: n.number, where: 'hl', forwardTo: n.forwardTo, forwardTextsTo: n.forwardTextsTo, verificationStatus: n.verificationStatus, verificationNote: n.verificationNote }
       : ghlNumber

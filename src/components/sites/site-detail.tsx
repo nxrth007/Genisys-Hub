@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { AppWindow, ArrowLeft, Check, Copy, ExternalLink, Folder, Hammer, Loader2, Phone, PhoneForwarded, MessageSquareShare, RotateCcw } from 'lucide-react'
+import { AppWindow, ArrowLeft, Check, Copy, ExternalLink, Flame, Folder, Hammer, Loader2, Phone, PhoneForwarded, MessageSquareShare, RotateCcw } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { GhlRegistrationView, SiteDetail } from '@/lib/sites'
 import { flagLine, type GoogleVerdict } from '@/lib/seo/google-verdict'
@@ -732,11 +732,14 @@ export function SiteDetailView({
   d,
   canAsk,
   canCheckGoogle = false,
+  canOpenOs = false,
   openBuilder = false,
 }: {
   d: SiteDetail
   canAsk: boolean
   canCheckGoogle?: boolean
+  /** The viewer can open Genisys OS (its allowlist): shows "Open Genisys Sub-Account". */
+  canOpenOs?: boolean
   openBuilder?: boolean
 }) {
   const router = useRouter()
@@ -828,6 +831,18 @@ export function SiteDetailView({
             >
               <ExternalLink className="h-4 w-4" /> Open website
             </a>
+          )}
+          {/* Straight into their sub-account in Genisys OS, past its entrance splash (src/lib/site-status.ts subAccountHref). */}
+          {canOpenOs && d.osHref && (
+            <Link
+              href={d.osHref}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-[13px] font-medium transition',
+                d.builder || (live && d.client.siteUrl) ? 'border border-border bg-card text-foreground hover:bg-muted' : 'border border-foreground/20 bg-foreground text-background hover:opacity-90',
+              )}
+            >
+              <Flame className="h-4 w-4" /> Open Genisys Sub-Account
+            </Link>
           )}
         </div>
       </header>
