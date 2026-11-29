@@ -73,9 +73,9 @@ export function ownerContact(f: OwnerContactFacts): { phone: string | null; emai
 
 export type SiteUpdateLogin = { link: string; email: string; signInUrl: string }
 
-/** Alex's words (2026-11-25), the site link on its own line, and their login when one goes with it. */
-export function siteUpdateText(o: { firstName: string; siteUrl: string; login: SiteUpdateLogin | null }): string {
-  const lines = [
+/** Alex's words (2026-11-25), the site link on its own line: what the message box starts with. */
+export function siteUpdateBody(o: { firstName: string; siteUrl: string }): string {
+  return [
     `Hey ${o.firstName || 'there'}. We've got the first draft of your website ready for you to preview here:`,
     o.siteUrl,
     '',
@@ -84,14 +84,42 @@ export function siteUpdateText(o: { firstName: string; siteUrl: string; login: S
     'We are working on your SEO (which will drive leads to your site) and will keep you updated.',
     '',
     'Please text us all changes, questions, and concerns. Thanks!',
-  ]
-  if (o.login) {
-    lines.push('', 'Your Genisys OS login (your leads, texts and calendar in one place): set your password here, the link works for 7 days:', o.login.link, `Then sign in any time at ${o.login.signInUrl} with ${o.login.email}`)
-  }
-  return lines.join('\n')
+  ].join('\n')
 }
 
-export type SiteUpdateSent = { at: string; to: string; by: string; login: string | null; ok: boolean; detail: string | null }
+/** The login lines, always the Hub's: their link is made only when the text goes. */
+export function siteUpdateLoginLines(login: SiteUpdateLogin): string {
+  return ['Your Genisys OS login (your leads, texts and calendar in one place): set your password here, the link works for 7 days:', login.link, `Then sign in any time at ${login.signInUrl} with ${login.email}`].join('\n')
+}
+
+/** A message someone writes themselves, at most this long: their login and its link go after it, and a text tops out near 1,600. */
+export const SITE_UPDATE_BODY_MAX = 1200
+
+/**
+ * The message as the person sending it wrote it (Alex, 2026-11-28: "let me edit that text message … that way I
+ * can just modify the message to have it say what I need it to say"): line breaks tidied, never blank or too long.
+ */
+export function checkBody(raw: string): { body: string } | { error: string } {
+  const body = raw
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((l) => l.trimEnd())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+  if (!body) return { error: 'The message is empty. Write it, or put the usual one back.' }
+  if (body.length > SITE_UPDATE_BODY_MAX) return { error: `Keep the message under ${SITE_UPDATE_BODY_MAX.toLocaleString('en-US')} characters (it’s ${body.length.toLocaleString('en-US')}): their login goes after it, and a text tops out near 1,600.` }
+  return { body }
+}
+
+/** The text: the message (Alex's words unless someone wrote their own), then their login when one goes with it. */
+export function siteUpdateText(o: { firstName: string; siteUrl: string; login: SiteUpdateLogin | null; body?: string | null }): string {
+  const body = o.body ?? siteUpdateBody(o)
+  return o.login ? `${body}\n\n${siteUpdateLoginLines(o.login)}` : body
+}
+
+/** One send. `message` is the message as written when someone changed it (never the login link). */
+export type SiteUpdateSent = { at: string; to: string; by: string; login: string | null; ok: boolean; detail: string | null; message?: string }
 
 export function readSentLog(raw: string | null | undefined): SiteUpdateSent[] {
   try {

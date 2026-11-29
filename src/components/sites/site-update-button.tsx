@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Loader2, MessageSquareShare, X } from 'lucide-react'
-import { prettyPhone, siteUpdateText, type SiteUpdateView } from '@/lib/hl/site-update-plan'
+import { checkBody, prettyPhone, SITE_UPDATE_BODY_MAX, siteUpdateBody, siteUpdateLoginLines, type SiteUpdateView } from '@/lib/hl/site-update-plan'
 import { postAction } from './confirm-dialog'
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
@@ -62,14 +62,22 @@ export function SiteUpdateButton({ clientId }: { clientId: string }) {
   )
 }
 
-/** The text as it will go, who to, and whether it carries their login link; then the press. */
+/**
+ * Who to, the message (Alex's words to start with, and his to change: "let me edit that text message",
+ * 2026-11-28), and whether their login goes after it; then the press. The login lines aren't editable:
+ * their link is made only when the text goes.
+ */
 function SendDialog({ clientId, view, onClose, onSent }: { clientId: string; view: SiteUpdateView; onClose: () => void; onSent: (msg: string) => void }) {
   const [to, setTo] = useState(view.to ? prettyPhone(view.to) : '')
   const [email, setEmail] = useState(view.email ?? '')
   const [withLogin, setWithLogin] = useState(view.canLogin && !!view.email)
+  const usual = siteUpdateBody({ firstName: view.firstName, siteUrl: view.siteUrl ?? '' })
+  const [body, setBody] = useState(usual)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const hasLogin = view.logins.includes(email.trim().toLowerCase())
+  const checked = checkBody(body)
+  const tooLong = body.trim().length > SITE_UPDATE_BODY_MAX
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !busy && onClose()
@@ -77,17 +85,13 @@ function SendDialog({ clientId, view, onClose, onSent }: { clientId: string; vie
     return () => window.removeEventListener('keydown', onKey)
   }, [busy, onClose])
 
-  // The preview's link is a stand-in: the real one is made only when it's sent.
-  const text = siteUpdateText({
-    firstName: view.firstName,
-    siteUrl: view.siteUrl ?? '',
-    login: withLogin ? { link: '(their link to choose a password)', email: email.trim() || 'their email', signInUrl: view.signInUrl } : null,
-  })
+  // The login lines' link is a stand-in: the real one is made only when it's sent.
+  const loginLines = withLogin ? siteUpdateLoginLines({ link: '(their link to choose a password)', email: email.trim() || 'their email', signInUrl: view.signInUrl }) : null
 
   async function send() {
     setBusy(true)
     setError(null)
-    const r = await postAction(`/api/clients/${clientId}/site-update`, { to, email: email.trim() || null, includeLogin: withLogin })
+    const r = await postAction(`/api/clients/${clientId}/site-update`, { to, email: email.trim() || null, includeLogin: withLogin, message: body })
     setBusy(false)
     if (!r.ok) return setError(r.reason)
     onSent(`Sent to ${String(r.data.to ?? to)}${r.data.login ? `, with a login for ${String(r.data.login)}` : ''}.`)
@@ -134,9 +138,35 @@ function SendDialog({ clientId, view, onClose, onSent }: { clientId: string; vie
               />
             </label>
           )}
-          <pre className="max-h-[320px] overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-card px-3 py-2.5 font-sans text-[12.5px] leading-relaxed text-foreground/90">{text}</pre>
+          <label className="flex flex-col gap-1">
+            <span className="flex items-baseline justify-between gap-3 text-[12px] text-muted-foreground">
+              <span>The message (change it to say what you need)</span>
+              <span className="flex items-baseline gap-3">
+                {body !== usual && (
+                  <button type="button" onClick={() => setBody(usual)} className="text-[12px] text-foreground/80 underline underline-offset-2 hover:text-foreground">
+                    Put the usual message back
+                  </button>
+                )}
+                <span className={tooLong ? 'text-red-500' : undefined}>
+                  {body.trim().length.toLocaleString('en-US')}/{SITE_UPDATE_BODY_MAX.toLocaleString('en-US')}
+                </span>
+              </span>
+            </span>
+            <textarea
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              rows={10}
+              className="max-h-[360px] min-h-[160px] resize-y rounded-lg border border-border bg-card px-3 py-2.5 font-sans text-[12.5px] leading-relaxed text-foreground outline-none focus:border-foreground/40"
+            />
+          </label>
+          {loginLines && (
+            <div className="flex flex-col gap-1">
+              <span className="text-[12px] text-muted-foreground">Added after your message when it sends (the link is made then):</span>
+              <pre className="whitespace-pre-wrap break-words rounded-lg border border-dashed border-border bg-muted/40 px-3 py-2.5 font-sans text-[12.5px] leading-relaxed text-foreground/75">{loginLines}</pre>
+            </div>
+          )}
         </div>
-        {error && <p className="mx-5 mb-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-[12.5px] leading-snug text-foreground">{error}</p>}
+        {(error || 'error' in checked) && <p className="mx-5 mb-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-[12.5px] leading-snug text-foreground">{error ?? ('error' in checked ? checked.error : '')}</p>}
         <div className="flex justify-end gap-2 border-t border-border px-5 py-3">
           <button type="button" onClick={onClose} disabled={busy} className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-[12.5px] font-medium text-foreground transition hover:bg-muted disabled:opacity-50">
             Cancel
@@ -144,7 +174,7 @@ function SendDialog({ clientId, view, onClose, onSent }: { clientId: string; vie
           <button
             type="button"
             onClick={send}
-            disabled={busy || !to.trim() || (withLogin && !email.trim())}
+            disabled={busy || !to.trim() || (withLogin && !email.trim()) || 'error' in checked}
             className="inline-flex items-center gap-1.5 rounded-lg border border-foreground/20 bg-foreground px-3 py-1.5 text-[12.5px] font-medium text-background transition hover:opacity-90 disabled:opacity-50"
           >
             {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Send the text

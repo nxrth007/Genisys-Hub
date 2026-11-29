@@ -15,7 +15,7 @@ import { readProfile } from './accounts'
 import { HlInputError } from './http'
 import { inviteLogin, ownerStaffId } from './logins'
 import { publicBase } from './twilio'
-import { ownerContact, prettyPhone, readSentLog, SITE_UPDATE_LOG_KEY, siteUpdateReady, siteUpdateText, type SiteUpdateLogin, type SiteUpdateSent, type SiteUpdateView } from './site-update-plan'
+import { checkBody, ownerContact, prettyPhone, readSentLog, SITE_UPDATE_LOG_KEY, siteUpdateBody, siteUpdateReady, siteUpdateText, type SiteUpdateLogin, type SiteUpdateSent, type SiteUpdateView } from './site-update-plan'
 
 /** Lead Genisys's GHL sub-account, where the team's own texts to clients go out from. */
 const SMS_VAULT_ENTRY = 'GHL Genisys Token'
@@ -119,8 +119,12 @@ async function textClient(to: string, text: string, o: { firstName: string; busi
 
 export type SendSiteUpdateResult = { ok: true; to: string; login: string | null } | { ok: false; reason: string }
 
-/** The press: checked again, then texted once and kept in the log. `to` is the owner's number as typed. */
-export async function sendSiteUpdate(clientId: string, o: { to: string; email: string | null; includeLogin: boolean; by: string }, at = new Date()): Promise<SendSiteUpdateResult> {
+/**
+ * The press: checked again, then texted once and kept in the log. `to` is the owner's number as typed;
+ * `message` is the message as the person sending it wrote it (the usual one when left out). Their login,
+ * when it goes, is always added after it.
+ */
+export async function sendSiteUpdate(clientId: string, o: { to: string; email: string | null; includeLogin: boolean; by: string; message?: string | null }, at = new Date()): Promise<SendSiteUpdateResult> {
   const c = await gather(clientId)
   if (!c || c.archivedAt) return { ok: false, reason: 'This client is archived or gone.' }
   if (!live()) return { ok: false, reason: 'Only the live Hub texts clients.' }
@@ -131,6 +135,14 @@ export async function sendSiteUpdate(clientId: string, o: { to: string; email: s
   if (to.length !== 10) return { ok: false, reason: 'That isn’t a 10-digit phone number.' }
   if (TEAM_ALERT_PHONES.some((t) => digits10(t.phone) === to) || a?.numbers.some((n) => digits10(n.number) === to)) {
     return { ok: false, reason: 'That number is Genisys’s own or the business’s line, not the owner’s.' }
+  }
+  // The message is checked before any login is made: a refused text shouldn't leave a fresh link behind.
+  const usual = siteUpdateBody({ firstName: owner.firstName, siteUrl: siteHref(c.siteUrl!.trim()) })
+  let body = usual
+  if (typeof o.message === 'string') {
+    const checked = checkBody(o.message)
+    if ('error' in checked) return { ok: false, reason: checked.error }
+    body = checked.body
   }
   let login: SiteUpdateLogin | null = null
   if (o.includeLogin) {
@@ -145,7 +157,7 @@ export async function sendSiteUpdate(clientId: string, o: { to: string; email: s
       throw err
     }
   }
-  const text = siteUpdateText({ firstName: owner.firstName, siteUrl: siteHref(c.siteUrl!.trim()), login })
+  const text = siteUpdateText({ firstName: owner.firstName, siteUrl: siteHref(c.siteUrl!.trim()), login, body })
   let ok = true
   let detail: string | null = null
   try {
@@ -154,7 +166,8 @@ export async function sendSiteUpdate(clientId: string, o: { to: string; email: s
     ok = false
     detail = message(err)
   }
-  const entry: SiteUpdateSent = { at: at.toISOString(), to: `+1${to}`, by: o.by, login: login?.email ?? null, ok, detail }
+  // A changed message is kept as written (what was said to them); the login link never is.
+  const entry: SiteUpdateSent = { at: at.toISOString(), to: `+1${to}`, by: o.by, login: login?.email ?? null, ok, detail, ...(body !== usual ? { message: body } : {}) }
   const key = SITE_UPDATE_LOG_KEY + clientId
   const log = JSON.stringify([...(await sentLog(clientId)), entry].slice(-20))
   await prisma.appSetting.upsert({ where: { key }, create: { key, value: log }, update: { value: log } })

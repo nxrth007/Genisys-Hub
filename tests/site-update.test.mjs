@@ -218,6 +218,43 @@ test('the press texts the owner from Lead Genisys’s line, with a fresh login l
   assert.ok(!plain.calls.sms[0].message.includes('login'))
 })
 
+test('the message can be rewritten in the dialog; the login lines still go after it, with a fresh link', async () => {
+  // As written: line breaks tidied, never blank, never too long for one text with the login after it.
+  assert.deepEqual(plan.checkBody('  Hey David.  \r\n\r\n\r\n\r\nSend photos!\r\n'), { body: 'Hey David.\n\nSend photos!' })
+  assert.match(plan.checkBody('  \n ').error, /empty/)
+  assert.match(plan.checkBody('x'.repeat(plan.SITE_UPDATE_BODY_MAX + 1)).error, /under 1,200/)
+  assert.ok('body' in plan.checkBody('x'.repeat(plan.SITE_UPDATE_BODY_MAX)))
+  const login = { link: 'https://hub.example/login/password?u=1&t=abc', email: 'david@example.com', signInUrl: 'https://hub.example/login' }
+  assert.equal(plan.siteUpdateText({ firstName: 'David', siteUrl: 'https://x.example', login, body: 'Hey David. Send photos!' }), `Hey David. Send photos!\n\n${plan.siteUpdateLoginLines(login)}`)
+  assert.equal(plan.siteUpdateText({ firstName: 'David', siteUrl: 'https://x.example', login: null, body: 'Just this.' }), 'Just this.')
+  assert.equal(plan.siteUpdateText({ firstName: 'Chris', siteUrl: 'https://a.example', login: null }), plan.siteUpdateBody({ firstName: 'Chris', siteUrl: 'https://a.example' }), 'no body: the usual message')
+
+  const h = handler()
+  const mine = "Hey Chris. Here's your Genisys OS login below.\n\nAlso, feel free to send over some photos of your work so we can showcase it on your website. Thanks!"
+  const r = await h.mod.sendSiteUpdate('cli1', { to: '7199744712', email: 'chris@example.com', includeLogin: true, by: 'Alex', message: `${mine}\r\n` }, DAY)
+  assert.equal(r.ok, true)
+  const sent = h.calls.sms[0].message
+  assert.ok(sent.startsWith(mine), 'the message as written')
+  assert.ok(!sent.includes('first draft'), 'none of the usual words')
+  assert.ok(sent.includes('\n\nYour Genisys OS login (your leads, texts and calendar in one place): set your password here, the link works for 7 days:\nhttps://hub.example/login/password?u=u1&t=tok\n'))
+  assert.ok(sent.endsWith('Then sign in any time at https://hub.example/login with chris@example.com'))
+  const log = JSON.parse(h.settings.get('hl.siteUpdate:cli1'))
+  assert.equal(log[0].message, mine, 'what was said is kept')
+  assert.ok(!JSON.stringify(log).includes('t=tok'), 'the login link is never kept')
+
+  // The usual message sent as it was: nothing extra in the log.
+  const usual = handler()
+  await usual.mod.sendSiteUpdate('cli1', { to: '7199744712', email: null, includeLogin: false, by: 'Alex', message: plan.siteUpdateBody({ firstName: 'Chris', siteUrl: 'https://a1mconstruction.org' }) }, DAY)
+  assert.equal(JSON.parse(usual.settings.get('hl.siteUpdate:cli1'))[0].message, undefined)
+
+  // A blank or too-long message is refused before any login is made, and nothing is texted.
+  const blank = handler()
+  assert.match((await blank.mod.sendSiteUpdate('cli1', { to: '7199744712', email: 'chris@example.com', includeLogin: true, by: 'Alex', message: '   ' }, DAY)).reason, /empty/)
+  assert.match((await blank.mod.sendSiteUpdate('cli1', { to: '7199744712', email: 'chris@example.com', includeLogin: true, by: 'Alex', message: 'y'.repeat(1300) }, DAY)).reason, /under 1,200/)
+  assert.equal(blank.calls.invites.length, 0)
+  assert.equal(blank.calls.sms.length, 0)
+})
+
 test('the press goes out at night too (Alex, 2026-11-27: whoever presses decides)', async () => {
   const h = handler()
   const night = await h.mod.sendSiteUpdate('cli1', { to: '7199744712', email: null, includeLogin: false, by: 'Alex' }, NIGHT)
