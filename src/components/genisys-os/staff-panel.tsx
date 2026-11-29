@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Copy, KeyRound, Plus, Trash2, Users } from 'lucide-react'
-import type { StaffRow } from '@/lib/hl/staff'
+import type { OwnerSuggestion, StaffRow } from '@/lib/hl/staff'
 import type { LoginRow } from '@/lib/hl/logins'
 import { prettyPhone } from '@/lib/hl/merge'
 import { Avatar, Badge, Button, Card, Empty, ErrorNote, Field, Input, Modal, PageHeader, Spinner, Table, copyText, hlFetch, timeAgo } from './ui'
@@ -14,11 +14,22 @@ type Login = Omit<LoginRow, 'invitedAt' | 'lastLoginAt'> & { invitedAt: string; 
 /** Settings → My Staff: the people on the sub-account, who can be on a calendar's team, and who can log in. */
 export function StaffPanel({ accountId }: { accountId: string }) {
   const qc = useQueryClient()
-  const q = useQuery<{ staff: StaffRow[] }>({ queryKey: ['hl', 'staff', accountId], queryFn: () => hlFetch(`/api/hl/accounts/${accountId}/staff`) })
+  const q = useQuery<{ staff: StaffRow[]; owner?: OwnerSuggestion | null }>({ queryKey: ['hl', 'staff', accountId], queryFn: () => hlFetch(`/api/hl/accounts/${accountId}/staff`) })
   const logins = useQuery<{ logins: Login[] }>({ queryKey: ['hl', 'logins', accountId], queryFn: () => hlFetch(`/api/hl/accounts/${accountId}/logins`) })
   const [adding, setAdding] = useState(false)
   const [f, setF] = useState({ name: '', email: '', phone: '' })
+  /** The form came filled in with the owner (My Staff was empty). */
+  const [prefilled, setPrefilled] = useState(false)
   const [inviting, setInviting] = useState<StaffRow | null>(null)
+  const owner = q.data?.owner ?? null
+  /** Add staff member: the first person is the owner, so an empty form starts with what the Hub knows about them. */
+  function openAdd() {
+    if (owner && !q.data?.staff.length && !f.name && !f.email && !f.phone) {
+      setF({ name: owner.name, email: owner.email ?? '', phone: owner.phone ? prettyPhone(owner.phone) : '' })
+      setPrefilled(true)
+    }
+    setAdding(true)
+  }
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['hl', 'staff', accountId] })
     qc.invalidateQueries({ queryKey: ['hl', 'calendars', accountId] })
@@ -30,6 +41,7 @@ export function StaffPanel({ accountId }: { accountId: string }) {
       refresh()
       setAdding(false)
       setF({ name: '', email: '', phone: '' })
+      setPrefilled(false)
     },
   })
   const remove = useMutation({ mutationFn: (id: string) => hlFetch(`/api/hl/accounts/${accountId}/staff?staffId=${id}`, { method: 'DELETE' }), onSuccess: refresh })
@@ -45,7 +57,7 @@ export function StaffPanel({ accountId }: { accountId: string }) {
         title="My Staff"
         description="The people on this sub-account. Put them on a calendar’s team (Calendars → Calendar Settings) and bookings go round robin between them. Invite them to log in and they work their leads at /login: Dashboard, Conversations, Calendars, Contacts and Opportunities (settings, automations, numbers and billing stay with Genisys)."
         actions={
-          <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setAdding(true)}>
+          <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={openAdd}>
             Add staff member
           </Button>
         }
@@ -57,7 +69,7 @@ export function StaffPanel({ accountId }: { accountId: string }) {
           </div>
         ) : !staff.length ? (
           <Empty icon={<Users className="h-5 w-5" />} title="No staff yet">
-            Add the owner (and anyone else who takes appointments).
+            Add the owner (and anyone else who takes appointments).{owner?.name ? ` Add staff member starts with ${owner.name}’s details filled in.` : ''}
           </Empty>
         ) : (
           <Table head={['Name', 'Email', 'Phone', 'Login', '']}>
@@ -131,6 +143,7 @@ export function StaffPanel({ accountId }: { accountId: string }) {
         }
       >
         <div className="flex flex-col gap-3">
+          {prefilled && <p className="text-[12.5px] text-muted-foreground">Filled in with the owner, from their Business Profile, Clients record and onboarding answers. Check it, then Add.</p>}
           <Field label="Name">
             <Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} autoFocus />
           </Field>

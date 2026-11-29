@@ -46,12 +46,20 @@ export type OwnerContactFacts = {
   notOwner: string[]
 }
 
+/** A person's name as typed, spaces tidied, and one typed all in one case put in name case ("maria lopez" → "Maria Lopez"). Blank for a company name. */
+function personName(raw: string | null | undefined): string {
+  const s = (raw ?? '').replace(/\s+/g, ' ').trim()
+  if (!firstName(s)) return ''
+  return s === s.toLowerCase() || s === s.toUpperCase() ? s.toLowerCase().replace(/(^|[\s'’-])(\p{L})/gu, (_m, before: string, letter: string) => before + letter.toUpperCase()) : s
+}
+
 /**
- * Who the text goes to: where their Genisys OS alerts go first, then the contact on Clients, then
- * the onboarding form. Never our own phones or emails, nor a toll-free line. The first name to
- * greet them by is blank when none of the names is a person's.
+ * Who the owner is: where their Genisys OS alerts go first, then the contact on Clients, then the
+ * onboarding form. Never our own phones or emails, nor a toll-free line. The first name to greet them
+ * by, and their full name (My Staff's first person, src/lib/hl/staff.ts), are blank when none of the
+ * names is a person's.
  */
-export function ownerContact(f: OwnerContactFacts): { phone: string | null; email: string | null; firstName: string } {
+export function ownerContact(f: OwnerContactFacts): { phone: string | null; email: string | null; firstName: string; name: string } {
   const skip = new Set(f.notOwner.map(digits10).filter(Boolean))
   const phones = [...phoneList(f.profile.notifyPhone), f.contactPhone, f.intake?.customerPhone].map(digits10).filter((d) => d.length === 10 && !skip.has(d) && !TOLL_FREE.test(d))
   const emails = [...emailList(f.profile.notifyEmail), f.contactEmail, f.intake?.leadEmail].map((e) => (e ?? '').trim().toLowerCase()).filter((e) => EMAIL_RE.test(e) && !OUR_EMAIL.test(e))
@@ -59,6 +67,7 @@ export function ownerContact(f: OwnerContactFacts): { phone: string | null; emai
     phone: phones[0] ?? null,
     email: emails[0] ?? null,
     firstName: firstName(f.profile.ownerFirstName) || firstName(f.profile.ownerName) || firstName(f.contactName) || firstName(f.intake?.fullName),
+    name: personName(f.profile.ownerName) || personName(f.contactName) || personName(f.intake?.fullName) || personName(f.profile.ownerFirstName),
   }
 }
 

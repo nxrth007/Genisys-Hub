@@ -3,18 +3,22 @@ import { prisma } from '@/lib/prisma'
 import { hlAccountOr404, hlError, hlGuard, HlInputError, jsonBody, str } from '@/lib/hl/http'
 import { toE164 } from '@/lib/hl/phone'
 import { removeStaffLogins } from '@/lib/hl/logins'
-import { staffOf } from '@/lib/hl/staff'
+import { ownerSuggestion, staffOf } from '@/lib/hl/staff'
 
 type Ctx = { params: Promise<{ id: string }> }
 
-/** GET: the sub-account's staff (GHL's My Staff): imported GHL users and people added here. */
+/**
+ * GET: the sub-account's staff (GHL's My Staff): imported GHL users and people added here. While there's
+ * nobody yet, `owner` is the owner as the Hub knows them, to fill in the first one (null when unknown).
+ */
 export async function GET(_req: Request, { params }: Ctx) {
   const guard = await hlGuard()
   if (guard instanceof NextResponse) return guard
   const { id } = await params
   const account = await hlAccountOr404(id)
   if (account instanceof NextResponse) return account
-  return NextResponse.json({ staff: await staffOf(id) })
+  const staff = await staffOf(id)
+  return NextResponse.json({ staff, owner: staff.length ? null : await ownerSuggestion(id).catch(() => null) })
 }
 
 /** POST { name, email?, phone? }: someone who takes bookings (a calendar team member). */

@@ -61,14 +61,32 @@ const PROFILE = { ownerFirstName: 'Chris', notifyPhone: '(719) 974-4712, +186655
 
 test('the owner is where their alerts go, then Clients, then the onboarding form; never us, their toll-free line, or a company name', () => {
   const r = plan.ownerContact({ profile: PROFILE, contactName: 'Christopher A Wood', contactPhone: '(555) 200-3000', contactEmail: 'office@example.com', intake: null, notOwner: ['+16035550199', '+18665550100'] })
-  assert.deepEqual(r, { phone: '7199744712', email: 'chris@example.com', firstName: 'Chris' })
+  assert.deepEqual(r, { phone: '7199744712', email: 'chris@example.com', firstName: 'Chris', name: 'Christopher A Wood' })
   // Their alert phone is Alex's (the team gets the alerts for them): the contact on Clients is next.
   const ours = plan.ownerContact({ profile: { notifyPhone: '+16035550199' }, contactName: 'CHRISTOPHER WOOD', contactPhone: '(555) 200-3000', contactEmail: null, intake: { fullName: null, customerPhone: '5551112222', leadEmail: 'Lead@Example.com' }, notOwner: ['+16035550199'] })
-  assert.deepEqual(ours, { phone: '5552003000', email: 'lead@example.com', firstName: 'Christopher' })
-  const form = plan.ownerContact({ profile: {}, contactName: 'A1M Construction LLC', contactPhone: null, contactEmail: null, intake: { fullName: 'maria lopez', customerPhone: '(555) 111-2222', leadEmail: null }, notOwner: [] })
-  assert.deepEqual(form, { phone: '5551112222', email: null, firstName: 'Maria' })
+  assert.deepEqual(ours, { phone: '5552003000', email: 'lead@example.com', firstName: 'Christopher', name: 'Christopher Wood' })
+  const form = plan.ownerContact({ profile: {}, contactName: 'A1M Construction LLC', contactPhone: null, contactEmail: null, intake: { fullName: 'maria  lopez', customerPhone: '(555) 111-2222', leadEmail: null }, notOwner: [] })
+  assert.deepEqual(form, { phone: '5551112222', email: null, firstName: 'Maria', name: 'Maria Lopez' })
   const nobody = plan.ownerContact({ profile: {}, contactName: null, contactPhone: '800-555-0199', contactEmail: 'x@peakfinitylabs.com', intake: null, notOwner: [] })
-  assert.deepEqual(nobody, { phone: null, email: null, firstName: '' })
+  assert.deepEqual(nobody, { phone: null, email: null, firstName: '', name: '' })
+  // The full name: the Business Profile's owner first, as typed; a company name is never one.
+  assert.equal(plan.ownerContact({ profile: { ownerName: "Sean O'Brien-Lee" }, contactName: 'Somebody Else', contactPhone: null, contactEmail: null, intake: null, notOwner: [] }).name, "Sean O'Brien-Lee")
+  assert.equal(plan.ownerContact({ profile: {}, contactName: "sean o'brien", contactPhone: null, contactEmail: null, intake: null, notOwner: [] }).name, "Sean O'Brien")
+  assert.equal(plan.ownerContact({ profile: {}, contactName: 'Ortiz Homes LLC', contactPhone: null, contactEmail: null, intake: { fullName: 'Tabor Roofing', customerPhone: null, leadEmail: null }, notOwner: [] }).name, '')
+  assert.equal(plan.ownerContact({ profile: { ownerFirstName: 'Dana' }, contactName: null, contactPhone: null, contactEmail: null, intake: null, notOwner: [] }).name, 'Dana', 'only a first name known: that')
+})
+
+test('My Staff’s first person: the owner as the Hub knows them, phone in E.164, never a team phone or the business line', async () => {
+  const account = {
+    profile: { notifyPhone: '+16034185315, (843) 555-0142', notifyEmail: 'alerts@leadgenisys.com' },
+    numbers: [{ number: '+18435550100' }],
+    client: { contactName: 'Dana Lee', contactPhone: '+18435550100', contactEmail: 'Dana@LeePaving.example', intakes: [{ fullName: 'Dana Lee', customerPhone: null, leadEmail: null }] },
+  }
+  const prisma = { hlAccount: { findUnique: async ({ where }) => (where.id === 'acc1' ? account : where.id === 'bare' ? { profile: {}, numbers: [], client: null } : null) } }
+  const staff = loadTs(join(root, 'src/lib/hl/staff.ts'), { '@/lib/prisma': { prisma }, '@/lib/team-sms': { TEAM_ALERT_PHONES: [{ name: 'Alex', phone: '+16034185315' }] } }, new Map())
+  assert.deepEqual(await staff.ownerSuggestion('acc1'), { name: 'Dana Lee', email: 'dana@leepaving.example', phone: '+18435550142' }, 'Alex’s phone and the business line are skipped')
+  assert.equal(await staff.ownerSuggestion('bare'), null, 'nothing known: no suggestion')
+  assert.equal(await staff.ownerSuggestion('gone'), null)
 })
 
 // ---- what it says ----
