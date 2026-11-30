@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import ts from 'typescript'
+
+// The "didn't finish signing up" text (src/lib/signup-nudge-plan.ts): which Stripe checkouts count
+// as unfinished, when a text may go, and what it says. Sending it is tests/stripe-signup-alerts.test.mjs's.
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+const shared = new Map()
+
+/** A src module; its src imports load for real (pure modules). */
+function loadTs(absPath) {
+  if (shared.has(absPath)) return shared.get(absPath)
+  const { outputText } = ts.transpileModule(readFileSync(absPath, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+  })
+  const m = { exports: {} }
+  shared.set(absPath, m.exports)
+  const localRequire = createRequire(pathToFileURL(absPath))
+  const req = (id) => {
+    const path = id.startsWith('@/') ? join(root, 'src', `${id.slice(2)}.ts`) : id.startsWith('.') ? join(dirname(absPath), `${id}.ts`) : null
+    return path ? loadTs(path) : localRequire(id)
+  }
+  new Function('module', 'exports', 'require', outputText)(m, m.exports, req)
+  return m.exports
+}
+
+const plan = loadTs(join(root, 'src/lib/signup-nudge-plan.ts'))
+// 2 PM Eastern on a winter weekday.
+const NOW = Date.parse('2026-12-01T19:00:00Z')
+const MIN = 60_000
+const secs = (ms) => Math.floor(ms / 1000)
+
+test('the text: from Ethan, $0 today, the checkout link, and a call for anyone with questions', () => {
+  assert.equal(
+    plan.signupNudgeText('Maria Lopez'),
+    [
+      "Hey Maria, it's Ethan from Lead Genisys. Saw you didn't finish signing up. Let's get you booking more jobs! It's $0 today, free for 30 days, cancel anytime:",
+      'https://free.leadgenisys.com/signup',
+      '',
+      'Questions first? Book a quick call with me:',
+      'https://contractors.leadgenisys.com',
+      '',
+      'Reply STOP to opt out.',
+    ].join('\n'),
+  )
+  assert.match(plan.signupNudgeText('ABC Roofing LLC'), /^Hey there, /)
+  assert.match(plan.signupNudgeText(null), /^Hey there, /)
+  assert.match(plan.signupNudgeText('JOSE GARCIA'), /^Hey Jose, /)
+})
+
+test('plain characters only, so it stays the cheap SMS encoding', () => {
+  assert.match(plan.signupNudgeText('Maximiliano Bartholomew'), /^[\x20-\x7E\n]+$/)
+})
+
+test('texts go out between 11 AM and 8 PM Eastern: inside 8 AM to 9 PM anywhere in the mainland US', () => {
+  const et = (iso) => plan.nudgeHoursOk(Date.parse(iso))
+  assert.equal(et('2026-12-01T15:59:00Z'), false, '10:59 AM EST')
+  assert.equal(et('2026-12-01T16:00:00Z'), true, '11 AM EST (8 AM Pacific)')
+  assert.equal(et('2026-12-02T00:59:00Z'), true, '7:59 PM EST')
+  assert.equal(et('2026-12-02T01:00:00Z'), false, '8 PM EST')
+  assert.equal(et('2026-07-01T15:00:00Z'), true, '11 AM EDT in summer')
+  assert.equal(et('2026-07-01T14:59:00Z'), false, '10:59 AM EDT')
+  assert.equal(et('2026-12-01T08:00:00Z'), false, '3 AM')
+})
+
+const checkout = (id, over = {}) => ({ id, object: 'checkout.session', mode: 'subscription', status: 'open', livemode: true, created: secs(NOW - 40 * MIN), customer: `cus_${id}`, ...over })
+const SINCE = NOW - 6 * 60 * MIN
+
+test('an unfinished checkout counts once it has been open half an hour, until Stripe closes it a day later', () => {
+  const list = {
+    data: [
+      checkout('ready'),
+      checkout('fresh', { created: secs(NOW - 20 * MIN) }),
+      checkout('old', { created: secs(NOW - 25 * 60 * MIN) }),
+      checkout('before', { created: secs(SINCE - MIN) }),
+      checkout('done', { status: 'complete' }),
+      checkout('expired', { status: 'expired' }),
+      checkout('payment', { mode: 'payment' }),
+      checkout('test', { livemode: false }),
+    ],
+  }
+  const out = plan.unfinishedCheckouts(list, { sinceMs: SINCE, now: NOW })
+  assert.deepEqual(out.map((u) => u.customerId), ['cus_ready'])
+  assert.equal(out[0].sessionId, 'ready')
+})
+
+test('someone who finished on another try is left out, and one try per person is kept (their newest)', () => {
+  const list = {
+    data: [
+      checkout('a1', { customer: 'cus_A', created: secs(NOW - 50 * MIN) }),
+      checkout('a2', { customer: 'cus_A', created: secs(NOW - 35 * MIN) }),
+      checkout('b1', { customer: 'cus_B' }),
+      checkout('b2', { customer: 'cus_B', status: 'complete', created: secs(NOW - 10 * MIN) }),
+    ],
+  }
+  const out = plan.unfinishedCheckouts(list, { sinceMs: SINCE, now: NOW })
+  assert.deepEqual(out.map((u) => [u.customerId, u.sessionId]), [['cus_A', 'a2']])
+  assert.deepEqual(plan.unfinishedCheckouts(null, { sinceMs: SINCE, now: NOW }), [])
+})
+
+test('the phone they typed, any US way; no phone or a foreign one means no text', () => {
+  for (const typed of ['(512) 555-0123', '512.555.0123', '+1 512 555 0123']) {
+    const p = plan.planSignupNudge({ phone: typed, name: 'Maria Lopez' })
+    assert.equal(p.send, true, typed)
+    assert.equal(p.to, '+15125550123')
+    assert.deepEqual([p.firstName, p.lastName], ['Maria', 'Lopez'])
+    assert.equal(p.message, plan.signupNudgeText('Maria Lopez'))
+  }
+  assert.deepEqual(plan.planSignupNudge({ phone: null, name: 'Maria' }), { send: false, why: 'there is no phone number on the sign-up' })
+  assert.equal(plan.planSignupNudge({ phone: '+44 20 7946 0958', name: 'Maria' }).send, false)
+})

@@ -198,6 +198,26 @@ export async function claimStripeSignup(sessionId: string): Promise<boolean> {
   return id ? claimOnce(`stripe.signup:${id}`) : false
 }
 
+/**
+ * The "didn't finish signing up" text goes once per person, ever: claimed per Stripe customer and
+ * per phone number (`stripe.nudge:<cus_…>`, `stripe.nudge:<+1…>`). True for the first caller only.
+ */
+export async function claimStripeNudge(customerOrPhone: string): Promise<boolean> {
+  const id = customerOrPhone.trim()
+  return id ? claimOnce(`stripe.nudge:${id}`) : false
+}
+
+/** Subscriptions that mean they did sign up (a trial, paying, or Stripe still collecting). */
+const SIGNED_UP_STATUSES = new Set(['trialing', 'active', 'past_due', 'unpaid', 'incomplete'])
+
+/** Whether a Stripe customer has signed up after all. Throws StripeUnavailable when Stripe can't be asked. */
+export async function customerSignedUp(customerId: string): Promise<boolean> {
+  const key = await stripeKey()
+  const list = await stripeMust(key, `/subscriptions?customer=${encodeURIComponent(customerId)}&status=all&limit=10`)
+  const subs = isObj(list) && Array.isArray(list.data) ? list.data.filter(isObj) : []
+  return subs.some((s) => typeof s.status === 'string' && SIGNED_UP_STATUSES.has(s.status))
+}
+
 /** Insert-or-fail on a unique AppSetting key: true for the first caller, false for every later one. */
 async function claimOnce(key: string): Promise<boolean> {
   try {

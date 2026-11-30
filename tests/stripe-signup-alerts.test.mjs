@@ -35,6 +35,7 @@ function loadTs(relPath, stubs = {}) {
 
 const plan = loadTs('src/lib/stripe-onboarding-plan.ts')
 const welcomePlan = loadTs('src/lib/signup-welcome-plan.ts')
+const nudgePlan = loadTs('src/lib/signup-nudge-plan.ts')
 
 class StripeUnavailable extends Error {}
 
@@ -47,7 +48,7 @@ const WELCOME = "Hi Maria, thanks for signing up with Lead Genisys! We're lookin
  * The module with fakes. `sessions` is what Stripe's checkout list returns (a function may throw);
  * `customer` is the Stripe customer; `ghl` answers each text (throwing is GHL saying no).
  */
-function setup({ sessions = { data: [] }, member = null, customer = MARIA, ghl = () => {} } = {}) {
+function setup({ sessions = { data: [] }, member = null, customer = MARIA, ghl = () => {}, signedUp = () => false } = {}) {
   const store = new Map()
   const texts = []
   const slack = []
@@ -65,7 +66,7 @@ function setup({ sessions = { data: [] }, member = null, customer = MARIA, ghl =
     client: { findFirst: async () => null },
     remindersConfig: { findUnique: async () => ({ senderPhone: SENDER }) },
   }
-  const state = { sessions, ghl }
+  const state = { sessions, ghl, signedUp }
   const alerts = loadTs('src/lib/stripe-signup-alerts.ts', {
     '@/lib/prisma': { prisma },
     '@/lib/ghl': {
@@ -93,6 +94,13 @@ function setup({ sessions = { data: [] }, member = null, customer = MARIA, ghl =
         store.set(key, new Date().toISOString())
         return true
       },
+      claimStripeNudge: async (id) => {
+        const key = `stripe.nudge:${id}`
+        if (store.has(key)) return false
+        store.set(key, new Date().toISOString())
+        return true
+      },
+      customerSignedUp: async (id) => state.signedUp(id),
       noteStripeStatus: async (part, data) => void notes.push({ part, data }),
       rememberMember: async () => ({}),
       recentCheckoutSessions: async () => (typeof state.sessions === 'function' ? state.sessions() : state.sessions),
@@ -296,4 +304,105 @@ test('a sign-up found by the poll gets its welcome text too', async () => {
   })
   assert.equal(delivered(sms).length, 1)
   assert.equal(sms[0].message, WELCOME)
+})
+
+// ---- the "didn't finish" text to someone who stopped before their card ----
+
+const MIN = 60_000
+/** 1 PM Eastern on a winter weekday. */
+const T0 = Date.parse('2026-12-01T18:00:00Z')
+const pollAt = (alerts, at) => alerts.maybePollStripeSignups({ force: true, now: at })
+const open = (id, at, over = {}) => ({ id, object: 'checkout.session', mode: 'subscription', status: 'open', livemode: true, created: seconds(at), customer: `cus_${id}`, ...over })
+const nudges = (sms) => sms.filter((s) => s.message.includes("it's Ethan from Lead Genisys"))
+
+/** A Hub whose first two looks at Stripe have noted when the sign-up poll and the text started. */
+async function started(opts = {}, at = T0) {
+  const ctx = setup(opts)
+  await inProduction(async () => {
+    await pollAt(ctx.alerts, at)
+    await pollAt(ctx.alerts, at)
+  })
+  assert.ok(ctx.store.has('stripe.nudgeSince'))
+  return ctx
+}
+
+test('someone who stops before their card gets one text half an hour later, from Ethan, with both links', async () => {
+  const ctx = await started()
+  ctx.state.sessions = { data: [open('maria', T0 + MIN)] }
+  await inProduction(async () => {
+    await pollAt(ctx.alerts, T0 + 20 * MIN)
+    assert.equal(ctx.sms.length, 0, 'not yet: they may still be typing their card in')
+    await pollAt(ctx.alerts, T0 + 32 * MIN)
+    await pollAt(ctx.alerts, T0 + 40 * MIN)
+  })
+  assert.equal(ctx.sms.length, 1, 'once, however many looks see the checkout')
+  assert.deepEqual(ctx.sms[0], { vault: 'GHL Genisys Token', phone: '+15125550123', message: nudgePlan.signupNudgeText('Maria Lopez'), firstName: 'Maria', lastName: 'Lopez', fromNumber: SENDER, ok: true })
+  assert.ok(ctx.sms[0].message.includes('https://free.leadgenisys.com/signup'))
+  assert.ok(ctx.sms[0].message.includes('https://contractors.leadgenisys.com'))
+  assert.equal(ctx.texts.length, 0, 'the team is not texted about it')
+})
+
+test('no text once they finish: on another try, or a trial Stripe has for them', async () => {
+  const again = await started()
+  again.state.sessions = { data: [open('maria', T0 + MIN), open('maria-2', T0 + 5 * MIN, { customer: 'cus_maria', status: 'complete' })] }
+  await inProduction(() => pollAt(again.alerts, T0 + 40 * MIN))
+  assert.equal(nudges(again.sms).length, 0)
+  assert.equal(delivered(again.sms).length, 1, 'they got the welcome text instead')
+
+  const trial = await started({ signedUp: () => true })
+  trial.state.sessions = { data: [open('maria', T0 + MIN)] }
+  await inProduction(() => pollAt(trial.alerts, T0 + 40 * MIN))
+  assert.equal(trial.sms.length, 0)
+  assert.ok(trial.store.has('stripe.nudge:cus_maria'), 'checked once, not on every look')
+})
+
+test('at night the text waits for 11 AM Eastern, and nothing is used up meanwhile', async () => {
+  const night = Date.parse('2026-12-02T02:00:00Z') // 9 PM Eastern
+  const ctx = await started({}, night)
+  ctx.state.sessions = { data: [open('maria', night + MIN)] }
+  await inProduction(() => pollAt(ctx.alerts, night + 40 * MIN))
+  assert.equal(ctx.sms.length, 0)
+  assert.equal(ctx.store.has('stripe.nudge:cus_maria'), false)
+  await inProduction(() => pollAt(ctx.alerts, Date.parse('2026-12-02T16:05:00Z'))) // 11:05 AM Eastern
+  assert.equal(nudges(ctx.sms).length, 1)
+})
+
+test('one text per person: two emails on one phone are still one person', async () => {
+  const ctx = await started()
+  ctx.state.sessions = { data: [open('first-email', T0 + MIN), open('second-email', T0 + 3 * MIN)] }
+  await inProduction(() => pollAt(ctx.alerts, T0 + 40 * MIN))
+  assert.equal(nudges(ctx.sms).length, 1)
+})
+
+test('checkouts from before it was switched on are never texted', async () => {
+  const ctx = await started()
+  ctx.state.sessions = { data: [open('earlier', T0 - 10 * MIN)] }
+  await inProduction(() => pollAt(ctx.alerts, T0 + 40 * MIN))
+  assert.equal(ctx.sms.length, 0)
+})
+
+test('no phone on the sign-up means no text; Stripe not answering means the next look tries again', async () => {
+  const none = await started({ customer: { email: 'maria@example.com', name: 'Maria Lopez', phone: null } })
+  none.state.sessions = { data: [open('maria', T0 + MIN)] }
+  await inProduction(() => pollAt(none.alerts, T0 + 40 * MIN))
+  assert.equal(none.sms.length, 0)
+  assert.ok(none.store.has('stripe.nudge:cus_maria'))
+
+  const down = await started()
+  down.state.sessions = { data: [open('maria', T0 + MIN)] }
+  down.state.signedUp = () => {
+    throw new StripeUnavailable('Stripe answered 500')
+  }
+  const warn = console.warn
+  console.warn = () => {}
+  try {
+    await inProduction(() => pollAt(down.alerts, T0 + 40 * MIN))
+  } finally {
+    console.warn = warn
+  }
+  assert.equal(down.sms.length, 0)
+  assert.equal(down.store.has('stripe.nudge:cus_maria'), false)
+  down.state.signedUp = () => false
+  await inProduction(() => pollAt(down.alerts, T0 + 45 * MIN))
+  assert.equal(nudges(down.sms).length, 1)
 })

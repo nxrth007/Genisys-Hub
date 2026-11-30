@@ -5,7 +5,8 @@ import { recordJourney, setJourneyStage } from '@/lib/client-journey'
 import { markTrackerStep } from '@/lib/onboarding-tracker'
 import { textTeam } from '@/lib/team-sms'
 import { planSignupWelcome } from '@/lib/signup-welcome-plan'
-import { checkoutMember, claimStripeSignup, noteStripeStatus, recentCheckoutSessions, rememberMember, stripeCustomer, StripeUnavailable } from '@/lib/stripe-onboarding'
+import { nudgeHoursOk, planSignupNudge, unfinishedCheckouts } from '@/lib/signup-nudge-plan'
+import { checkoutMember, claimStripeNudge, claimStripeSignup, customerSignedUp, noteStripeStatus, recentCheckoutSessions, rememberMember, stripeCustomer, StripeUnavailable } from '@/lib/stripe-onboarding'
 import { shortDate, signupIsLate, signupMoment, signupsFromSessions, stripeSignupText, type StripeNews } from '@/lib/stripe-onboarding-plan'
 
 /**
@@ -17,6 +18,9 @@ import { shortDate, signupIsLate, signupMoment, signupsFromSessions, stripeSignu
  * coming back later (src/lib/signup-welcome-plan.ts). It goes from Lead
  * Genisys's GHL line to the phone they typed on the signup page, once per
  * checkout like the team's text; when it can't go, the team's text says why.
+ * Someone who typed their details but never put a card in gets one "didn't
+ * finish" text half an hour later instead (nudgeUnfinishedSignups,
+ * src/lib/signup-nudge-plan.ts).
  *
  * The webhook (/api/webhooks/stripe) hears about a checkout seconds after it
  * completes. When Stripe can't get through, it retries on its own schedule,
@@ -88,16 +92,21 @@ export async function announceSignup(n: SignupNews, source: 'webhook' | 'poll'):
 /** Lead Genisys's GHL sub-account: the line the team's texts to clients go out on (Send Site Update, the Google profile setup texts). */
 const SMS_VAULT_ENTRY = 'GHL Genisys Token'
 
-type Welcome = { sent: true } | { sent: false; why: string }
+type Sent = { sent: true } | { sent: false; why: string }
 
-/**
- * The welcome text to the person who just signed up, from the reminders' sender number like the
- * team's texts; when GHL refuses that number outright, from the sub-account's default. Anything
- * else isn't tried again: GHL may have sent it. Never throws.
- */
-async function welcomeNewMember(o: { phone: string | null; name: string | null; signedUpAt: string | null }): Promise<Welcome> {
+/** The welcome text to the person who just signed up (src/lib/signup-welcome-plan.ts). Never throws. */
+async function welcomeNewMember(o: { phone: string | null; name: string | null; signedUpAt: string | null }): Promise<Sent> {
   const plan = planSignupWelcome(o)
   if (!plan.send) return { sent: false, why: plan.why }
+  return textFromTeamLine(plan)
+}
+
+/**
+ * A text to someone signing up, from the reminders' sender number like the team's texts; when GHL
+ * refuses that number outright, from the sub-account's default. Anything else isn't tried again:
+ * GHL may have sent it. Never throws.
+ */
+async function textFromTeamLine(plan: { to: string; message: string; firstName: string | null; lastName: string | null }): Promise<Sent> {
   const config = await prisma.remindersConfig.findUnique({ where: { id: 'singleton' }, select: { senderPhone: true } }).catch(() => null)
   const sender = config?.senderPhone?.trim() || null
   const send = async (fromNumber: string | null) => {
@@ -127,12 +136,14 @@ let polling = false
  * checkouts and announce any completed live trial nobody has announced yet.
  * The first run only notes the time (AppSetting stripe.signupPoll); checkouts
  * opened before it stay the webhook's, so turning this on never re-texts a
- * sign-up. One Stripe request per run. Returns how many it announced.
+ * sign-up. The same list finds the people who didn't finish
+ * (nudgeUnfinishedSignups). One Stripe request per run, plus one or two per
+ * person texted. Returns how many sign-ups it announced.
  */
-export async function maybePollStripeSignups(o: { force?: boolean } = {}): Promise<number> {
+export async function maybePollStripeSignups(o: { force?: boolean; now?: number } = {}): Promise<number> {
   // The scheduler also runs under `next dev`; only the live Hub texts anyone.
   if (process.env.NODE_ENV !== 'production') return 0
-  const now = Date.now()
+  const now = o.now ?? Date.now()
   if (polling || (!o.force && now - lastPoll < POLL_EVERY_MS)) return 0
   lastPoll = now
   polling = true
@@ -150,19 +161,25 @@ export async function maybePollStripeSignups(o: { force?: boolean } = {}): Promi
       console.log('[stripe-signups] poll started: checkouts from now on are checked every 5 minutes')
       return 0
     }
-    const news = signupsFromSessions(await recentCheckoutSessions(50), since)
-    if (!news.length) return 0
-    // Nearly always the webhook got there first: one query for all of them.
-    const keys = news.map((n) => `stripe.signup:${n.sessionId}`)
-    const done = new Set((await prisma.appSetting.findMany({ where: { key: { in: keys } }, select: { key: true } })).map((r) => r.key))
+    const list = await recentCheckoutSessions(50)
+    const news = signupsFromSessions(list, since)
     let announced = 0
-    for (const n of news) {
-      if (done.has(`stripe.signup:${n.sessionId}`)) continue
-      if (await announceSignup(n, 'poll')) {
-        announced++
-        console.log(`[stripe-signups] ${n.sessionId}: announced by the poll; the webhook hadn't delivered it`)
+    if (news.length) {
+      // Nearly always the webhook got there first: one query for all of them.
+      const keys = news.map((n) => `stripe.signup:${n.sessionId}`)
+      const done = new Set((await prisma.appSetting.findMany({ where: { key: { in: keys } }, select: { key: true } })).map((r) => r.key))
+      for (const n of news) {
+        if (done.has(`stripe.signup:${n.sessionId}`)) continue
+        if (await announceSignup(n, 'poll')) {
+          announced++
+          console.log(`[stripe-signups] ${n.sessionId}: announced by the poll; the webhook hadn't delivered it`)
+        }
       }
     }
+    await nudgeUnfinishedSignups(list, now).catch((err) => {
+      if (err instanceof StripeUnavailable) console.warn(`[stripe-signups] unfinished sign-up texts: ${err.message}`)
+      else console.error('[stripe-signups] unfinished sign-up texts failed:', err)
+    })
     return announced
   } catch (err) {
     if (err instanceof StripeUnavailable) console.warn(`[stripe-signups] poll: ${err.message}`)
@@ -171,4 +188,58 @@ export async function maybePollStripeSignups(o: { force?: boolean } = {}): Promi
   } finally {
     polling = false
   }
+}
+
+const NUDGE_SINCE_KEY = 'stripe.nudgeSince'
+
+/**
+ * The "didn't finish signing up" text (src/lib/signup-nudge-plan.ts). From the poll's list of
+ * Stripe's newest checkouts, each person who opened a trial checkout half an hour ago or more and
+ * hasn't finished gets one text from Lead Genisys's GHL line, between 11 AM and 8 PM Eastern, once
+ * ever (claimed per Stripe customer and per phone). The first run only notes the time (AppSetting
+ * stripe.nudgeSince), so turning this on never texts anyone who stopped before it. Returns how
+ * many it texted.
+ */
+export async function nudgeUnfinishedSignups(list: unknown, now: number = Date.now()): Promise<number> {
+  const row = await prisma.appSetting.findUnique({ where: { key: NUDGE_SINCE_KEY } })
+  const since = row ? Date.parse(row.value) : NaN
+  if (!Number.isFinite(since)) {
+    const value = new Date(now).toISOString()
+    await prisma.appSetting.upsert({ where: { key: NUDGE_SINCE_KEY }, create: { key: NUDGE_SINCE_KEY, value }, update: { value } })
+    console.log('[stripe-signups] unfinished sign-up texts started: checkouts opened from now on count')
+    return 0
+  }
+  // Outside the hours nothing is claimed: the next look inside them sends it.
+  if (!nudgeHoursOk(now)) return 0
+  const candidates = unfinishedCheckouts(list, { sinceMs: since, now })
+  if (!candidates.length) return 0
+  const keys = candidates.map((c) => `stripe.nudge:${c.customerId}`)
+  const done = new Set((await prisma.appSetting.findMany({ where: { key: { in: keys } }, select: { key: true } })).map((r) => r.key))
+  let texted = 0
+  for (const c of candidates) {
+    if (done.has(`stripe.nudge:${c.customerId}`)) continue
+    // They may have finished on a checkout the list no longer shows.
+    if (await customerSignedUp(c.customerId)) {
+      await claimStripeNudge(c.customerId)
+      continue
+    }
+    // What they typed on the signup page (its create-checkout-session saves it on the Stripe customer).
+    const typed = await stripeCustomer(c.customerId)
+    if (!typed) continue // Stripe didn't answer: the next look tries again.
+    const plan = planSignupNudge({ phone: typed.phone, name: typed.name })
+    if (!plan.send) {
+      if (await claimStripeNudge(c.customerId)) console.warn(`[stripe-signups] ${c.sessionId}: no unfinished sign-up text: ${plan.why}`)
+      continue
+    }
+    // Once per person: per customer, and per phone (two emails, one phone).
+    if (!(await claimStripeNudge(c.customerId)) || !(await claimStripeNudge(plan.to))) continue
+    const sent = await textFromTeamLine(plan)
+    if (sent.sent) {
+      texted++
+      console.log(`[stripe-signups] ${c.sessionId}: sent the unfinished sign-up text`)
+    } else {
+      console.warn(`[stripe-signups] ${c.sessionId}: unfinished sign-up text failed: ${sent.why}`)
+    }
+  }
+  return texted
 }
