@@ -50,6 +50,8 @@ export async function domainSync(o: {
   liveUrl: string | null
   indexNowKey: string | null
   repo: RepoSnapshot
+  /** Written onto the marker when the config is updated, so it names this client. */
+  businessName?: string | null
 }): Promise<DomainSync> {
   const out: DomainSync = { changes: [], notes: [], warnings: [] }
   const origin = originOf(o.liveUrl)
@@ -115,10 +117,12 @@ export async function domainSync(o: {
   if (config) {
     const configKey = typeof config.indexNowKey === 'string' ? config.indexNowKey : null
     const configUrl = typeof config.siteUrl === 'string' ? config.siteUrl.replace(/\/+$/, '') : ''
-    if (!key || configKey !== key || configUrl !== origin || needsKeyFile(key)) {
+    const configBusiness = typeof config.businessName === 'string' ? config.businessName : null
+    const businessDiffers = !!o.businessName && configBusiness !== o.businessName
+    if (!key || configKey !== key || configUrl !== origin || needsKeyFile(key) || businessDiffers) {
       key ??= newIndexNowKey()
-      const next = { ...config, siteUrl: origin, indexNowKey: key }
-      if (configKey !== key || configUrl !== origin) {
+      const next = { ...config, siteUrl: origin, indexNowKey: key, ...(o.businessName ? { businessName: o.businessName } : {}) }
+      if (configKey !== key || configUrl !== origin || businessDiffers) {
         pending.push({
           path: SEO_CONFIG,
           content: `${JSON.stringify(next, null, 2)}\n`,

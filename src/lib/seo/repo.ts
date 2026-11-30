@@ -1,4 +1,5 @@
 import { getBranchHead, getRepo, getTree, readBlob, recentCommits } from './github'
+import { parseFoundationMarker } from './site-fit'
 import type { RepoFile, RepoSnapshot, SitePlatform } from './types'
 
 /**
@@ -60,6 +61,8 @@ const SEO_ROUTE_RE = /^src\/routes\/(?:.*\/)?(?:sitemap|llms)[^/]*$/i
 /** index.html is the SPA shell (older Lovable apps); the public/ files are static fallbacks worth auditing. */
 const EXTRA_FILES = ['index.html', 'public/sitemap.xml', 'public/llms.txt']
 const CONTENT_POST_RE = /^src\/content\/blog\/[^/]+\.json$/i
+const PAGES_OVERLAY_PATH = 'src/content/seo/pages.json'
+const FOUNDATION_MARKER_PATH = 'src/content/seo.config.json'
 /** Lovable stores each uploaded image as <name>.asset.json, which names the project it belongs to. */
 const ASSET_JSON_RE = /\.asset\.json$/i
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -115,7 +118,7 @@ export async function snapshotRepo(fullName: string): Promise<RepoSnapshot> {
 
   // Blobs by sha, not paths by ref: everything comes from the same tree.
   const texts = new Map<string, string | null>()
-  await mapLimit(unique([...keyPaths, ...contentPostPaths, ...(assetJsonPath ? [assetJsonPath] : [])]), READ_CONCURRENCY, async (p) => {
+  await mapLimit(unique([...keyPaths, ...contentPostPaths, PAGES_OVERLAY_PATH, ...(assetJsonPath ? [assetJsonPath] : [])]), READ_CONCURRENCY, async (p) => {
     const b = blobs.get(p)
     texts.set(p, !b || (b.size ?? 0) > MAX_READ_BYTES ? null : await readBlob(name, b.sha))
   })
@@ -180,7 +183,13 @@ export async function snapshotRepo(fullName: string): Promise<RepoSnapshot> {
     htmlUrl: repo.htmlUrl,
     platform,
     template: has('src/data/site.ts') && has('src/data/blog.ts') ? 'genisys-lovable' : null,
-    foundationInstalled: has('src/content/seo.config.json'),
+    foundationInstalled: has(FOUNDATION_MARKER_PATH),
+    foundationMarker: has(FOUNDATION_MARKER_PATH) ? (parseFoundationMarker(texts.get(FOUNDATION_MARKER_PATH)) ?? { siteUrl: null, businessName: null }) : null,
+    contentBodies: contentPostPaths
+      .slice(0, 80)
+      .map((p) => ({ path: p, text: (texts.get(p) ?? '').slice(0, 12_000) }))
+      .filter((p) => p.text),
+    pagesOverlay: texts.get(PAGES_OVERLAY_PATH)?.slice(0, 100_000) || null,
     paths,
     routes,
     files,

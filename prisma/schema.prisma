@@ -2332,6 +2332,24 @@ model ApiToken {
   @@index([revokedAt])
 }
 
+/// One line per mutating call made with an owner-minted Hub API token
+/// (src/lib/bot-api.ts). The token's name is stored on the row so a later
+/// reader can see who did it without joining a token that may have been revoked.
+model BotApiAudit {
+  id        String   @id @default(cuid())
+  tokenId   String
+  tokenName String
+  /// Handler name, e.g. "seo.sites.run".
+  action    String
+  path      String
+  /// "ok", or the error the handler returned.
+  detail    String?  @db.Text
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([tokenId, createdAt])
+}
+
 /// Agent shift clock (CRM → Clock tab).
 ///
 /// One row per shift. `clockOutAt` null means the shift is still open —
@@ -2521,8 +2539,10 @@ model SeoRun {
   id          String    @id @default(cuid())
   siteId      String
   site        SeoSite   @relation(fields: [siteId], references: [id], onDelete: Cascade)
-  /// weekly | foundation
+  /// weekly | foundation. A read-only audit is a weekly run with readOnly set.
   kind        String    @default("weekly")
+  /// Crawl and score only. The commit stage never opens a pull request.
+  readOnly    Boolean   @default(false)
   /// ISO week ("2026-W40") for scheduled runs; unique per site+kind. Manual
   /// runs append a suffix so they never collide with the scheduled one.
   weekOf      String

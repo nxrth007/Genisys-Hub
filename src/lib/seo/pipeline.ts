@@ -20,6 +20,14 @@ import { domainSync, SEO_LIB } from './domain-sync'
 import { bareHost } from './html'
 import { generateFoundation } from './foundation'
 import {
+  foreignContentChanges,
+  foundationReady,
+  guardOutgoingChanges,
+  identityFromSite,
+  mergeFoundationSweep,
+  postBelongsToSite,
+} from './site-fit'
+import {
   branchExists,
   closePullRequest,
   commitToNewBranch,
@@ -508,7 +516,9 @@ export async function stageCollect(ctx: RunContext): Promise<StageOutcome> {
     platform,
   }
   if (crawl) ctx.log('collect', `Crawled ${crawl.pages.length} pages; audit score ${audit?.score ?? '—'}`)
-  if (repo) ctx.log('collect', `Repo ${repo.fullName} @ ${repo.headSha.slice(0, 7)} — ${repo.platform}, foundation ${repo.foundationInstalled ? 'installed' : 'not installed'}`)
+  const identity = identityFromSite(site)
+  const ready = foundationReady(repo, identity)
+  if (repo) ctx.log('collect', `Repo ${repo.fullName} @ ${repo.headSha.slice(0, 7)} — ${repo.platform}, foundation ${ready ? 'installed for this site' : repo.foundationInstalled ? 'marker names another site' : 'not installed'}`)
   if (psi?.error) ctx.log('collect', `PageSpeed unavailable: ${psi.error}`, 'warn')
   if (gsc?.error) ctx.log('collect', `Search Console unavailable: ${gsc.error}`, 'warn')
 
@@ -516,7 +526,13 @@ export async function stageCollect(ctx: RunContext): Promise<StageOutcome> {
   const siteUpdate: Prisma.SeoSiteUpdateInput = { platform }
   if (repo) {
     siteUpdate.defaultBranch = repo.defaultBranch
-    if (repo.foundationInstalled && site.foundationStatus !== 'installed') siteUpdate.foundationStatus = 'installed'
+    // A marker copied from the template names that template's business. It is
+    // not installed here, even when the file exists and the row used to say so.
+    if (ready && site.foundationStatus !== 'installed') siteUpdate.foundationStatus = 'installed'
+    else if (!ready && site.foundationStatus === 'installed') {
+      siteUpdate.foundationStatus = 'none'
+      siteUpdate.foundationPrUrl = null
+    }
     siteUpdate.ciWorkflow = repo.hasCiWorkflow
   }
   if (audit && ctx.run.kind === 'weekly') {
@@ -567,6 +583,10 @@ export async function stageCollect(ctx: RunContext): Promise<StageOutcome> {
     score: weekly ? (audit?.score ?? null) : null,
     findingCounts: weekly && audit ? json(audit.counts) : undefined,
   })
+  if (ctx.run.readOnly) {
+    ctx.log('collect', 'Read-only audit — nothing will be committed and no pull request will be opened.')
+    return { stage: 'report', status: 'running' }
+  }
   return { stage: ctx.run.kind === 'foundation' ? 'write' : 'research', status: 'running' }
 }
 
@@ -970,6 +990,8 @@ export async function stageWrite(ctx: RunContext): Promise<StageOutcome> {
         Math.round((session.spentUsd - before) * 100) / 100,
       )
       draft.briefSlug = slugify(brief.slug)
+      const owned = postBelongsToSite(draft.post, identityFromSite(ctx.site))
+      if (!owned.ok) draft.gates.push({ id: 'site-match', ok: false, blocking: true, detail: owned.why })
       if (striking.length) draft.gates.push(strikingGate(draft.post, striking))
       drafts.push(draft)
       existing.push({ slug: draft.post.slug, title: draft.post.title, text: postText(draft.post) })
@@ -1040,6 +1062,8 @@ export async function stageWrite(ctx: RunContext): Promise<StageOutcome> {
         g.id === 'slug-unique' ? { ...g, ok: true, detail: `Rewrites the live post at /blog/${r.slug} — same address, so its rankings carry over.` } : g,
       )
       if (striking.length) draft.gates.push(strikingGate(draft.post, striking))
+      const owned = postBelongsToSite(draft.post, identityFromSite(ctx.site))
+      if (!owned.ok) draft.gates.push({ id: 'site-match', ok: false, blocking: true, detail: owned.why })
       draft.briefSlug = refreshKey(r.slug)
       draft.refresh = { reason: r.reason, previousTitle: current.title }
       drafts.push(draft)
@@ -1073,13 +1097,19 @@ async function writeOnPage(ctx: RunContext, session: ClaudeSession, drafts: Draf
   const paths = new Set(repo?.paths ?? [])
   const postFiles = () => drafts.map((d) => postChangeFile(d.post, paths.has(`${CONTENT_DIR}/${d.post.slug}.json`), d.refresh?.reason))
 
+  const identity = identityFromSite(ctx.site)
   const wins = (plan?.quickWins ?? []).filter((w) => w.owner === 'engine' && w.category === 'on_page' && w.targetUrl)
-  const canApply = !!repo && ctx.site.mode !== 'audit' && (repo.foundationInstalled || ctx.site.foundationStatus === 'installed') && paths.has(PAGES_OVERLAY)
+  const canApply = !!repo && ctx.site.mode !== 'audit' && foundationReady(repo, identity) && paths.has(PAGES_OVERLAY)
+  const keep = (files: ChangeFile[]) => {
+    const guarded = guardOutgoingChanges(files, identity, repo)
+    for (const n of guarded.notes) ctx.log('write', n, 'warn')
+    return guarded.changes
+  }
   if (!wins.length || !canApply) {
     if (wins.length && repo && !paths.has(PAGES_OVERLAY)) {
       ctx.log('write', `${wins.length} title/description fix(es) were planned, but the site has no ${PAGES_OVERLAY} yet — install (or re-run) the SEO foundation.`, 'warn')
     }
-    await ctx.save({ changes: json(postFiles()) })
+    await ctx.save({ changes: json(keep(postFiles())) })
     return
   }
 
@@ -1124,23 +1154,42 @@ async function writeOnPage(ctx: RunContext, session: ClaudeSession, drafts: Draf
   } else {
     ctx.log('write', 'No title/description change passed the checks this week.')
   }
-  await ctx.saveUsage(session, { changes: json(changes) })
+  await ctx.saveUsage(session, { changes: json(keep(changes)) })
 }
 
 async function writeFoundation(ctx: RunContext): Promise<StageOutcome> {
   const repo = ctx.snapshot?.repo
   if (!repo) throw new FatalRunError('The foundation needs a linked repo.')
+  const identity = identityFromSite(ctx.site)
+  const sweep = () =>
+    foreignContentChanges({ posts: repo.contentBodies ?? [], pagesOverlay: repo.pagesOverlay ?? null, identity })
   if (repo.foundationInstalled) {
-    await prisma.seoSite.update({ where: { id: ctx.site.id }, data: { foundationStatus: 'installed' } })
+    // The file can be the template's. Only mark the site installed once the
+    // marker names this client; until then the sweep still strips the other
+    // business's posts and the domain sync points the marker here.
+    if (foundationReady(repo, identity)) {
+      await prisma.seoSite.update({ where: { id: ctx.site.id }, data: { foundationStatus: 'installed' } })
+    }
     // Often copied in with the site template, still naming the template's
     // domain and IndexNow key: point them at this site instead.
-    const sync = await domainSync({ siteId: ctx.site.id, liveUrl: ctx.site.liveUrl, indexNowKey: ctx.site.indexNowKey, repo })
+    const sync = await domainSync({
+      siteId: ctx.site.id,
+      liveUrl: ctx.site.liveUrl,
+      indexNowKey: ctx.site.indexNowKey,
+      repo,
+      businessName: identity.businessName,
+    })
     for (const w of sync.warnings) ctx.log('write', w, 'warn')
     const menu = await blogLinkSync(repo)
     if (menu.warning) ctx.log('write', menu.warning, 'warn')
-    const changes = [...sync.changes, ...(menu.change ? [menu.change] : [])]
+    const changes = mergeFoundationSweep([...sync.changes, ...(menu.change ? [menu.change] : [])], sweep(), identity)
     if (!changes.length) {
-      ctx.log('write', 'The SEO foundation is already installed on this repo, naming this site’s domain — nothing to do.')
+      ctx.log(
+        'write',
+        foundationReady(repo, identity)
+          ? 'The SEO foundation is already installed on this repo, naming this site’s domain — nothing to do.'
+          : 'The foundation file is here but it still names another site, and there was nothing safe to change.',
+      )
       return { stage: 'report', status: 'running' }
     }
     for (const n of [...sync.notes, ...(menu.note ? [menu.note] : [])]) ctx.log('write', n)
@@ -1182,11 +1231,14 @@ async function writeFoundation(ctx: RunContext): Promise<StageOutcome> {
 
   const session = await ctx.session()
   try {
-    const result = await generateFoundation({ session, repo, siteUrl, indexNowKey })
+    const result = await generateFoundation({ session, repo, siteUrl, indexNowKey, businessName: identity.businessName })
     if (result.refused.length) ctx.log('write', `Refused paths outside the foundation allowlist: ${result.refused.join(', ')}`, 'warn')
     for (const n of result.reviewerNotes) ctx.log('write', `Reviewer note: ${n}`)
-    ctx.log('write', `Foundation: ${result.files.length} files — ${result.summary}`)
-    await ctx.saveUsage(session, { changes: json(result.files) })
+    const files = mergeFoundationSweep(result.files, sweep(), identity)
+    const removed = files.filter((f) => f.content === null)
+    if (removed.length) ctx.log('write', `Removing ${removed.length} template blog post(s) that aren’t about this client.`)
+    ctx.log('write', `Foundation: ${files.length} files — ${result.summary}`)
+    await ctx.saveUsage(session, { changes: json(files) })
   } catch (err) {
     await ctx.saveUsage(session)
     throw err
@@ -1213,7 +1265,7 @@ function prBody(ctx: RunContext, changes: ChangeFile[], drafts: Draft[]): string
       : `## ${plan?.headline ?? 'Weekly SEO update'}\n\n${plan?.summary ?? ''}`,
     '',
     '### Files',
-    ...changes.map((c) => `- \`${c.path}\` — ${c.existed ? 'updated' : 'new'}: ${c.reason}`),
+    ...changes.map((c) => `- \`${c.path}\` — ${c.content === null ? 'removed' : c.existed ? 'updated' : 'new'}: ${c.reason}`),
   ]
   if (drafts.length) {
     lines.push('', '### Content checks')
@@ -1227,21 +1279,26 @@ function prBody(ctx: RunContext, changes: ChangeFile[], drafts: Draft[]): string
 }
 
 export async function stageCommit(ctx: RunContext): Promise<StageOutcome> {
+  if (ctx.run.readOnly) {
+    ctx.log('commit', 'Read-only audit — no pull request.')
+    return { stage: 'report', status: 'running' }
+  }
   const repo = ctx.snapshot?.repo ?? null
   const drafts: Draft[] = Array.isArray(ctx.run.drafts) ? (ctx.run.drafts as unknown as Draft[]) : []
+  const identity = identityFromSite(ctx.site)
 
   let changes: ChangeFile[]
   if (ctx.run.kind === 'foundation') {
     changes = Array.isArray(ctx.run.changes) ? (ctx.run.changes as unknown as ChangeFile[]) : []
   } else {
-    const committable = !!repo && ctx.site.mode !== 'audit' && (repo.foundationInstalled || ctx.site.foundationStatus === 'installed')
+    const committable = !!repo && ctx.site.mode !== 'audit' && foundationReady(repo, identity)
     // The write stage stores the full change set (posts + title/description
     // overlay); older runs only have drafts.
     const stored: ChangeFile[] = Array.isArray(ctx.run.changes) ? (ctx.run.changes as unknown as ChangeFile[]) : []
     const paths = new Set(repo?.paths ?? [])
     changes = stored.length ? stored : drafts.map((d) => postChangeFile(d.post, paths.has(`${CONTENT_DIR}/${d.post.slug}.json`), d.refresh?.reason))
     if (committable && repo && !ctx.run.prNumber) {
-      const sync = await domainSync({ siteId: ctx.site.id, liveUrl: ctx.site.liveUrl, indexNowKey: ctx.site.indexNowKey, repo })
+      const sync = await domainSync({ siteId: ctx.site.id, liveUrl: ctx.site.liveUrl, indexNowKey: ctx.site.indexNowKey, repo, businessName: identity.businessName })
       for (const w of sync.warnings) ctx.log('commit', w, 'warn')
       for (const n of sync.notes) ctx.log('commit', n)
       if (sync.changes.length) {
@@ -1256,6 +1313,9 @@ export async function stageCommit(ctx: RunContext): Promise<StageOutcome> {
         changes = [...changes.filter((c) => c.path !== NAV_FILE), menu.change]
       }
     }
+    const guarded = guardOutgoingChanges(changes, identity, repo)
+    for (const n of guarded.notes) ctx.log('commit', n, 'warn')
+    changes = guarded.changes
     if (!committable || !changes.length) {
       ctx.log(
         'commit',
@@ -1845,6 +1905,17 @@ export async function stageVerify(ctx: RunContext): Promise<StageOutcome> {
 }
 
 export async function stageReport(ctx: RunContext): Promise<StageOutcome> {
+  if (ctx.run.readOnly) {
+    const lines = [
+      `:mag: *SEO read-only audit — ${ctx.site.name}*`,
+      `Score ${ctx.run.score ?? '—'} · no pull request opened`,
+      hubUrl(`/seo/runs/${ctx.run.id}`),
+    ]
+    await seoAlert(lines.join('\n'))
+    ctx.log('report', 'Read-only audit complete — no pull request opened.')
+    await ctx.save({ finishedAt: new Date() })
+    return { stage: 'done', status: 'done' }
+  }
   const plan = (ctx.run.plan as unknown as SeoPlan | null) ?? null
   const drafts: Draft[] = Array.isArray(ctx.run.drafts) ? (ctx.run.drafts as unknown as Draft[]) : []
   const prev = await prisma.seoRun.findFirst({

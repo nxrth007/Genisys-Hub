@@ -283,8 +283,17 @@ export type RepoSnapshot = {
   platform: SitePlatform
   /** Genisys' shared Lovable template: src/data/site.ts + src/data/blog.ts + src/lib/seo.ts. */
   template: 'genisys-lovable' | null
-  /** src/content/seo.config.json exists — weekly runs may commit content files. */
+  /** src/content/seo.config.json exists. Weekly runs may commit only when its site URL and business match this SeoSite (src/lib/seo/site-fit.ts). */
   foundationInstalled: boolean
+  /**
+   * Parsed marker, when the file exists. Undefined on snapshots taken before
+   * marker parsing: those still treat the file's existence as installed.
+   */
+  foundationMarker?: { siteUrl: string | null; businessName: string | null } | null
+  /** src/content/blog/*.json bodies (capped), so a foundation install can drop another business's posts. */
+  contentBodies?: { path: string; text: string }[]
+  /** src/content/seo/pages.json, when the repo has one. */
+  pagesOverlay?: string | null
   /** All file paths (capped). */
   paths: string[]
   /** src/routes/* files, for the page inventory. */
@@ -439,7 +448,8 @@ export type OnPageChange = {
 /** A file the engine will create or overwrite in the site repo. Never deletes. */
 export type ChangeFile = {
   path: string
-  content: string
+  /** Null deletes the file. Deletion is only allowed for template blog posts under src/content/blog. */
+  content: string | null
   reason: string
   /** Whether the file exists on the base branch (update) or not (create). */
   existed: boolean
