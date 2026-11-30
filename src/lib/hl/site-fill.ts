@@ -41,7 +41,9 @@ const SiteFillSchema = z.object({
   yearStarted: text.describe('Four-digit year the business started, only if supplied. Otherwise empty.'),
   experienceLine: text.describe('e.g. "Over 20 years of experience", only if the owner gave years of experience. Otherwise empty.'),
   licenseLine: text.describe('License or registration exactly as supplied, e.g. "WA Contractor Reg. #ABC*123XY". Empty for none/no/N/A, and never an EIN.'),
-  about: text.describe("The owner's About answer, cleaned up (spelling, grammar), 2-4 sentences, no added claims."),
+  about: text.describe(
+    "The owner's About answer, cleaned up (spelling, grammar), 2-4 sentences, no added claims. Without an About answer: 2 plain sentences from what they supplied (their services, area and owner), no claims.",
+  ),
   whyChooseUs: z.array(text).describe("The owner's reasons customers choose them, cleaned up, one per item. Without an answer: plain facts they supplied (services, area, experience), no superlatives."),
   promo: text.describe('A discount or special offer the owner mentioned in any answer (e.g. "5% military discount"), worded as they did; several joined with "; ". Empty when none.'),
   extraFacts: z

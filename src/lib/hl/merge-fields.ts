@@ -112,6 +112,18 @@ const PROFILE_DOCS: Record<keyof HlProfile, ProfileDoc> = {
     blank: 'Nothing.',
     ghl: [],
   },
+  services: {
+    fills: 'What the business does, main services first, as typed in Business Profile.',
+    from: 'Typed in Business Profile. The website build reads it first, then the onboarding form’s “main services” answer.',
+    blank: 'Nothing.',
+    ghl: [],
+  },
+  about: {
+    fills: 'A few sentences about the business, as typed in Business Profile.',
+    from: 'Typed in Business Profile. The website build reads it first, then the onboarding form’s “About the business” answer.',
+    blank: 'Nothing.',
+    ghl: [],
+  },
   legalName: {
     fills: 'The registered name (LLC, Inc…), for texting verification.',
     from: 'The onboarding form’s business name, else the client’s name in the Hub.',

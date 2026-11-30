@@ -1,4 +1,5 @@
 import { formatPhone } from './a2p'
+import { isNonAnswer } from './hl/non-answer'
 
 /**
  * Copy for the GHL automations every client gets, personalized per client.
@@ -100,10 +101,11 @@ export function looksLikeAddress(s: string | null | undefined): boolean {
  * submissions have the business-name and business-address answers crossed
  * (22 of the first 30 clients), so the "name" is often a street address, a
  * PO box, a phone number or a web address; the client's own name is used then.
+ * A non-answer ("Don't know", "N/A") isn't a name either.
  */
 export function notABusinessName(s: string | null | undefined): boolean {
   const t = (s ?? '').trim()
-  return !t || looksLikeAddress(t) || PHONE(t) || (!/\s/.test(t) && /\.(com|net|org|co|us|biz|info|io)\b/i.test(t))
+  return !t || isNonAnswer(t) || looksLikeAddress(t) || PHONE(t) || (!/\s/.test(t) && /\.(com|net|org|co|us|biz|info|io)\b/i.test(t))
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/

@@ -27,6 +27,18 @@ export type HlProfile = {
    * form's "cities or areas served" answer.
    */
   serviceArea?: string
+  /**
+   * What they do, main services first ("Roof repair, roof replacement,
+   * gutters"). Their website is built from it. Blank = the onboarding form's
+   * "main services" answer.
+   */
+  services?: string
+  /**
+   * A few sentences on the business: what they do, who for, how long. Their
+   * website is built from it. Blank = the onboarding form's "About the
+   * business" answer.
+   */
+  about?: string
   /** EIN, for texting verification. Blank = verify as a sole proprietor. */
   ein?: string
   /** LLC, Inc… as registered, for texting verification. */
@@ -40,7 +52,7 @@ export type HlProfile = {
   brandColor?: string
 }
 
-export const PROFILE_FIELDS: { key: keyof HlProfile; label: string; merge: string; hint?: string }[] = [
+export const PROFILE_FIELDS: { key: keyof HlProfile; label: string; merge: string; hint?: string; multiline?: boolean }[] = [
   { key: 'businessName', label: 'Business name', merge: 'account.business_name' },
   { key: 'ownerFirstName', label: 'Owner first name', merge: 'account.owner_first_name' },
   { key: 'ownerName', label: 'Owner full name', merge: 'account.owner_name' },
@@ -52,6 +64,8 @@ export const PROFILE_FIELDS: { key: keyof HlProfile; label: string; merge: strin
   { key: 'googleProfileUrl', label: 'Google Business Profile link', merge: 'account.google_profile_url', hint: 'Their profile on Google: press Share on it and paste the link. Their Google Profiles board keeps the same one' },
   { key: 'address', label: 'Business address', merge: 'account.address' },
   { key: 'serviceArea', label: 'Service area', merge: 'account.service_area', hint: 'Towns, cities or counties they work in. Their website is built from it. Blank: their onboarding answer' },
+  { key: 'services', label: 'Services', merge: 'account.services', hint: 'What they do, main ones first. Their website is built from it. Blank: their onboarding answer', multiline: true },
+  { key: 'about', label: 'About the business', merge: 'account.about', hint: 'A few sentences: what they do, who for, how long. Their website is built from it. Blank: their onboarding answer', multiline: true },
   { key: 'legalName', label: 'Legal business name', merge: 'account.legal_name', hint: 'As registered, for texting verification' },
   { key: 'ein', label: 'EIN', merge: 'account.ein', hint: 'For texting verification. Leave blank for a sole proprietor' },
   { key: 'privacyUrl', label: 'Privacy policy link', merge: 'account.privacy_url', hint: 'Forms and texting registration link here. Blank: forms link their website’s own page (or nothing); registration uses the page the Hub hosts' },

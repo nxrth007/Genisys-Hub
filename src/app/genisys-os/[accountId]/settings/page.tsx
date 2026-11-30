@@ -9,7 +9,7 @@ import { prettyPhone } from '@/lib/hl/merge'
 import { cn } from '@/lib/utils'
 import { PROFILE_FIELDS, type HlProfile } from '@/lib/hl/types'
 import { textingBadge, useAccount, type PhoneNumberRow } from '@/components/genisys-os/bits'
-import { Badge, Button, Card, ErrorNote, Field, Input, Modal, PageHeader, Select, Spinner, Table, Toggle, copyText, fmtDateTime, hlFetch } from '@/components/genisys-os/ui'
+import { Badge, Button, Card, ErrorNote, Field, Input, Modal, PageHeader, Select, Spinner, Table, Textarea, Toggle, copyText, fmtDateTime, hlFetch } from '@/components/genisys-os/ui'
 import { NotYet, RecordsTable, rv } from '@/components/genisys-os/section'
 import { SETTINGS_PAGES, laterTabs, shownTabs, type SectionTab } from '@/components/genisys-os/nav'
 import { PipelinesManager } from '@/components/genisys-os/pipelines-manager'
@@ -345,11 +345,17 @@ function ProfileForm({ accountId, a }: { accountId: string; a: { name: string; t
           </Link>
         </p>
         <div className="grid gap-4 sm:grid-cols-2">
-          {PROFILE_FIELDS.filter((f) => f.key !== 'logoUrl' && f.key !== 'brandColor').map((f) => (
-            <Field key={f.key} label={f.label} hint={f.hint ?? `{{${f.merge}}}`}>
-              <Input value={profile[f.key] ?? ''} onChange={(e) => setProfile({ ...profile, [f.key]: e.target.value })} />
-            </Field>
-          ))}
+          {PROFILE_FIELDS.filter((f) => f.key !== 'logoUrl' && f.key !== 'brandColor').map((f) =>
+            f.multiline ? (
+              <Field key={f.key} label={f.label} hint={f.hint ?? `{{${f.merge}}}`} className="sm:col-span-2">
+                <Textarea rows={3} value={profile[f.key] ?? ''} onChange={(e) => setProfile({ ...profile, [f.key]: e.target.value })} />
+              </Field>
+            ) : (
+              <Field key={f.key} label={f.label} hint={f.hint ?? `{{${f.merge}}}`}>
+                <Input value={profile[f.key] ?? ''} onChange={(e) => setProfile({ ...profile, [f.key]: e.target.value })} />
+              </Field>
+            ),
+          )}
         </div>
         <div className="mt-4 flex flex-wrap items-end gap-3">
           <Field label="Logo" hint="Upload one, or paste an image link (one from Peakfinity Studio or ChatGPT is copied here when you save, as theirs expire). Forms and the chat show it" className="min-w-0 flex-1">

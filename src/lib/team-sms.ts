@@ -109,6 +109,36 @@ export function onboardingText(o: { business: string; owner: string | null; city
 }
 
 /**
+ * After the Hub checked a new submission (src/lib/intake-tidy.ts): what to ask the client, and what
+ * their website can't be built without (Forge then doesn't ask). Null when nothing needs a person.
+ * The check's questions used to go only to Slack, which nobody reads: Clinton Cook's "Don't know" as
+ * his business name was spotted there on 2026-11-30, and Forge was asked to build "Don't know's website".
+ * `business` is null when the business name says nothing; the owner names them then.
+ */
+export function answersToCheckText(o: { business: string | null; owner: string | null; doubts: string[]; siteMissing: string[]; link: string }): string | null {
+  // Claude writes the doubts; plain ASCII keeps the text one cheap SMS encoding.
+  const plain = (s: string) =>
+    s
+      .replace(/[‘’]/g, "'")
+      .replace(/[“”]/g, '"')
+      .replace(/[–—]/g, '-')
+      .replace(/[^\x20-\x7E]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+  const doubts = o.doubts
+    .map(plain)
+    .filter(Boolean)
+    .slice(0, 3)
+    .map((d) => (/[.!?]$/.test(d) ? d : `${d}.`))
+  if (!doubts.length && !o.siteMissing.length) return null
+  const site = o.siteMissing.length
+    ? ` Their website can't be built yet: no ${o.siteMissing.join(' or ')} on file. Forge asks once ${o.siteMissing.length > 1 ? "they're" : "it's"} in their Business Profile.`
+    : ''
+  const who = plain(o.business && o.owner ? `${o.business} (${o.owner})` : (o.business ?? o.owner ?? 'a new client'))
+  return `Genisys: The onboarding answers from ${who} need a look.${doubts.length ? ` ${doubts.join(' ')}` : ''}${site} ${o.link}`
+}
+
+/**
  * A submission the Hub stored but could not turn into a client (no business
  * name, or a phone number where the name should be). Until now the only trace
  * was a Slack post nobody reads, and the client waited.

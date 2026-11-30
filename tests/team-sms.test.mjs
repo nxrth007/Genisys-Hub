@@ -67,6 +67,29 @@ test('a submission stored without a client texts what happened, why, and where t
   assert.match(text, PLAIN)
 })
 
+test('answers to check: the questions for the client and what the website is missing, in one plain text', () => {
+  const { sms } = load()
+  const link = 'https://hub.example/sites/c1'
+  // Clinton Cook, 2026-11-30: "Don't know" as the business name, N/A for what he does.
+  const text = sms.answersToCheckText({
+    business: null,
+    owner: 'Clinton Cook',
+    doubts: ['Ask the client for the legal business name exactly as it appears on their IRS EIN letter.', 'Ask the client for their EIN; it’s needed for the texting registration'],
+    siteMissing: ['business name', 'services'],
+    link,
+  })
+  assert.equal(
+    text,
+    "Genisys: The onboarding answers from Clinton Cook need a look. Ask the client for the legal business name exactly as it appears on their IRS EIN letter. Ask the client for their EIN; it's needed for the texting registration. Their website can't be built yet: no business name or services on file. Forge asks once they're in their Business Profile. https://hub.example/sites/c1",
+  )
+  assert.match(text, PLAIN)
+  // A business with a name is named with its owner; one missing fact reads as "it's".
+  const one = sms.answersToCheckText({ business: 'Acme Roofing LLC', owner: 'Rick Bush', doubts: [], siteMissing: ['services'], link })
+  assert.match(one, /^Genisys: The onboarding answers from Acme Roofing LLC \(Rick Bush\) need a look\. Their website can't be built yet: no services on file\. Forge asks once it's in/)
+  // Nothing to do: no text.
+  assert.equal(sms.answersToCheckText({ business: 'Acme Roofing LLC', owner: 'Rick Bush', doubts: ['  '], siteMissing: [], link }), null)
+})
+
 test('a refused webhook post names the business when the answers carried one, and says the sheet still has it', () => {
   const { sms } = load()
   const link = 'https://hub.example/clients'

@@ -16,6 +16,8 @@ import { getJourney, type JourneyStage } from '@/lib/client-journey'
 import { readProfile } from '@/lib/hl/accounts'
 import { SITE_STATUS_TEXT, siteDomainChoice, type SiteDomainChoice, type SiteStatus as BuildStatus } from '@/lib/hl/site-plan'
 import { readSavedPause, type SitePause } from '@/lib/hl/site-pause'
+import { gatherSite } from '@/lib/hl/site-request'
+import { readTidyLog } from '@/lib/intake-tidy'
 import { domainStage, hellLevelStage, personName, siteHost, siteHref, siteStatus, sortFolders, stageView, subAccountHref, tollFreeStage, type SiteStatus } from '@/lib/site-status'
 import { DOMAIN_GUARD_KEY_PREFIX } from '@/lib/seo/domain-guard-plan'
 import { GSC_CONNECT_KEY, GSC_HEALTH_KEY, connectReasons, connectedAt, googleVerdict, storedSites, type GoogleVerdict } from '@/lib/seo/google-verdict'
@@ -198,6 +200,17 @@ export type SiteDetail = {
     /** Google's side: has it indexed the homepage (the daily Search Console check)? */
     verdict: GoogleVerdict | null
   } | null
+  /**
+   * What their website can't be built without and isn't on file (business name, services, phone…):
+   * Forge doesn't ask or spend until these are in their Business Profile. Empty when nothing's missing
+   * or their site is live.
+   */
+  buildMissing: string[]
+  /**
+   * What the Hub's check of their latest onboarding form says to ask the client (src/lib/intake-tidy.ts:
+   * the real business name, their EIN…), and when it looked. Null when it found nothing to ask.
+   */
+  answerChecks: { at: string; doubts: string[] } | null
   /** Forge's website build in Lovable (src/lib/hl/site-request.ts); null before it was ever asked. */
   build: {
     status: string
@@ -295,12 +308,17 @@ export async function getSiteDetail(clientId: string): Promise<SiteDetail | null
     },
   })
   if (!c) return null
-  const [journey, intakes, guardRow, googleData] = await Promise.all([
+  const [journey, intakes, guardRow, googleData, latestIntake, gathered] = await Promise.all([
     getJourney(clientId),
     prisma.clientIntake.count({ where: { clientId } }),
     c.seoSite ? prisma.appSetting.findUnique({ where: { key: `${DOMAIN_GUARD_KEY_PREFIX}${c.seoSite.id}` } }).catch(() => null) : null,
     c.seoSite ? googleInputs([c.seoSite.id]) : null,
+    prisma.clientIntake.findFirst({ where: { clientId }, orderBy: { receivedAt: 'desc' }, select: { id: true } }).catch(() => null),
+    // What Forge would be missing, while there's no live site (one database read, nothing spent).
+    c.hlAccount && !c.hlAccount.archivedAt && !c.siteUrl?.trim() ? gatherSite(clientId).catch(() => null) : null,
   ])
+  const tidy = latestIntake ? await readTidyLog(latestIntake.id).catch(() => null) : null
+  const doubts = (tidy?.doubts ?? []).filter((x): x is string => typeof x === 'string' && !!x.trim())
   const guard = readGuardState(guardRow?.value)
   const website = journey.stages.find((s) => s.stage === 'website')
   const p = c.hlAccount ? readProfile(c.hlAccount.profile) : null
@@ -440,6 +458,8 @@ export async function getSiteDetail(clientId: string): Promise<SiteDetail | null
             verdict: googleData ? verdictFor({ site: c.seoSite, clientSiteUrl: c.siteUrl, siteLiveAt: c.siteLiveAt, domainAt: c.hlSiteRequest?.domainAt ?? null }, googleData, new Date()) : null,
           }
         : null,
+    buildMissing: gathered?.missing ?? [],
+    answerChecks: tidy && doubts.length ? { at: tidy.at, doubts } : null,
     build: c.hlSiteRequest
       ? {
           status: c.hlSiteRequest.status,

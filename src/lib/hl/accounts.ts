@@ -7,7 +7,7 @@ import { boardProfileChanges, type ProfileKey } from './board-sync'
 import { HlInputError } from './http'
 import { firstPhone } from './phone'
 import { knownGoogleProfileLink } from './google-profile-link'
-import type { HlProfile } from './types'
+import { PROFILE_FIELDS, type HlProfile } from './types'
 
 /**
  * Sub-accounts: one per client, made from the client's onboarding answers.
@@ -57,8 +57,10 @@ export async function profileForClient(clientId: string): Promise<HlProfile> {
   const crossed = looksLikeAddress(intake?.businessName) && !looksLikeAddress(intake?.businessAddress)
   // A phone number or bare web address in the address box isn't an address either.
   const answeredAddress = crossed ? intake?.businessName : /^[\d\s().+-]+$|^\S+\.(com|net|org|co|us|biz|info|io)$/i.test(clean(intake?.businessAddress)) ? null : intake?.businessAddress
+  // A client named after a non-answer ("Don't know", Clinton Cook 2026-11-30) leaves the name blank for a person to type.
+  const named = notABusinessName(client.name) ? '' : clean(client.name)
   return {
-    businessName: (notABusinessName(inputs?.businessName) ? '' : clean(inputs?.businessName)) || clean(client.name),
+    businessName: (notABusinessName(inputs?.businessName) ? '' : clean(inputs?.businessName)) || named,
     ownerFirstName: clean(inputs?.ownerFirstName),
     ownerName: clean(inputs?.ownerFullName),
     businessPhone: clean(inputs?.phone),
@@ -69,7 +71,7 @@ export async function profileForClient(clientId: string): Promise<HlProfile> {
     // The board's link, else their own latest onboarding answer when it's a Google link.
     googleProfileUrl: knownGoogleProfileLink({ board: boardProfile, intake: client.intakes.find((i) => i.googleProfileLink)?.googleProfileLink }),
     address: clean(answeredAddress || client.address),
-    legalName: (notABusinessName(intake?.businessName) ? '' : clean(intake?.businessName)) || clean(client.name),
+    legalName: (notABusinessName(intake?.businessName) ? '' : clean(intake?.businessName)) || named,
     ein: ein.replace(/\D/g, '').length === 9 ? ein : '',
   }
 }
@@ -356,12 +358,22 @@ export async function createStandaloneAccount(name: string): Promise<{ id: strin
   return account
 }
 
+/** The boxes typed as several lines (Services, About the business): their line breaks stay. */
+const MULTILINE = new Set<string>(PROFILE_FIELDS.filter((f) => f.multiline).map((f) => f.key))
+const cleanLines = (s: string) =>
+  s
+    .split(/\r?\n/)
+    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+
 /** Merge profile changes; blank strings clear a value. */
 export function mergeProfile(current: HlProfile, patch: Record<string, unknown>): HlProfile {
   const next: Record<string, string> = { ...(current as Record<string, string>) }
   for (const [k, v] of Object.entries(patch)) {
     if (typeof v !== 'string') continue
-    next[k] = k === 'notifyPhone' ? v.trim() : clean(v)
+    next[k] = k === 'notifyPhone' ? v.trim() : MULTILINE.has(k) ? cleanLines(v) : clean(v)
   }
   return next as HlProfile
 }

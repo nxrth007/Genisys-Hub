@@ -3,7 +3,6 @@ import Anthropic from '@anthropic-ai/sdk'
 import { prisma } from '@/lib/prisma'
 import { requireSecret } from '@/lib/seo/secrets'
 import { geocodeComponents, GEO_RESET } from '@/lib/geocode'
-import { hubAlert } from '@/lib/hub-alerts'
 import { isPoBox, parseUsAddress } from '@/lib/address-parse'
 import {
   AI_TIDY_SCHEMA,
@@ -20,7 +19,6 @@ import {
   sameHouse,
   tidyMessage,
   tidyStreet,
-  tidySummary,
   typedStreet,
   type AiTidy,
   type FoundAddress,
@@ -35,7 +33,8 @@ import {
  * OpenStreetMap's, confirms the town and ZIP of a street the client typed without them.
  *
  * What changed is kept in AppSetting `intakeTidy:<intakeId>` (the client's own words stay in the intake's
- * raw submission), and the team gets one Slack line when something mattered or needs a person.
+ * raw submission). What a person should ask the client (its doubts) reaches the team by text and shows in the
+ * client's Sites folder (src/lib/client-intake-ingest.ts, src/lib/sites.ts).
  */
 
 const LOG_KEY = 'intakeTidy:'
@@ -246,15 +245,16 @@ export async function readTidyLog(intakeId: string): Promise<{ at: string; ai: b
 
 /**
  * The tidy for a new submission, inside a time limit so the rest of onboarding (the Genisys OS
- * sub-account, SEO, the map) never waits long on Claude. Never rejects. Posts the Slack line.
+ * sub-account, SEO, the map) never waits long on Claude. Never rejects.
  */
 export async function tidyNewIntake(intakeId: string, o: { clientId: string | null; created: boolean; name: string }, ms = 120_000): Promise<TidyOutcome | null> {
   let timer: ReturnType<typeof setTimeout> | undefined
+  // What a person should ask the client goes in the team's text and the client's Sites folder (client-intake-ingest.ts,
+  // sites.ts), not Slack: nobody read the Slack line that flagged Clinton Cook's "Don't know" (2026-11-30).
   const work = tidyIntake(intakeId, o)
-    .then(async (out) => {
-      const line = out ? tidySummary(o.name, out) : null
-      if (line) await hubAlert(line).catch(() => undefined)
+    .then((out) => {
       if (out?.changes.length) console.log(`[intake-tidy] ${intakeId}: ${out.changes.map((c) => c.field).join(', ')} tidied${out.clientUpdated.length ? `; client ${out.clientUpdated.join(', ')}` : ''}`)
+      if (out?.doubts.length) console.log(`[intake-tidy] ${intakeId}: to ask ${o.name}: ${out.doubts.join(' ')}`)
       return out
     })
     .catch((err) => {

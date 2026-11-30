@@ -8,7 +8,8 @@ import { hubAlert, hubLink } from '@/lib/hub-alerts'
 import { syncClientFacts } from '@/lib/seo/client-facts'
 import { ensureSeoSiteForClient } from '@/lib/seo/link-client'
 import { startGbpForNewIntake } from '@/lib/gbp-setup'
-import { onboardingNoClientText, onboardingText, textTeam } from '@/lib/team-sms'
+import { answersToCheckText, onboardingNoClientText, onboardingText, textTeam } from '@/lib/team-sms'
+import { notABusinessName } from '@/lib/automation-copy'
 import { markTrackerStep } from '@/lib/onboarding-tracker'
 import { advanceJourneyStage, getJourney, recordJourney, setJourneyStage } from '@/lib/client-journey'
 import { createAccountForClient } from '@/lib/hl/accounts'
@@ -248,19 +249,37 @@ export async function ingestIntake(body: Record<string, unknown>, source: 'webho
     // Genisys OS sub-account (src/lib/hl): free (Hub rows, not a GHL plan feature),
     // so every new client gets one with the starter pipeline, forms and automations.
     // Nothing texts until someone buys the client a number. Its business profile is filled from the tidied answers.
-    void tidied
-      .then(() => createAccountForClient(id))
+    const accountStep = tidied.then(() => createAccountForClient(id))
+    // Forge asks whether to build their website in Lovable (src/lib/hl/site-request.ts); nothing runs before a Yes.
+    // It doesn't ask while the site lacks what only the client can give (their business name, what they do):
+    // then this is what's missing, for the team's text below.
+    const siteMissing = accountStep
+      .then((a) => (a.created ? askForClientSite(id, 'onboarding') : null))
+      .then((r) => (r && !r.ok && r.missing ? r.missing : []))
+      .catch((err) => {
+        console.warn(`[client-onboarding] website question for ${id}:`, err)
+        return [] as string[]
+      })
+    void accountStep
       .then(async (a) => {
         // Echo asks in the Office whether to buy them a Genisys OS toll-free number (src/lib/hl/number-request.ts).
         if (a.created) void askForClientNumber(id, 'onboarding').catch((err) => console.warn(`[client-onboarding] toll-free number question for ${id}:`, err))
         // Forge suggests three domains to buy on Porkbun, unless they're bringing their own (src/lib/hl/domain-request.ts).
         if (a.created) void askForClientDomain(id, 'onboarding').catch((err) => console.warn(`[client-onboarding] domain question for ${id}:`, err))
-        // Forge asks whether to build their website in Lovable (src/lib/hl/site-request.ts); nothing runs before a Yes.
-        if (a.created) void askForClientSite(id, 'onboarding').catch((err) => console.warn(`[client-onboarding] website question for ${id}:`, err))
         // A client who already has a website gets its logo and colour straight away; others when their site goes live.
         await fillBrandFromSite(a.id)
       })
       .catch((err) => console.warn(`[client-onboarding] genisys-os sub-account for ${id}:`, err))
+    // A second text only when a person has something to do: what the answer check says to ask the client,
+    // and what their website can't be built without. Both show in their Sites folder too.
+    const owner = data.fullName?.trim() || null
+    const named = notABusinessName(intake.businessName) ? null : (intake.businessName?.trim() ?? null)
+    void Promise.all([tidied, siteMissing])
+      .then(([t, missing]) => {
+        const text = answersToCheckText({ business: named, owner, doubts: t?.doubts ?? [], siteMissing: missing, link: hubLink(`/sites/${id}`) })
+        return text ? textTeam(text, 'Onboarding answers') : null
+      })
+      .catch((err) => console.warn(`[client-onboarding] answers-to-check text for ${id}:`, err))
     // Only a client this submission created gets a sub-account; one that
     // linked to a client on file already has (or deliberately lacks) one.
     if (created && !AUTO_CREATE_FOR_NEW_CLIENTS) {

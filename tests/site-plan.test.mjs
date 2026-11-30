@@ -356,7 +356,35 @@ test('the question says what the site will get', () => {
     '12 photos from onboarding (1 other upload left out). No domain yet: answer Forge’s domain question first to put it in the site. Their own phone goes on the site: answer Echo’s toll-free question first to use that number.',
   )
   assert.match(plan.siteQuestionDetail({ photos: 0, skipped: 0, domain: 'acme.com', phoneSource: 'toll_free', numberAsked: false, domainAsked: false, missing: [] }), /^No photos: Lovable makes them all\. Domain acme\.com\. Their toll-free number goes on the site\.$/)
-  assert.match(plan.siteQuestionDetail({ photos: 3, skipped: 0, domain: null, phoneSource: null, numberAsked: false, domainAsked: false, missing: ['phone number'] }), /^Can’t build yet: no phone number on file/)
+  assert.match(plan.siteQuestionDetail({ photos: 3, skipped: 0, domain: null, phoneSource: null, numberAsked: false, domainAsked: false, missing: ['phone number'] }), /^Can’t build yet: no phone number on file\. Add it in/)
+  assert.match(
+    plan.siteQuestionDetail({ photos: 0, skipped: 0, domain: null, phoneSource: null, numberAsked: false, domainAsked: false, missing: ['business name', 'services'] }),
+    /^Can’t build yet: no business name or services on file\. Add them in their Genisys OS → Settings → Business Profile\.$/,
+  )
+})
+
+test('Forge needs a real business name and what they do before it asks (Clinton Cook, 2026-11-30)', () => {
+  const embedsOk = true
+  assert.deepEqual(plan.siteMissing(facts(), embedsOk), [])
+  // His answers: "Don't know" as the name (Forge's facts get '' for it), N/A for About and services.
+  assert.deepEqual(plan.siteMissing(facts({ legalName: '', mainServices: '', about: '' }), embedsOk), ['business name', 'services'])
+  // A non-answer is no answer.
+  assert.deepEqual(plan.siteMissing(facts({ mainServices: "Don't know", about: 'N/A' }), embedsOk), ['services'])
+  // Either services or an About answer will do: Claude lists one from the other.
+  assert.deepEqual(plan.siteMissing(facts({ mainServices: '', about: 'We build decks and fences around Houston.' }), embedsOk), [])
+  assert.deepEqual(plan.siteMissing(facts({ mainServices: 'Decks, fences', about: '' }), embedsOk), [])
+  // The older checks still stand.
+  assert.deepEqual(plan.siteMissing(facts({ phone: null, email: '', address: '', cities: '' }), false), ['phone number', 'email address', 'address or service area', 'Genisys OS quote form and chat widget'])
+})
+
+test('answers that say nothing', () => {
+  const { isNonAnswer } = loadTs(join(root, 'src/lib/hl/non-answer.ts'))
+  for (const s of ["Don't know", 'don’t know', 'Dont know.', 'I do not know', 'idk', 'IDK', 'Not sure', 'unknown', 'N/A', 'n/a', 'NA', 'None', 'none yet', 'no', '-', '?', '??', '', '   ', null, undefined, 'TBD', 'No business name', 'no name yet']) {
+    assert.equal(isNonAnswer(s), true, JSON.stringify(s))
+  }
+  for (const s of ['No Limits Roofing', 'Nones Landscaping', 'Know How Plumbing LLC', 'Calvins construction', 'NA Pros', 'Kitchen and bath remodeling', 'X Pro Roofing']) {
+    assert.equal(isNonAnswer(s), false, s)
+  }
 })
 
 test('the form embed sizes each copy on the page from its own frame', () => {

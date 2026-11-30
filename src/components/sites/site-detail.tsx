@@ -551,6 +551,36 @@ function LovablePauseBox({ clientId, pause, editorUrl, canAct }: { clientId: str
   )
 }
 
+/** Their Business Profile in Genisys OS, where the build's missing facts go. */
+const profileHref = (d: SiteDetail) => (d.account ? `/genisys-os/${d.account.id}/settings?tab=business-profile` : null)
+
+/** What the Hub's check of their onboarding form says to ask the client (src/lib/intake-tidy.ts). */
+function AnswerChecksCard({ d }: { d: SiteDetail }) {
+  const checks = d.answerChecks
+  if (!checks) return null
+  const href = profileHref(d)
+  return (
+    <Card title="Onboarding answers to check" id="answer-checks">
+      <ul className="flex list-disc flex-col gap-1 pl-5 text-[13px] leading-snug text-foreground/90">
+        {checks.doubts.map((x) => (
+          <li key={x}>{x}</li>
+        ))}
+      </ul>
+      <p className="text-[12px] text-muted-foreground">
+        From the Hub’s check of their onboarding form on {day(checks.at)}. Put what they tell you in their{' '}
+        {href ? (
+          <Link href={href} className="font-medium text-foreground underline underline-offset-2 hover:text-primary">
+            Business Profile
+          </Link>
+        ) : (
+          'Business Profile'
+        )}
+        .
+      </p>
+    </Card>
+  )
+}
+
 function SiteBuildCard({ d, canAct, onOpenBuilder }: { d: SiteDetail; canAct: boolean; onOpenBuilder: (() => void) | null }) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
@@ -617,6 +647,19 @@ function SiteBuildCard({ d, canAct, onOpenBuilder }: { d: SiteDetail; canAct: bo
         {b ? b.label : d.ghlLinked ? 'Set up in GHL: their site is built by hand, with GHL’s form.' : 'Forge hasn’t asked about their website yet.'}
       </p>
       {b?.detail && <p className="text-[12.5px] leading-snug text-muted-foreground">{b.detail}</p>}
+      {d.buildMissing.length > 0 && (!b || ['awaiting_approval', 'declined', 'failed'].includes(b.status)) && (
+        <p className="text-[12.5px] leading-snug text-amber-600 dark:text-amber-400">
+          Can’t build yet: no {d.buildMissing.join(' or ')} on file. {b ? 'Add' : 'Forge asks once'} {d.buildMissing.length > 1 ? (b ? 'them' : 'they’re') : b ? 'it' : 'it’s'} in their{' '}
+          {profileHref(d) ? (
+            <Link href={profileHref(d)!} className="font-medium underline underline-offset-2 hover:text-primary">
+              Business Profile
+            </Link>
+          ) : (
+            'Business Profile'
+          )}
+          {b ? ', then press Build site.' : '.'}
+        </p>
+      )}
       <p className="text-[12.5px] leading-snug text-muted-foreground">
         {ready
           ? `Domain: ${ready.name}${ready.managed ? '' : ' (its DNS is managed outside the Hub)'}${
@@ -1040,6 +1083,8 @@ export function SiteDetailView({
       <DomainCard d={d} canAct={canAsk} />
 
       {d.google && live && <GoogleCard g={d.google} canCheck={canCheckGoogle} />}
+
+      <AnswerChecksCard d={d} />
 
       <SiteBuildCard d={d} canAct={canAsk} onOpenBuilder={d.builder ? () => setBuilderOpen(true) : null} />
 

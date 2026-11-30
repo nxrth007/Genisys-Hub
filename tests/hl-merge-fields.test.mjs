@@ -71,6 +71,8 @@ const FULL = {
     googleProfileUrl: 'https://maps.app.goo.gl/AcmeRoofing',
     address: '1 Main St, Tampa, FL 33601',
     serviceArea: 'Tampa, Clearwater and St. Petersburg, FL',
+    services: 'Roof repair, roof replacement, gutters',
+    about: 'Family-owned roofer serving Tampa Bay since 2009.',
     ein: '12-3456789',
     legalName: 'Acme Roofing LLC',
     privacyUrl: 'https://acmeroofing.com/privacy',

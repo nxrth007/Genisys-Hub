@@ -14,6 +14,7 @@
  * template's variables, and says where a built site's form links its
  * privacy and terms pages.
  */
+import { isNonAnswer } from './non-answer'
 import { isRealDomain, renderOneShot, type OneShotVars } from './site-template'
 
 /** Robert Taylor's site (Jake's Property Maintenance): the project Ethan remixes for every new client. */
@@ -445,6 +446,24 @@ export function buildOneShot(facts: SiteFacts, fill: SiteFill, embeds: SiteEmbed
   return renderOneShot(oneShotVars(facts, fill, embeds, opts))
 }
 
+/**
+ * What the site can't go without and isn't on file, in the words the Office and the folder show.
+ * The business name and what they do come only from the client: Claude never makes them up, so
+ * without them Forge neither asks nor spends (Clinton Cook, 2026-11-30: his name was "Don't know"
+ * and his About and services were N/A; the fill was paid for, then refused). Either services or an
+ * About answer will do: Claude lists the services from one and writes the other.
+ */
+export function siteMissing(f: Pick<SiteFacts, 'legalName' | 'mainServices' | 'about' | 'phone' | 'email' | 'address' | 'cities'>, hasEmbeds: boolean): string[] {
+  return [
+    !f.legalName.trim() && 'business name',
+    isNonAnswer(f.mainServices) && isNonAnswer(f.about) && 'services',
+    !f.phone && 'phone number',
+    !f.email && 'email address',
+    !f.address.trim() && !f.cities.trim() && 'address or service area',
+    !hasEmbeds && 'Genisys OS quote form and chat widget',
+  ].filter((x): x is string => !!x)
+}
+
 /** What the Office shows under "Build X's website?": what the site will get, and what's still missing. */
 /**
  * What the build would use, in a sentence: for Forge's question in the Office, or (`folder`) for
@@ -462,7 +481,7 @@ export function siteQuestionDetail(
   },
   from: 'office' | 'folder' = 'office',
 ): string {
-  if (f.missing.length) return `Can’t build yet: no ${f.missing.join(' or ')} on file. Add it in their Genisys OS → Settings → Business Profile.`
+  if (f.missing.length) return `Can’t build yet: no ${f.missing.join(' or ')} on file. Add ${f.missing.length > 1 ? 'them' : 'it'} in their Genisys OS → Settings → Business Profile.`
   const folder = from === 'folder'
   const parts = [
     f.photos ? `${f.photos} photo${f.photos === 1 ? '' : 's'} from onboarding${f.skipped ? ` (${f.skipped} other upload${f.skipped === 1 ? '' : 's'} left out)` : ''}` : 'No photos: Lovable makes them all',

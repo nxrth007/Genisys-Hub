@@ -92,6 +92,7 @@ import {
   type SitePause,
 } from './site-pause'
 import { readPauseAgainstBrief } from './site-pause-read'
+import { isNonAnswer } from './non-answer'
 import {
   bareHost,
   buildOneShot,
@@ -111,6 +112,7 @@ import {
   publishSlug,
   siteAskDecision,
   siteDomainChoice,
+  siteMissing,
   siteQuestionDetail,
   SITE_PUBLISHABLE,
   SITE_WORKING,
@@ -266,6 +268,10 @@ export async function gatherSite(clientId: string): Promise<Gathered | null> {
   const i = bestIntake(c.intakes)
   const clean = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim()
   const answer = (s: string | null | undefined) => (s ?? '').trim()
+  // "Don't know", N/A, an address or a phone number: not a name, and never put on the site as one.
+  const realName = (s: string | null | undefined) => (notABusinessName(s) ? '' : clean(s))
+  // An answer that says nothing ("Don't know", "N/A") counts as not supplied.
+  const said = (s: string | null | undefined) => (isNonAnswer(s) ? '' : answer(s))
 
   // The number on the site: their toll-free one (Genisys OS, or bought in GHL), else their own.
   const hlNumber = account.numbers.find((n) => n.kind === 'toll_free') ?? account.numbers[0] ?? null
@@ -281,7 +287,7 @@ export async function gatherSite(clientId: string): Promise<Gathered | null> {
   // Older intakes have the name and address answers crossed (see profileForClient).
   const crossed = looksLikeAddress(i?.businessName) && !looksLikeAddress(i?.businessAddress)
   const address = clean(p.address) || clean(crossed ? i?.businessName : i?.businessAddress) || clean(c.address)
-  const legalName = clean(p.legalName) || (notABusinessName(i?.businessName) ? '' : clean(i?.businessName)) || clean(c.name)
+  const legalName = realName(p.legalName) || realName(i?.businessName) || realName(c.name)
   const { photos, skipped } = pickPhotos(i?.files ?? [])
 
   // Their Google Business Profile: the link saved on their Business Profile (staff correct it there), else the onboarding answer.
@@ -296,7 +302,7 @@ export async function gatherSite(clientId: string): Promise<Gathered | null> {
   const facts: SiteFacts = {
     clientName: c.name,
     legalName,
-    businessName: clean(p.businessName) || legalName,
+    businessName: realName(p.businessName) || legalName,
     ownerName: clean(p.ownerName) || clean(i?.fullName) || clean(c.contactName),
     phone,
     phoneSource,
@@ -308,8 +314,9 @@ export async function gatherSite(clientId: string): Promise<Gathered | null> {
     timeZoneHint: zoneWord(zoneFromAnswers(i?.timeZone, address) ?? account.timezone),
     currentWebsite: answer(i?.website) || answer(c.website),
     domain,
-    about: answer(i?.aboutBusiness),
-    mainServices: answer(i?.mainServices),
+    // Business Profile → Services and About the business first: staff type them there when the answers say nothing.
+    about: said(p.about) || said(i?.aboutBusiness),
+    mainServices: said(p.services) || said(i?.mainServices),
     whyChooseYou: answer(i?.whyChooseYou),
     promotions: answer(i?.promotions),
     brandColors: answer(i?.brandColors),
@@ -332,14 +339,9 @@ export async function gatherSite(clientId: string): Promise<Gathered | null> {
   const origin = publicBase()
   const embeds = quote && chat ? { formId: quote.id, formEmbed: embedCode(origin, quote), chatId: chat.id, chatEmbed: embedCode(origin, chat), workEmbed: workEmbedCode(origin, account.id) } : null
 
-  // Claude won't guess where a business works (Cnc transportation, 2026-11-13, stopped after its call):
-  // with neither an address nor a service area, the build stops here before anything is spent.
-  const missing = [
-    !phone && 'phone number',
-    !facts.email && 'email address',
-    !facts.address.trim() && !facts.cities.trim() && 'address or service area',
-    !embeds && 'Genisys OS quote form and chat widget',
-  ].filter((x): x is string => !!x)
+  // Claude won't guess where a business works (Cnc transportation, 2026-11-13, stopped after its call),
+  // what it's called or what it does (Clinton Cook, 2026-11-30): without them nothing is asked or spent.
+  const missing = siteMissing(facts, !!embeds)
   return {
     accountId: account.id,
     facts,
@@ -354,7 +356,8 @@ export async function gatherSite(clientId: string): Promise<Gathered | null> {
 // Asking, and the answer
 // ---------------------------------------------------------------------------
 
-export type SiteAskResult = { ok: true; status: string; id: string } | { ok: false; reason: string }
+/** Not asked: why, and (when facts are missing) which, so onboarding can tell the team what to get. */
+export type SiteAskResult = { ok: true; status: string; id: string } | { ok: false; reason: string; missing?: string[] }
 
 /** Put Forge's question in the Office for this client, if it should be asked (./site-plan.ts). */
 export async function askForClientSite(clientId: string, trigger: 'onboarding' | 'sweep' | 'manual', opts: { overrideGhl?: boolean; by?: string } = {}): Promise<SiteAskResult> {
@@ -384,6 +387,9 @@ export async function askForClientSite(clientId: string, trigger: 'onboarding' |
   })
   if (!decision.ask || !account) return { ok: false, reason: decision.reason }
   const g = await gatherSite(clientId)
+  // Forge doesn't ask for a build it can't do (Alex pressed Build it on "Don't know's website", 2026-11-30).
+  // The sweep asks once the facts are in their Business Profile; the folder's Build site says what's missing.
+  if (g?.missing.length) return { ok: false, reason: `can’t build it yet: no ${g.missing.join(' or ')} on file`, missing: g.missing }
   const detail = g
     ? siteQuestionDetail({ photos: g.facts.photos.length, skipped: g.facts.skipped.length, domain: g.facts.domain, phoneSource: g.facts.phoneSource, numberAsked: g.numberAsked, domainAsked: g.domainAsked, missing: g.missing })
     : null
@@ -438,7 +444,12 @@ export async function decideClientSite(id: string, decision: 'build' | 'publish'
     await note(r.id, `${by} answered Not now.`, { status: 'declined', decidedBy: by, decidedAt: new Date(), detail: null })
     return { ok: true, status: 'declined', detail: 'Not built. Ask again from their folder in Sites.' }
   }
-  // Before anything costs money: the Hub has to be signed in to Lovable.
+  // Before anything costs money: the facts the site can't go without (a question asked before they went
+  // missing, or before this check), and the Hub signed in to Lovable. The question stays open.
+  const g = await gatherSite(r.clientId)
+  if (g?.missing.length) {
+    return { ok: false, reason: siteQuestionDetail({ photos: 0, skipped: 0, domain: null, phoneSource: null, numberAsked: false, domainAsked: false, missing: g.missing }) }
+  }
   const lovable = await lovableMcpStatus()
   if (!lovable.connected) return { ok: false, reason: 'The Hub isn’t signed in to Lovable. Connect it on the SEO page (Setup card), then press Build it again.' }
   const now = new Date()
@@ -675,7 +686,7 @@ async function fillStep(r: SiteRow): Promise<boolean> {
   } catch (err) {
     // The answers don't hold what the site needs: asking Claude again wouldn't change that.
     const notes = res.fill.notes.length ? ` Claude’s notes: ${res.fill.notes.join(' ')}` : ''
-    throw new SiteStop(`${describe(err)} Add it to their Genisys OS Business Profile (Business address with city, state and ZIP; Service area) or onboarding answers, then ask again from their folder in Sites.${notes}`)
+    throw new SiteStop(`${describe(err)} Add it in their Genisys OS → Settings → Business Profile (Legal business name, Services, About the business, Business address with city, state and ZIP, Service area), then ask again from their folder in Sites.${notes}`)
   }
   const kept = prompt.match(/^- https:\/\/\S+/gm)?.length ?? 0
   await move(r.id, 'filling', `Claude filled the one-shot for $${res.costUsd.toFixed(2)}: ${kept} of ${g.facts.photos.length} photo(s) kept.${res.note ? ` ${res.note}` : ''}`, {
@@ -1342,10 +1353,13 @@ export async function maybeSweepSiteRequests(now = Date.now()): Promise<number> 
   if (now - lastAskSweep >= ASK_SWEEP_EVERY_MS) {
     lastAskSweep = now
     const since = await siteSince()
+    // Newest first: a client still missing details stays in this list (nothing is asked), and must not
+    // crowd out a new one. Each check is one database read.
     const fresh = await prisma.client.findMany({
       where: { archivedAt: null, ghlLocationId: null, hlSiteRequest: { is: null }, hlAccount: { is: { createdAt: { gte: since }, archivedAt: null } } },
+      orderBy: { createdAt: 'desc' },
       select: { id: true },
-      take: 10,
+      take: 25,
     })
     for (const c of fresh) {
       const res = await askForClientSite(c.id, 'sweep').catch(() => null)
