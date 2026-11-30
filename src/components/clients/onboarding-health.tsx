@@ -33,7 +33,7 @@ type StripeStatus = {
   selfCheck: { at: string; ok: boolean; problems: string[]; notes?: string[]; keyMode: 'live' | 'test' | null; sameAccount?: boolean | null } | null
   verify: { at: string; outcome: 'ok' | 'not_member' | 'unauthorized' | 'unavailable'; asked: 'session' | 'email' | 'unknown' } | null
   webhook: { at: string; type: string; livemode: boolean } | null
-  signup: { at: string; who: string; email: string | null; price: string | null; trialEnd: string | null; livemode: boolean } | null
+  signup: { at: string; who: string; email: string | null; price: string | null; trialEnd: string | null; livemode: boolean; welcome?: { sent: boolean; why: string | null } | null } | null
 }
 
 type Health = {
@@ -194,6 +194,7 @@ export function OnboardingHealth() {
             <>
               <span className="text-foreground/85">{st.signup.who}</span>
               {st.signup.price ? ` (${st.signup.price})` : ''}, {ago(st.signup.at)}
+              {st.signup.welcome ? (st.signup.welcome.sent ? ' · welcome text sent' : ` · no welcome text: ${st.signup.welcome.why}`) : ''}
             </>
           ) : (
             'none yet'

@@ -1,13 +1,22 @@
 import { prisma } from '@/lib/prisma'
+import { sendSmsToPhone } from '@/lib/ghl'
 import { hubAlert, hubLink } from '@/lib/hub-alerts'
 import { recordJourney, setJourneyStage } from '@/lib/client-journey'
 import { markTrackerStep } from '@/lib/onboarding-tracker'
 import { textTeam } from '@/lib/team-sms'
-import { checkoutMember, claimStripeSignup, noteStripeStatus, recentCheckoutSessions, rememberMember, StripeUnavailable } from '@/lib/stripe-onboarding'
+import { planSignupWelcome } from '@/lib/signup-welcome-plan'
+import { checkoutMember, claimStripeSignup, noteStripeStatus, recentCheckoutSessions, rememberMember, stripeCustomer, StripeUnavailable } from '@/lib/stripe-onboarding'
 import { shortDate, signupIsLate, signupMoment, signupsFromSessions, stripeSignupText, type StripeNews } from '@/lib/stripe-onboarding-plan'
 
 /**
- * Telling the team about a new Stripe trial, whichever door it comes through.
+ * Telling the team about a new Stripe trial, whichever door it comes through,
+ * and welcoming the person who signed up.
+ *
+ * The person gets their text first (Alex, 2026-11-30): thanks for signing up,
+ * we're looking forward to onboarding you, and the onboarding form's link for
+ * coming back later (src/lib/signup-welcome-plan.ts). It goes from Lead
+ * Genisys's GHL line to the phone they typed on the signup page, once per
+ * checkout like the team's text; when it can't go, the team's text says why.
  *
  * The webhook (/api/webhooks/stripe) hears about a checkout seconds after it
  * completes. When Stripe can't get through, it retries on its own schedule,
@@ -32,8 +41,13 @@ export async function announceSignup(n: SignupNews, source: 'webhook' | 'poll'):
   const email = m?.email ?? n.email
   const name = m?.name ?? n.name
   const customerId = m?.customerId ?? n.customerId
+  // What they typed on the signup page: its create-checkout-session saves their full name and phone on
+  // the Stripe customer. The checkout itself has a phone only when Stripe's page asks for one, and its
+  // name is the one on the card.
+  const typed = customerId ? await stripeCustomer(customerId) : null
+  const phone = m?.phone ?? n.phone ?? typed?.phone ?? null
   if (customerId) {
-    await rememberMember({ customerId, subscriptionId: m?.subscriptionId ?? n.subscriptionId, email, name, phone: m?.phone ?? n.phone, status: m?.subscriptionStatus ?? 'trialing', trialEnd: m?.trialEnd ?? null, periodEnd: m?.periodEnd ?? null, price: m?.price ?? null, livemode: n.livemode }).catch((err) => console.error(`[stripe-signups] remember (${source}):`, err))
+    await rememberMember({ customerId, subscriptionId: m?.subscriptionId ?? n.subscriptionId, email, name, phone, status: m?.subscriptionStatus ?? 'trialing', trialEnd: m?.trialEnd ?? null, periodEnd: m?.periodEnd ?? null, price: m?.price ?? null, livemode: n.livemode }).catch((err) => console.error(`[stripe-signups] remember (${source}):`, err))
   }
   // Once per checkout: the webhook and the poll can both get here.
   if (n.sessionId && !(await claimStripeSignup(n.sessionId))) return false
@@ -41,12 +55,17 @@ export async function announceSignup(n: SignupNews, source: 'webhook' | 'poll'):
   const who = name ?? email ?? 'someone'
   const signedUpAt = m?.startedAt ?? n.at ?? null
   const late = signupIsLate(signedUpAt) ? signupMoment(signedUpAt) : null
-  await noteStripeStatus('signup', { at: new Date().toISOString(), who, email, price: m?.price ?? null, trialEnd: m?.trialEnd ?? null, livemode: n.livemode })
+  // Only the live Hub texts anyone, and only about real money.
+  const texting = process.env.NODE_ENV === 'production' && n.livemode
+  // The person who signed up hears first: thanks, and the onboarding form's link for later.
+  const welcome = texting ? await welcomeNewMember({ phone, name: typed?.name ?? name, signedUpAt }) : null
+  if (welcome && !welcome.sent) console.warn(`[stripe-signups] ${n.sessionId}: no welcome text: ${welcome.why}`)
+  await noteStripeStatus('signup', { at: new Date().toISOString(), who, email, price: m?.price ?? null, trialEnd: m?.trialEnd ?? null, livemode: n.livemode, welcome: welcome && { sent: welcome.sent, why: welcome.sent ? null : welcome.why } })
 
-  // Only the live Hub texts anyone, and only about real money. The text goes before the Slack post, which has no timeout.
-  if (process.env.NODE_ENV === 'production' && n.livemode) {
+  // The team's text goes before the Slack post, which has no timeout.
+  if (texting) {
     try {
-      await textTeam(stripeSignupText({ name, email, price: m?.price ?? null, trialEnd: m?.trialEnd ?? null, link: clientsLink(), signedUpAt }), 'Stripe sign-up')
+      await textTeam(stripeSignupText({ name, email, price: m?.price ?? null, trialEnd: m?.trialEnd ?? null, link: clientsLink(), signedUpAt, welcomeMissed: welcome && !welcome.sent ? welcome.why : null }), 'Stripe sign-up')
       const tracked = await markTrackerStep('signup', { emails: email ? [email] : [], name }, { addIfMissing: true })
       if (!tracked.ok) console.warn(`[stripe-signups] tracker: ${tracked.detail}`)
     } catch (err) {
@@ -64,6 +83,38 @@ export async function announceSignup(n: SignupNews, source: 'webhook' | 'poll'):
     })
   }
   return true
+}
+
+/** Lead Genisys's GHL sub-account: the line the team's texts to clients go out on (Send Site Update, the Google profile setup texts). */
+const SMS_VAULT_ENTRY = 'GHL Genisys Token'
+
+type Welcome = { sent: true } | { sent: false; why: string }
+
+/**
+ * The welcome text to the person who just signed up, from the reminders' sender number like the
+ * team's texts; when GHL refuses that number outright, from the sub-account's default. Anything
+ * else isn't tried again: GHL may have sent it. Never throws.
+ */
+async function welcomeNewMember(o: { phone: string | null; name: string | null; signedUpAt: string | null }): Promise<Welcome> {
+  const plan = planSignupWelcome(o)
+  if (!plan.send) return { sent: false, why: plan.why }
+  const config = await prisma.remindersConfig.findUnique({ where: { id: 'singleton' }, select: { senderPhone: true } }).catch(() => null)
+  const sender = config?.senderPhone?.trim() || null
+  const send = async (fromNumber: string | null) => {
+    try {
+      await sendSmsToPhone(SMS_VAULT_ENTRY, { phone: plan.to, message: plan.message, firstName: plan.firstName ?? undefined, lastName: plan.lastName ?? undefined, fromNumber: fromNumber ?? undefined })
+      return null
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err)
+      // "GHL API error 400: …" is a no; a timeout, a 5xx or an unreadable answer isn't.
+      return { why, refused: /GHL API error 4(?!08)\d\d/.test(why) }
+    }
+  }
+  let bad = await send(sender)
+  if (bad?.refused && sender) bad = await send(null)
+  if (!bad) return { sent: true }
+  const detail = bad.why.replace(/\s+/g, ' ').slice(0, 120)
+  return { sent: false, why: bad.refused ? `GHL refused it (${detail})` : `GHL gave no clear answer, so it may have gone out (${detail})` }
 }
 
 const POLL_KEY = 'stripe.signupPoll'

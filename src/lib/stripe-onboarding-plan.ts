@@ -251,15 +251,20 @@ export function signupMoment(isoDate: string | null | undefined): string | null 
   return `${day} at ${time}`.replace(/\s+/g, ' ')
 }
 
-/** The team text for a new trial. One that arrives late says when they signed up instead of calling it new. */
-export function stripeSignupText(o: { name: string | null; email: string | null; price: string | null; trialEnd: string | null; link: string; signedUpAt?: string | null; now?: number }): string {
+/**
+ * The team text for a new trial. One that arrives late says when they signed up instead of calling it new.
+ * `welcomeMissed` is why the person's own welcome text (src/lib/signup-welcome-plan.ts) didn't go out,
+ * so someone can text them; when it went, the team text doesn't mention it.
+ */
+export function stripeSignupText(o: { name: string | null; email: string | null; price: string | null; trialEnd: string | null; link: string; signedUpAt?: string | null; now?: number; welcomeMissed?: string | null }): string {
   const who = o.name || o.email || 'Someone'
   const extra = o.name && o.email ? ` (${o.email})` : ''
   const charge = shortDate(o.trialEnd)
   const price = o.price ? ` of ${o.price}` : ''
   const when = signupIsLate(o.signedUpAt, o.now) ? signupMoment(o.signedUpAt) : null
-  if (when) return `Genisys: Late sign-up alert. ${who}${extra} started the free trial${price} on ${when} ET${charge ? `; first charge ${charge}` : ''}. ${o.link}`
-  return `Genisys: New sign-up! ${who}${extra} started the free trial${price}${charge ? `; first charge ${charge}` : ''}. ${o.link}`
+  const missed = o.welcomeMissed ? ` Their welcome text didn't go out: ${o.welcomeMissed}.` : ''
+  if (when) return `Genisys: Late sign-up alert. ${who}${extra} started the free trial${price} on ${when} ET${charge ? `; first charge ${charge}` : ''}.${missed} ${o.link}`
+  return `Genisys: New sign-up! ${who}${extra} started the free trial${price}${charge ? `; first charge ${charge}` : ''}.${missed} ${o.link}`
 }
 
 /**

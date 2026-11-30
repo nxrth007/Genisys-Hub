@@ -237,7 +237,16 @@ export type StripeGateStatus = {
   } | null
   verify: { at: string; outcome: 'ok' | 'not_member' | 'unauthorized' | 'unavailable'; asked: 'session' | 'email' | 'unknown' } | null
   webhook: { at: string; type: string; livemode: boolean } | null
-  signup: { at: string; who: string; email: string | null; price: string | null; trialEnd: string | null; livemode: boolean } | null
+  signup: {
+    at: string
+    who: string
+    email: string | null
+    price: string | null
+    trialEnd: string | null
+    livemode: boolean
+    /** Their welcome text (src/lib/signup-welcome-plan.ts); null when nothing was to be texted (test mode, a dev Hub). */
+    welcome?: { sent: boolean; why: string | null } | null
+  } | null
 }
 
 const statusKey = (part: keyof StripeGateStatus) => `stripe.status:${part}`

@@ -124,6 +124,11 @@ test('the sign-up text names the person, the plan and the first charge', () => {
     'Genisys: New sign-up! Maria Lopez (maria@example.com) started the free trial of $297/mo; first charge Dec 17. https://hub/clients',
   )
   assert.equal(plan.stripeSignupText({ name: null, email: null, price: null, trialEnd: null, link: 'https://hub/clients' }), 'Genisys: New sign-up! Someone started the free trial. https://hub/clients')
+  // Their welcome text didn't go: the team hears why, so someone can text them.
+  assert.equal(
+    plan.stripeSignupText({ name: 'Maria Lopez', email: null, price: null, trialEnd: null, link: 'https://hub/clients', welcomeMissed: 'there is no phone number on the sign-up' }),
+    "Genisys: New sign-up! Maria Lopez started the free trial. Their welcome text didn't go out: there is no phone number on the sign-up. https://hub/clients",
+  )
 })
 
 test("which Stripe account a key or id belongs to, read off its marker", () => {
