@@ -20,7 +20,15 @@ import type { BusinessFacts, FactKey, RunLogEntry, RunStatus, SeoMode } from './
  * page; anything else is a real failure.
  */
 
-export class SeoInputError extends Error {}
+export class SeoInputError extends Error {
+  readonly expose = true
+  readonly httpStatus: number
+  constructor(message: string, status = 400) {
+    super(message)
+    this.name = 'SeoInputError'
+    this.httpStatus = status
+  }
+}
 
 const MODES: SeoMode[] = ['audit', 'review', 'autopilot']
 const REPO_RE = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/
@@ -205,7 +213,7 @@ export async function assignClientRepo(clientId: string, repoFullName: string | 
 
 export async function archiveSite(id: string): Promise<void> {
   const site = await prisma.seoSite.findUnique({ where: { id }, select: { id: true, repoFullName: true } })
-  if (!site) throw new SeoInputError('Site not found.')
+  if (!site) throw new SeoInputError('Site not found.', 404)
   await prisma.seoSite.update({ where: { id }, data: { archivedAt: new Date(), enabled: false } })
   // Stop everything in flight: a worker mid-stage fails its next fenced
   // write, and open PRs are closed so nothing merges into an archived site.
@@ -222,19 +230,34 @@ export async function archiveSite(id: string): Promise<void> {
   }
 }
 
-export async function startRun(siteId: string, kind: 'weekly' | 'foundation'): Promise<string> {
+export async function startRun(
+  siteId: string,
+  kind: 'weekly' | 'foundation',
+  opts?: { readOnly?: boolean; force?: boolean },
+): Promise<string> {
   const site = await prisma.seoSite.findUnique({ where: { id: siteId }, select: { archivedAt: true, repoFullName: true, liveUrl: true, foundationStatus: true } })
-  if (!site || site.archivedAt) throw new SeoInputError('Site not found.')
+  if (!site || site.archivedAt) throw new SeoInputError('Site not found.', 404)
   if (kind === 'foundation') {
     if (!site.repoFullName) throw new SeoInputError('Link the site’s GitHub repo first.')
     if (!site.liveUrl) throw new SeoInputError('Set the live URL (the real domain) first — the sitemap and canonicals are built from it.')
-    if (site.foundationStatus === 'installed') throw new SeoInputError('The SEO foundation is already installed.')
+    // A copied template can already say "installed" while its marker still names
+    // the template. force lets the control API run the install again so that
+    // marker and the template's blog posts get pointed at this client.
+    if (site.foundationStatus === 'installed' && !opts?.force) throw new SeoInputError('The SEO foundation is already installed.')
   }
   try {
-    return await enqueueManualRun(siteId, kind)
+    return await enqueueManualRun(siteId, kind, { readOnly: opts?.readOnly === true })
   } catch (err) {
     throw new SeoInputError(err instanceof Error ? err.message : 'Couldn’t start the run.')
   }
+}
+
+/** Bring an archived SEO site back. History was kept; runs that were canceled stay canceled. */
+export async function restoreSite(id: string): Promise<void> {
+  const site = await prisma.seoSite.findUnique({ where: { id }, select: { id: true, archivedAt: true } })
+  if (!site) throw new SeoInputError('Site not found.', 404)
+  if (!site.archivedAt) throw new SeoInputError('This site is not archived.')
+  await prisma.seoSite.update({ where: { id }, data: { archivedAt: null, enabled: true } })
 }
 
 /** Re-derive business facts now (≈30–60 s). Overwrites the stored facts. */

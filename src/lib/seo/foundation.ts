@@ -108,6 +108,8 @@ export async function generateFoundation(o: {
   repo: RepoSnapshot
   siteUrl: string
   indexNowKey: string
+  /** Recorded on the marker so a later copy of this repo isn't treated as this client's. */
+  businessName?: string | null
 }): Promise<FoundationResult> {
   const out = await o.session.structured({
     label: 'foundation',
@@ -157,9 +159,10 @@ export async function generateFoundation(o: {
         {
           owner: 'Genisys SEO engine',
           siteUrl: o.siteUrl,
+          ...(o.businessName ? { businessName: o.businessName } : {}),
           contentDir: 'src/content/blog',
           indexNowKey: o.indexNowKey,
-          note: 'Weekly posts land in src/content/blog as JSON. Managed from the Genisys Hub → SEO.',
+          note: 'Weekly posts land in src/content/blog as JSON. Managed from the Genisys Hub → SEO. Posts and title overrides must name this business only.',
         },
         null,
         2,

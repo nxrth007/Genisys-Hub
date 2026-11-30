@@ -1,5 +1,6 @@
 import type { AuditResult, BusinessFacts, CrawlResult, Finding, FindingSeverity, PageData, PsiResult } from './types'
 import { bareHost, isAbsoluteHttpUrl, jsonLdNodes, nodeTypes, resolveHref, urlKey, type JsonLdNode } from './html'
+import { clientFitFindings } from './site-fit'
 
 /**
  * Deterministic technical audit of one crawl — the playbook's §5 checklist
@@ -1807,6 +1808,13 @@ export function auditSite(crawl: CrawlResult, facts: BusinessFacts | null, psi: 
     ...checkMixedContent(ctx),
     ...checkTrust(ctx),
     ...checkLlmsTxt(ctx),
+    ...clientFitFindings({
+      origin: ctx.origin.origin,
+      pages: ctx.crawl.pages,
+      sitemapUrls: ctx.crawl.sitemap.urls,
+      facts: ctx.facts,
+      kindOf: ctx.kindOf,
+    }),
   ].sort(
     (a, b) =>
       STATUS_ORDER[a.status] - STATUS_ORDER[b.status] ||

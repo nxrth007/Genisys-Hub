@@ -217,6 +217,13 @@ export function withExternalApi(
           { status: 429, headers: { ...headers, 'retry-after': String(Math.ceil(retry / 1000)) } },
         )
       }
+      const exposed = err as { expose?: boolean; httpStatus?: number } | null
+      if (exposed?.expose === true && typeof exposed.httpStatus === 'number' && exposed.httpStatus >= 400 && exposed.httpStatus < 500) {
+        return NextResponse.json(
+          { error: err instanceof Error ? err.message : 'bad_request' },
+          { status: exposed.httpStatus, headers },
+        )
+      }
       console.error('[external-api]', req.nextUrl.pathname, err)
       return NextResponse.json(
         { error: 'internal_error' },

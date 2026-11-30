@@ -13,7 +13,7 @@ export async function seoGuard(): Promise<{ email: string } | NextResponse> {
 }
 
 export function seoError(err: unknown, where: string): NextResponse {
-  if (err instanceof SeoInputError) return NextResponse.json({ error: err.message }, { status: 400 })
+  if (err instanceof SeoInputError) return NextResponse.json({ error: err.message }, { status: err.httpStatus || 400 })
   console.error(`[seo] ${where} failed:`, err)
   return NextResponse.json({ error: err instanceof Error ? err.message : 'Something went wrong.' }, { status: 500 })
 }

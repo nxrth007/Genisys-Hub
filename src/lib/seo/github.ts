@@ -621,10 +621,12 @@ export async function compareCommits(
  * base is what was read and later edits on the base branch merge (or
  * conflict) rather than being silently reverted.
  *
- * Creates or overwrites files only — nothing is ever deleted. Throws
- * GitHubError 422 if the branch already exists (never moves an existing
- * ref). When every file already matches the base, nothing is created and
- * `unchanged` is true (commitSha === baseSha, no branch).
+ * Creates or overwrites files. A null `content` deletes that path, and only
+ * a blog post under src/content/blog (a template copy that names another
+ * business) may be deleted — nothing else. Throws GitHubError 422 if the
+ * branch already exists (never moves an existing ref). When every file
+ * already matches the base, nothing is created and `unchanged` is true
+ * (commitSha === baseSha, no branch).
  */
 export async function commitToNewBranch(o: {
   fullName: string
@@ -632,7 +634,7 @@ export async function commitToNewBranch(o: {
   /** Full commit sha to branch from; the base branch's head when omitted. */
   baseSha?: string
   branch: string
-  files: { path: string; content: string }[]
+  files: { path: string; content: string | null }[]
   message: string
 }): Promise<{ commitSha: string; baseSha: string; unchanged: boolean }> {
   assertClientRepo(o.fullName)
@@ -644,7 +646,10 @@ export async function commitToNewBranch(o: {
   const seen = new Set<string>()
   for (const f of o.files) {
     assertWritablePath(f.path)
-    if (typeof f.content !== 'string') throw new Error(`${f.path}: content must be text.`)
+    if (f.content !== null && typeof f.content !== 'string') throw new Error(`${f.path}: content must be text.`)
+    if (f.content === null && !/^src\/content\/blog\/[A-Za-z0-9][A-Za-z0-9._-]{0,160}\.json$/.test(f.path)) {
+      throw new Error(`Refusing to delete ${f.path}. Only a template blog post under src/content/blog can be removed.`)
+    }
     if (seen.has(f.path)) throw new Error(`${f.path} appears twice in one commit.`)
     seen.add(f.path)
   }
@@ -664,8 +669,13 @@ export async function commitToNewBranch(o: {
 
   // Text goes inline in the tree request (GitHub writes the blob), which
   // saves a request per file; only very large files get their own blob.
-  const tree: { path: string; mode: '100644'; type: 'blob'; content?: string; sha?: string }[] = []
+  const tree: { path: string; mode: '100644'; type: 'blob'; content?: string; sha?: string | null }[] = []
   for (const f of o.files) {
+    if (f.content === null) {
+      // GitHub deletes a path when the tree entry's sha is null.
+      tree.push({ path: f.path, mode: '100644', type: 'blob', sha: null })
+      continue
+    }
     if (f.content.length > INLINE_CONTENT_MAX) {
       const blob = await request<{ sha: string }>(`${R}/git/blobs`, {
         method: 'POST',

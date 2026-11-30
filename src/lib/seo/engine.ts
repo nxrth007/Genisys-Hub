@@ -161,7 +161,7 @@ export async function enqueueWeeklyIfDue(now: Date): Promise<number> {
 }
 
 /** Queue a run by hand ("Run now"). Manual runs never collide with the scheduled one. */
-export async function enqueueManualRun(siteId: string, kind: 'weekly' | 'foundation'): Promise<string> {
+export async function enqueueManualRun(siteId: string, kind: 'weekly' | 'foundation', opts?: { readOnly?: boolean }): Promise<string> {
   const settings = await getSeoSettings()
   const active = await prisma.seoRun.findFirst({
     where: { siteId, kind, status: { in: ['queued', 'running', 'awaiting_ci', 'awaiting_review', 'awaiting_publish'] } },
@@ -170,7 +170,7 @@ export async function enqueueManualRun(siteId: string, kind: 'weekly' | 'foundat
   if (active) throw new Error(`This site already has a ${kind} run in progress (${active.status.replace('_', ' ')}). Finish or cancel it first.`)
   const weekOf = `${isoWeekLabel(new Date(), settings.timeZone)}-m${Date.now().toString(36)}`
   const run = await prisma.seoRun.create({
-    data: { siteId, kind, weekOf, trigger: 'manual', status: 'queued', stage: 'collect' },
+    data: { siteId, kind, weekOf, trigger: 'manual', status: 'queued', stage: 'collect', readOnly: opts?.readOnly === true },
     select: { id: true },
   })
   return run.id
