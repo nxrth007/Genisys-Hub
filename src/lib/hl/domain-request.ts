@@ -16,6 +16,7 @@ import { Prisma } from '@/generated/prisma/client'
 import { hubLink } from '@/lib/hub-alerts'
 import { prisma } from '@/lib/prisma'
 import { textDomainEvent } from '@/lib/ghl-subaccount-worker/alerts'
+import { notABusinessName } from '@/lib/automation-copy'
 import { readProfile } from './accounts'
 import { domainAskDecision, domainCandidates, pickDomainOptions, readChoices, townOf, yearly, type DomainChoice } from './domain-plan'
 import { buyDomain } from './domains'
@@ -114,7 +115,10 @@ export async function askForClientDomain(clientId: string, trigger: 'onboarding'
   })
   if (!decision.ask || !account) return { ok: false, reason: decision.reason }
   const profile = readProfile(account.profile)
-  const business = profile.businessName || c.name
+  // Never from a non-answer, an address or a phone: "Don't know" gave Clinton Cook dontknowinwinchester.com
+  // (2026-11-30). The sweep asks once their business name is in their Business Profile.
+  const business = [profile.businessName, c.name].find((n) => !notABusinessName(n))?.trim()
+  if (!business) return { ok: false, reason: 'no business name on file to suggest domains from. Add it in their Genisys OS → Settings → Business Profile' }
   let found: Awaited<ReturnType<typeof suggestDomains>>
   try {
     found = await suggestDomains(business, cityOf(profile.serviceArea?.trim() || c.intakes[0]?.cities, profile.address))
@@ -204,10 +208,12 @@ export async function maybeSweepDomainRequests(now = Date.now()): Promise<number
   lastSweep = now
   let changed = 0
   const since = await domainSince()
+  // Newest first: a client with no business name yet stays in this list (nothing is asked) and must not crowd out a new one.
   const fresh = await prisma.client.findMany({
     where: { archivedAt: null, hlDomainRequest: { is: null }, hlAccount: { is: { createdAt: { gte: since }, archivedAt: null } } },
+    orderBy: { createdAt: 'desc' },
     select: { id: true },
-    take: 10,
+    take: 25,
   })
   for (const c of fresh) {
     const res = await askForClientDomain(c.id, 'sweep').catch(() => null)
