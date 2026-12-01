@@ -229,6 +229,26 @@ async function claimOnce(key: string): Promise<boolean> {
   }
 }
 
+/**
+ * Every completed Checkout Session created at or after `sinceMs`, newest first, up to 1,000 (for the
+ * Terms-tick check, /api/admin/stripe/checkout-consent). Read-only. Throws StripeUnavailable when
+ * Stripe can't be asked.
+ */
+export async function completedCheckoutsSince(sinceMs: number): Promise<unknown[]> {
+  const key = await stripeKey()
+  const out: unknown[] = []
+  let after: string | null = null
+  for (let page = 0; page < 10; page++) {
+    const list = await stripeMust(key, `/checkout/sessions?limit=100&status=complete&created[gte]=${Math.floor(sinceMs / 1000)}${after ? `&starting_after=${encodeURIComponent(after)}` : ''}`)
+    const data = isObj(list) && Array.isArray(list.data) ? list.data : []
+    out.push(...data)
+    const last = data[data.length - 1]
+    after = isObj(last) && typeof last.id === 'string' ? last.id : null
+    if (!(isObj(list) && list.has_more === true) || !after) break
+  }
+  return out
+}
+
 /** Stripe's newest Checkout Sessions, any status, for the sign-up poll. Throws StripeUnavailable when Stripe can't be asked. */
 export async function recentCheckoutSessions(limit = 50): Promise<unknown> {
   const key = await stripeKey()

@@ -194,3 +194,28 @@ test("the poll reads Stripe's checkout list as the webhook's sign-up news: compl
   assert.deepEqual(plan.signupsFromSessions(null, 0), [])
   assert.deepEqual(plan.signupsFromSessions({ data: 'nope' }, 0), [])
 })
+
+test('the Terms tick report: each live trial sign-up, whether the box was shown and whether Stripe saved the tick', () => {
+  const at = (iso) => Math.floor(Date.parse(iso) / 1000)
+  const done = (id, iso, over = {}) => ({ id, object: 'checkout.session', mode: 'subscription', status: 'complete', livemode: true, created: at(iso), customer_details: { email: `${id}@Example.com`, name: `Person ${id}` }, ...over })
+  const boxed = { consent_collection: { terms_of_service: 'required' }, consent: { terms_of_service: 'accepted' } }
+  const r = plan.checkoutConsentReport(
+    [
+      done('after2', '2026-11-25T15:00:00Z', boxed),
+      done('before', '2026-11-18T14:00:00Z'),
+      done('after1', '2026-11-21T09:00:00Z', boxed),
+      done('fellback', '2026-11-26T10:00:00Z', { consent_collection: { terms_of_service: 'none' } }),
+      done('payment', '2026-11-22T10:00:00Z', { mode: 'payment' }),
+      done('test', '2026-11-22T11:00:00Z', { livemode: false }),
+      done('open', '2026-11-22T12:00:00Z', { status: 'open' }),
+    ],
+    '2026-11-16T00:00:00.000Z',
+  )
+  assert.equal(r.signups, 4, 'one-off payments, test mode and unfinished checkouts are not sign-ups')
+  assert.deepEqual(r.rows.map((x) => x.sessionId), ['before', 'after1', 'after2', 'fellback'], 'oldest first')
+  assert.deepEqual([r.ticked, r.notAsked, r.askedNotTicked], [2, 2, 0])
+  assert.equal(r.firstAsked, '2026-11-21T09:00:00.000Z')
+  assert.equal(r.lastNotAsked, '2026-11-26T10:00:00.000Z', 'a checkout that fell back without the box after it started shows up here')
+  assert.deepEqual(r.rows[1], { sessionId: 'after1', at: '2026-11-21T09:00:00.000Z', email: 'after1@example.com', name: 'Person after1', asked: true, ticked: true })
+  assert.deepEqual(plan.checkoutConsentReport([], 'x').rows, [])
+})

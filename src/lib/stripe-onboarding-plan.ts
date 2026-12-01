@@ -267,6 +267,63 @@ export function stripeSignupText(o: { name: string | null; email: string | null;
   return `Genisys: New sign-up! ${who}${extra} started the free trial${price}${charge ? `; first charge ${charge}` : ''}.${missed} ${o.link}`
 }
 
+// --- The Terms of Service tick at checkout -------------------------------------
+
+/** One completed sign-up checkout: whether Stripe showed the Terms of Service box, and whether it saved the tick. */
+export type ConsentRow = { sessionId: string; at: string; email: string | null; name: string | null; asked: boolean; ticked: boolean }
+
+export type ConsentReport = {
+  since: string
+  signups: number
+  /** Stripe saved consent.terms_of_service = accepted. */
+  ticked: number
+  /** The checkout had no Terms box (before 2026-11-20, or the signup fell back without it). */
+  notAsked: number
+  /** The box was required but no tick was saved: shouldn't happen, Stripe won't complete without it. */
+  askedNotTicked: number
+  firstAsked: string | null
+  lastNotAsked: string | null
+  rows: ConsentRow[]
+}
+
+/**
+ * Since 2026-11-20 free.leadgenisys.com's checkout asks for `consent_collection.terms_of_service =
+ * required` ("I agree to the Terms of Service: $0 today for a 30-day free trial, then…"); Stripe
+ * won't complete the checkout without the tick and saves `consent.terms_of_service = accepted` on
+ * it, which a dispute packet cites. From Stripe's completed checkouts: each live trial sign-up,
+ * oldest first, with whether it was asked and ticked.
+ */
+export function checkoutConsentReport(sessions: unknown[], since: string): ConsentReport {
+  const rows: ConsentRow[] = []
+  for (const s of sessions.filter(isObj)) {
+    if (str(s.object) !== 'checkout.session' || str(s.mode) !== 'subscription' || str(s.status) !== 'complete' || s.livemode !== true) continue
+    const collection = isObj(s.consent_collection) ? s.consent_collection : {}
+    const consent = isObj(s.consent) ? s.consent : {}
+    const d = isObj(s.customer_details) ? s.customer_details : {}
+    rows.push({
+      sessionId: str(s.id) ?? '',
+      at: iso(s.created) ?? '',
+      email: email(d.email),
+      name: str(d.name),
+      asked: str(collection.terms_of_service) === 'required',
+      ticked: str(consent.terms_of_service) === 'accepted',
+    })
+  }
+  rows.sort((a, b) => a.at.localeCompare(b.at))
+  const asked = rows.filter((r) => r.asked)
+  const notAsked = rows.filter((r) => !r.asked)
+  return {
+    since,
+    signups: rows.length,
+    ticked: rows.filter((r) => r.ticked).length,
+    notAsked: notAsked.length,
+    askedNotTicked: asked.filter((r) => !r.ticked).length,
+    firstAsked: asked[0]?.at ?? null,
+    lastNotAsked: notAsked[notAsked.length - 1]?.at ?? null,
+    rows,
+  }
+}
+
 /**
  * The poll's view of checkout.session.completed (src/lib/stripe-signup-alerts.ts):
  * from Stripe's list of newest Checkout Sessions, the completed live trial
