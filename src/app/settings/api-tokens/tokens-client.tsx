@@ -80,6 +80,7 @@ export function ApiTokensClient() {
   // Claude access (src/lib/claude-access-plan.ts): a one-time claim code for Claude, and the sign-in
   // itself copied to the clipboard where the browser allows it.
   const [claude, setClaude] = useState<{ cookie: string; code: string } | null>(null)
+  const [claudeName, setClaudeName] = useState('')
   const [claudeCopied, setClaudeCopied] = useState(false)
   const copyClaude = async (value: string) => {
     try {
@@ -91,7 +92,11 @@ export function ApiTokensClient() {
   }
   const makeClaude = useMutation({
     mutationFn: async () => {
-      const res = await fetch('/api/admin/claude-access', { method: 'POST' })
+      const res = await fetch('/api/admin/claude-access', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: claudeName }),
+      })
       const d = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(d.error || 'Could not make Claude access')
       return d as { cookie: string; claimCode: string }
@@ -184,10 +189,11 @@ export function ApiTokensClient() {
 
       {/* Claude access: a sign-in for Claude Code on this computer */}
       <div className="rounded-xl border border-border bg-card p-4 shadow-soft">
-        <p className="eyebrow text-muted-foreground">Claude access</p>
+        <p className="eyebrow text-muted-foreground">Full access (Claude, Grok…)</p>
         <p className="mt-2 text-sm text-muted-foreground">
-          Lets Claude Code on your computer use the Hub as you, without signing in. It lasts a year, a Claude
-          sign-in can&apos;t make more, and Revoke in the list below ends it at once.
+          Lets an AI tool use the whole Hub as you, admin included, without signing in: everything you can do,
+          money-spending buttons too. Name it for the tool so each can be revoked on its own. It lasts a year,
+          it can&apos;t make more access or tokens, and Revoke in the list below ends it at once.
         </p>
         {claude ? (
           <div className="mt-3 flex flex-col gap-2">
@@ -199,8 +205,11 @@ export function ApiTokensClient() {
               {claude.code}
             </code>
             <p className="text-xs text-muted-foreground">
-              Claude saves the access with <span className="font-mono">node scripts/hub.mjs claim {claude.code}</span>. The
-              code is worthless once used or after 5 minutes, and the access itself is never shown.
+              Claude saves the access with <span className="font-mono">node scripts/hub.mjs claim {claude.code}</span>. Any
+              other tool: POST <span className="font-mono">{origin}/api/public/claude-access/claim</span> with{' '}
+              <span className="font-mono">{`{"code":"${claude.code}"}`}</span>, then send the answer&apos;s{' '}
+              <span className="font-mono">cookie</span> as the <span className="font-mono">Cookie</span> header on every
+              request. The code is worthless once used or after 5 minutes.
             </p>
             {claudeCopied ? (
               <>
@@ -236,15 +245,23 @@ export function ApiTokensClient() {
             </div>
           </div>
         ) : (
-          <button
-            type="button"
-            disabled={makeClaude.isPending}
-            onClick={() => makeClaude.mutate()}
-            className="mt-3 inline-flex items-center gap-2 rounded-lg bg-foreground px-4 py-2 text-sm font-semibold text-primary-foreground shadow-soft transition hover:bg-foreground/90 disabled:opacity-50"
-          >
-            {makeClaude.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
-            Create Claude access
-          </button>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <input
+              className="min-w-[240px] flex-1 rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-primary focus:outline-none"
+              value={claudeName}
+              onChange={(e) => setClaudeName(e.target.value)}
+              placeholder="Who it's for (e.g. Grok). Blank: Claude on your computer"
+            />
+            <button
+              type="button"
+              disabled={makeClaude.isPending}
+              onClick={() => makeClaude.mutate()}
+              className="inline-flex items-center gap-2 rounded-lg bg-foreground px-4 py-2 text-sm font-semibold text-primary-foreground shadow-soft transition hover:bg-foreground/90 disabled:opacity-50"
+            >
+              {makeClaude.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
+              Create full access
+            </button>
+          </div>
         )}
       </div>
 

@@ -20,7 +20,7 @@ export async function POST(req: NextRequest) {
   if (!code) return NextResponse.json({ error: 'That isn’t a claim code.' }, { status: 400 })
   const cookie = await claimClaudeAccess(code)
   if (!cookie) {
-    return NextResponse.json({ error: 'That code is wrong, already used, or older than 5 minutes. Press Create Claude access again.' }, { status: 404 })
+    return NextResponse.json({ error: 'That code is wrong, already used, or older than 5 minutes. Press Create full access again.' }, { status: 404 })
   }
   return NextResponse.json({ ok: true, cookie })
 }

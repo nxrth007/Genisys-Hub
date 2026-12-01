@@ -2,7 +2,7 @@
 /**
  * Call the live Hub's API from Claude Code on Alex's computer, with no browser sign-in.
  *
- * The sign-in is "Claude access" (Hub → Settings → API tokens → Create Claude access), saved once
+ * The sign-in is "Claude access" (Hub → Settings → API tokens → Create full access), saved once
  * in %USERPROFILE%\.genisys\hub-session by the save command that page shows. It acts as the admin
  * who made it, so every route answers as it does in the browser. This script never prints it.
  *
@@ -19,7 +19,7 @@ import { dirname, join } from 'node:path'
 
 const BASE = (process.env.GENISYS_HUB_URL || 'https://genisys-hub.onrender.com').replace(/\/+$/, '')
 const FILE = process.env.GENISYS_HUB_SESSION_FILE || join(homedir(), '.genisys', 'hub-session')
-const MAKE_ONE = 'In the Hub: Settings → API tokens → Create Claude access, then run: node scripts/hub.mjs claim <the one-time code it shows>.'
+const MAKE_ONE = 'In the Hub: Settings → API tokens → Create full access, then run: node scripts/hub.mjs claim <the one-time code it shows>.'
 
 // `claim <code>`: save new Claude access from the one-time code Settings shows, straight into the file.
 if ((process.argv[2] || '').toLowerCase() === 'claim') {

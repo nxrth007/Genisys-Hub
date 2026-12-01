@@ -1,6 +1,6 @@
 /**
  * Claude access (Alex, 2026-11-30: "we need to have some sort of way you don't need to sign in all
- * the time and just use the API"). Settings → API tokens → Create Claude access mints a Hub sign-in
+ * the time and just use the API"). Settings → API tokens → Create full access mints a Hub sign-in
  * for Claude Code on Alex's computer: an ordinary session token, acting as the admin who made it, so
  * every route works as it does in the browser. It is saved once in a file on that computer
  * (%USERPROFILE%\.genisys\hub-session) and used by scripts/hub.mjs. Each one has a row in the API
@@ -22,7 +22,7 @@ export const CLAUDE_ACCESS_FILE = '%USERPROFILE%\\.genisys\\hub-session'
  * one and never shows it, so nothing with it lands in a chat or a log.
  */
 export const SAVE_COMMAND =
-  "$c = Get-Clipboard -Raw; if ($c -match '^\\s*(__Secure-)?authjs\\.session-token=') { New-Item -ItemType Directory -Force \"$env:USERPROFILE\\.genisys\" | Out-Null; Set-Content -NoNewline -Path \"$env:USERPROFILE\\.genisys\\hub-session\" -Value $c.Trim(); 'Saved the Claude access.' } else { 'The clipboard has no Claude access in it: press Create Claude access (or Copy again) in the Hub first.' }"
+  "$c = Get-Clipboard -Raw; if ($c -match '^\\s*(__Secure-)?authjs\\.session-token=') { New-Item -ItemType Directory -Force \"$env:USERPROFILE\\.genisys\" | Out-Null; Set-Content -NoNewline -Path \"$env:USERPROFILE\\.genisys\\hub-session\" -Value $c.Trim(); 'Saved the Claude access.' } else { 'The clipboard has no Claude access in it: press Create full access (or Copy again) in the Hub first.' }"
 
 /**
  * The one-time claim code shown with each new Claude access, for browsers that won't let a page
@@ -40,6 +40,15 @@ export function cleanClaimCode(raw: string | null | undefined): string | null {
   if (chars.length !== 20) return null
   const code = chars.match(/.{4}/g)!.join('-')
   return CLAIM_CODE.test(code) ? code : null
+}
+
+/**
+ * The name in the API tokens list, so each tool's sign-in can be told apart and revoked on its own
+ * (Alex, 2026-12-01: Grok gets one too). What the admin typed, else Claude on their computer.
+ */
+export function accessLabel(name: string | null | undefined, owner: string): string {
+  const typed = (name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80)
+  return typed || `Claude access — ${owner}'s computer`
 }
 
 /** Whether a Claude access row still lets its sign-in in: the right kind, not revoked, not past its date. */

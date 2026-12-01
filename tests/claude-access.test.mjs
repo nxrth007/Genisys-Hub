@@ -32,6 +32,14 @@ test('a Claude access row lets its sign-in in until it is revoked or its year is
   assert.equal(plan.claudeAccessOpen(undefined, now), false)
 })
 
+test('each full-access sign-in is named for its tool, so it can be revoked on its own', () => {
+  assert.equal(plan.accessLabel('Grok', 'Alex Hyatt'), 'Grok')
+  assert.equal(plan.accessLabel('  Grok   on   xAI ', 'Alex Hyatt'), 'Grok on xAI')
+  assert.equal(plan.accessLabel('', 'Alex Hyatt'), "Claude access — Alex Hyatt's computer")
+  assert.equal(plan.accessLabel(null, 'alex@leadgenisys.com'), "Claude access — alex@leadgenisys.com's computer")
+  assert.equal(plan.accessLabel('x'.repeat(200), 'A').length, 80)
+})
+
 test('the sign-in is sealed for the cookie name the Hub actually uses', () => {
   assert.equal(plan.sessionCookieName(['__Secure-authjs.session-token', 'x'], undefined), '__Secure-authjs.session-token')
   assert.equal(plan.sessionCookieName(['authjs.session-token'], 'https://genisys-hub.onrender.com'), 'authjs.session-token')
