@@ -61,6 +61,30 @@ test('only a browser sign-in of an admin makes Claude access or API tokens; the 
   assert.match(authTs, /session\.user\.viaClaude = !!token\.claudeAccess/)
 })
 
+test('claim codes: five groups of four unmistakable characters, typed any way', () => {
+  assert.equal(plan.cleanClaimCode('ABCD-EFGH-JKMN-PQRS-TUVW'), 'ABCD-EFGH-JKMN-PQRS-TUVW')
+  assert.equal(plan.cleanClaimCode(' abcd efgh jkmn pqrs tuvw '), 'ABCD-EFGH-JKMN-PQRS-TUVW')
+  assert.equal(plan.cleanClaimCode('ABCDEFGHJKMNPQRSTUVW'), 'ABCD-EFGH-JKMN-PQRS-TUVW')
+  assert.equal(plan.cleanClaimCode('ABCD-EFGH-JKMN-PQRS'), null, 'too short')
+  assert.equal(plan.cleanClaimCode('ABCD-EFGH-JKMN-PQRS-TUV0'), null, 'zero is never used')
+  assert.equal(plan.cleanClaimCode('ABCD-EFGH-JKMN-PQRS-TUVI'), null, 'nor I, L, O or 1')
+  assert.equal(plan.cleanClaimCode(null), null)
+  for (const ch of plan.CLAIM_ALPHABET) assert.match(`${ch.repeat(4)}-AAAA-AAAA-AAAA-AAAA`, plan.CLAIM_CODE, ch)
+  assert.equal(plan.CLAIM_ALPHABET.length, 31)
+})
+
+test('a claim is public but rate-limited, kept under a hash, and gone once read', () => {
+  const route = source('src/app/api/public/claude-access/claim/route.ts')
+  assert.match(route, /checkRateLimit\(`claude-claim:\$\{clientIp\(req\)\}`/)
+  assert.match(route, /cleanClaimCode\(/)
+  assert.match(route, /status: 404/)
+  const lib = source('src/lib/claude-access.ts')
+  assert.match(lib, /const claimKey = \(code: string\) => CLAIM_PREFIX \+ createHash\('sha256'\)/, 'the table never holds a usable code')
+  assert.match(lib, /prisma\.appSetting\.delete\(\{ where: \{ key: claimKey\(code\) \} \}\)/, 'read by deleting: one claim only')
+  assert.match(lib, /randomInt\(CLAIM_ALPHABET\.length\)/, 'codes come from the crypto generator')
+  assert.match(source('src/middleware.ts'), /'\/api\/public\/claude-access'/)
+})
+
 test('a minted sign-in opens with the Hub secret and cookie name, carrying who it is and its row', async (t) => {
   let jwt
   try {

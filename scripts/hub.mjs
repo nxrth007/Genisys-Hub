@@ -6,19 +6,38 @@
  * in %USERPROFILE%\.genisys\hub-session by the save command that page shows. It acts as the admin
  * who made it, so every route answers as it does in the browser. This script never prints it.
  *
+ *   node scripts/hub.mjs claim ABCD-EFGH-JKMN-PQRS-TUVW   (once: saves new Claude access)
  *   node scripts/hub.mjs GET /api/clients/roster
  *   node scripts/hub.mjs POST /api/admin/widget-swap '{"clientIds":["cm..."]}'
  *   node scripts/hub.mjs PATCH /api/hl/accounts/<id> @body.json
  *
  * Prints the response body; exits 0 on a 2xx, 1 otherwise. GENISYS_HUB_URL points it elsewhere.
  */
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 const BASE = (process.env.GENISYS_HUB_URL || 'https://genisys-hub.onrender.com').replace(/\/+$/, '')
 const FILE = process.env.GENISYS_HUB_SESSION_FILE || join(homedir(), '.genisys', 'hub-session')
-const MAKE_ONE = 'In the Hub: Settings → API tokens → Create Claude access, then run the save command it shows.'
+const MAKE_ONE = 'In the Hub: Settings → API tokens → Create Claude access, then run: node scripts/hub.mjs claim <the one-time code it shows>.'
+
+// `claim <code>`: save new Claude access from the one-time code Settings shows, straight into the file.
+if ((process.argv[2] || '').toLowerCase() === 'claim') {
+  const res = await fetch(`${BASE}/api/public/claude-access/claim`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ code: process.argv.slice(3).join('') }),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok || typeof data.cookie !== 'string' || !/^(__Secure-)?authjs\.session-token=\S+$/.test(data.cookie)) {
+    console.error(`Not saved: ${data.error || `the Hub answered ${res.status}`}`)
+    process.exit(1)
+  }
+  mkdirSync(dirname(FILE), { recursive: true })
+  writeFileSync(FILE, data.cookie, { encoding: 'utf8', mode: 0o600 })
+  console.log(`Saved the Claude access to ${FILE}.`)
+  process.exit(0)
+}
 
 const [rawMethod, rawPath, bodyArg] = process.argv.slice(2)
 const method = (rawMethod || '').toUpperCase()

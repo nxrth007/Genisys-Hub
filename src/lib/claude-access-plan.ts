@@ -24,6 +24,24 @@ export const CLAUDE_ACCESS_FILE = '%USERPROFILE%\\.genisys\\hub-session'
 export const SAVE_COMMAND =
   "$c = Get-Clipboard -Raw; if ($c -match '^\\s*(__Secure-)?authjs\\.session-token=') { New-Item -ItemType Directory -Force \"$env:USERPROFILE\\.genisys\" | Out-Null; Set-Content -NoNewline -Path \"$env:USERPROFILE\\.genisys\\hub-session\" -Value $c.Trim(); 'Saved the Claude access.' } else { 'The clipboard has no Claude access in it: press Create Claude access (or Copy again) in the Hub first.' }"
 
+/**
+ * The one-time claim code shown with each new Claude access, for browsers that won't let a page
+ * copy (the Claude app's own browser never does): `node scripts/hub.mjs claim <code>` fetches the
+ * sign-in straight into the file. Five groups of four from 31 unmistakable characters (~99 bits),
+ * good for five minutes and one claim.
+ */
+export const CLAIM_MINUTES = 5
+export const CLAIM_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+export const CLAIM_CODE = /^[A-HJ-KM-NP-Z2-9]{4}(?:-[A-HJ-KM-NP-Z2-9]{4}){4}$/
+
+/** A claim code as typed: case and spaces forgiven, dashes put back. Null when it can't be one. */
+export function cleanClaimCode(raw: string | null | undefined): string | null {
+  const chars = (raw ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+  if (chars.length !== 20) return null
+  const code = chars.match(/.{4}/g)!.join('-')
+  return CLAIM_CODE.test(code) ? code : null
+}
+
 /** Whether a Claude access row still lets its sign-in in: the right kind, not revoked, not past its date. */
 export function claudeAccessOpen(row: { scope: string; revokedAt: Date | null; expiresAt: Date | null } | null | undefined, now: Date = new Date()): boolean {
   return !!row && row.scope === CLAUDE_ACCESS_SCOPE && !row.revokedAt && (!row.expiresAt || row.expiresAt.getTime() > now.getTime())

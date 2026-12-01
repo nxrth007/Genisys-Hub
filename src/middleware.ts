@@ -80,6 +80,10 @@ const PUBLIC_PATHS = [
   '/api/webhooks/stripe',
   // The onboarding form asks this with the verification key. The route checks it.
   '/api/public/checkout-verify',
+  // Claude access's one-time claim (src/lib/claude-access-plan.ts): the
+  // computer claiming it isn't signed in yet. The code is the key: random,
+  // five minutes, one use, rate-limited inside the route.
+  '/api/public/claude-access',
   // Email open pixels and the one-click service confirmation. The token is the access.
   '/api/public/receipts',
   '/api/public/acknowledge',

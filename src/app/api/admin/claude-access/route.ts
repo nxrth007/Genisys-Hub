@@ -30,5 +30,5 @@ export async function POST(req: NextRequest) {
     cookieName,
     label: `Claude access — ${user.name || user.email}'s computer`,
   })
-  return NextResponse.json({ ok: true, cookie: minted.cookie, id: minted.id, expiresAt: minted.expiresAt.toISOString() })
+  return NextResponse.json({ ok: true, cookie: minted.cookie, claimCode: minted.claimCode, id: minted.id, expiresAt: minted.expiresAt.toISOString() })
 }

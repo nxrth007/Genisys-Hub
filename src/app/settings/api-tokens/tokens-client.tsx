@@ -77,8 +77,9 @@ export function ApiTokensClient() {
       setError(e instanceof Error ? e.message : 'Could not create token'),
   })
 
-  // Claude access (src/lib/claude-access-plan.ts): shown once, copied straight to the clipboard.
-  const [claude, setClaude] = useState<string | null>(null)
+  // Claude access (src/lib/claude-access-plan.ts): a one-time claim code for Claude, and the sign-in
+  // itself copied to the clipboard where the browser allows it.
+  const [claude, setClaude] = useState<{ cookie: string; code: string } | null>(null)
   const [claudeCopied, setClaudeCopied] = useState(false)
   const copyClaude = async (value: string) => {
     try {
@@ -93,10 +94,11 @@ export function ApiTokensClient() {
       const res = await fetch('/api/admin/claude-access', { method: 'POST' })
       const d = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(d.error || 'Could not make Claude access')
-      return d as { cookie: string }
+      return d as { cookie: string; claimCode: string }
     },
     onSuccess: async (d) => {
-      setClaude(d.cookie)
+      setClaude({ cookie: d.cookie, code: d.claimCode })
+      setClaudeCopied(false)
       setError(null)
       await copyClaude(d.cookie)
       queryClient.invalidateQueries({ queryKey: ['api-tokens'] })
@@ -191,20 +193,34 @@ export function ApiTokensClient() {
           <div className="mt-3 flex flex-col gap-2">
             <p className="flex items-center gap-2 text-sm font-semibold text-primary">
               <Check className="h-4 w-4" />
-              {claudeCopied ? 'Copied to your clipboard.' : 'Made. Press Copy, then save it.'} Now click Run on the save command in your
-              Claude chat. It reads the clipboard and never shows the access.
+              Made. Give Claude this one-time code (5 minutes, one use):
             </p>
-            <pre className="overflow-x-auto rounded-xl border border-border-soft bg-surface-muted p-3 font-mono text-[11px] leading-relaxed">
-              {SAVE_COMMAND}
-            </pre>
+            <code className="self-start rounded-xl border border-border bg-surface-muted px-3 py-2 font-mono text-base tracking-wider">
+              {claude.code}
+            </code>
             <p className="text-xs text-muted-foreground">
-              Pasting that command into PowerShell yourself? Press Copy again before you run it. The access is shown
-              only now.
+              Claude saves the access with <span className="font-mono">node scripts/hub.mjs claim {claude.code}</span>. The
+              code is worthless once used or after 5 minutes, and the access itself is never shown.
             </p>
+            {claudeCopied ? (
+              <>
+                <p className="text-xs text-muted-foreground">
+                  It&apos;s also on your clipboard, so this PowerShell line saves it too (press Copy again first if
+                  you copy the line yourself):
+                </p>
+                <pre className="overflow-x-auto rounded-xl border border-border-soft bg-surface-muted p-3 font-mono text-[11px] leading-relaxed">
+                  {SAVE_COMMAND}
+                </pre>
+              </>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                This browser won&apos;t let the page copy (the Claude app&apos;s own browser never does), so use the code.
+              </p>
+            )}
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => copyClaude(claude)}
+                onClick={() => copyClaude(claude.cookie)}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-foreground px-3 py-1.5 text-xs font-semibold text-primary-foreground transition hover:bg-foreground/90"
               >
                 <Copy className="h-3.5 w-3.5" />
