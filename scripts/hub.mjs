@@ -1,0 +1,60 @@
+#!/usr/bin/env node
+/**
+ * Call the live Hub's API from Claude Code on Alex's computer, with no browser sign-in.
+ *
+ * The sign-in is "Claude access" (Hub → Settings → API tokens → Create Claude access), saved once
+ * in %USERPROFILE%\.genisys\hub-session by the save command that page shows. It acts as the admin
+ * who made it, so every route answers as it does in the browser. This script never prints it.
+ *
+ *   node scripts/hub.mjs GET /api/clients/roster
+ *   node scripts/hub.mjs POST /api/admin/widget-swap '{"clientIds":["cm..."]}'
+ *   node scripts/hub.mjs PATCH /api/hl/accounts/<id> @body.json
+ *
+ * Prints the response body; exits 0 on a 2xx, 1 otherwise. GENISYS_HUB_URL points it elsewhere.
+ */
+import { readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+
+const BASE = (process.env.GENISYS_HUB_URL || 'https://genisys-hub.onrender.com').replace(/\/+$/, '')
+const FILE = process.env.GENISYS_HUB_SESSION_FILE || join(homedir(), '.genisys', 'hub-session')
+const MAKE_ONE = 'In the Hub: Settings → API tokens → Create Claude access, then run the save command it shows.'
+
+const [rawMethod, rawPath, bodyArg] = process.argv.slice(2)
+const method = (rawMethod || '').toUpperCase()
+// Git Bash turns a leading "/api/..." into "C:/Program Files/Git/api/...": take it back. "api/..." works too.
+let path = rawPath || ''
+const rewritten = /^[A-Za-z]:[\\/].*?([\\/]api[\\/].*)$/.exec(path)
+if (rewritten) path = rewritten[1].replace(/\\/g, '/')
+if (path && !path.startsWith('/')) path = `/${path}`
+if (!['GET', 'POST', 'PATCH', 'PUT', 'DELETE'].includes(method) || !path.startsWith('/api/')) {
+  console.error('Usage: node scripts/hub.mjs <GET|POST|PATCH|PUT|DELETE> </api/...> [json | @file.json]')
+  process.exit(2)
+}
+
+let cookie = ''
+try {
+  cookie = readFileSync(FILE, 'utf8').trim()
+} catch {
+  console.error(`No Claude access saved at ${FILE}. ${MAKE_ONE}`)
+  process.exit(3)
+}
+if (!/^(__Secure-)?authjs\.session-token=\S+$/.test(cookie)) {
+  console.error(`${FILE} doesn't hold Claude access. ${MAKE_ONE}`)
+  process.exit(3)
+}
+
+let body
+if (bodyArg !== undefined) body = bodyArg.startsWith('@') ? readFileSync(bodyArg.slice(1), 'utf8') : bodyArg
+
+const res = await fetch(BASE + path, {
+  method,
+  headers: { cookie, accept: 'application/json', origin: BASE, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
+  body,
+  redirect: 'manual',
+})
+const text = await res.text()
+if (res.status === 401) console.error(`The Hub refused Claude access (401): it was revoked or ran out. ${MAKE_ONE}`)
+else if (res.status >= 300 && res.status < 400) console.error(`The Hub redirected (${res.status}) to ${res.headers.get('location')}: that's a page, not an API route, or the sign-in was refused.`)
+process.stdout.write(text.endsWith('\n') ? text : `${text}\n`)
+process.exit(res.ok ? 0 : 1)

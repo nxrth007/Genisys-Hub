@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { SAVE_COMMAND } from '@/lib/claude-access-plan'
 
 type Token = {
   id: string
@@ -74,6 +75,33 @@ export function ApiTokensClient() {
     },
     onError: (e) =>
       setError(e instanceof Error ? e.message : 'Could not create token'),
+  })
+
+  // Claude access (src/lib/claude-access-plan.ts): shown once, copied straight to the clipboard.
+  const [claude, setClaude] = useState<string | null>(null)
+  const [claudeCopied, setClaudeCopied] = useState(false)
+  const copyClaude = async (value: string) => {
+    try {
+      await navigator.clipboard.writeText(value)
+      setClaudeCopied(true)
+    } catch {
+      setClaudeCopied(false)
+    }
+  }
+  const makeClaude = useMutation({
+    mutationFn: async () => {
+      const res = await fetch('/api/admin/claude-access', { method: 'POST' })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(d.error || 'Could not make Claude access')
+      return d as { cookie: string }
+    },
+    onSuccess: async (d) => {
+      setClaude(d.cookie)
+      setError(null)
+      await copyClaude(d.cookie)
+      queryClient.invalidateQueries({ queryKey: ['api-tokens'] })
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : 'Could not make Claude access'),
   })
 
   const revoke = useMutation({
@@ -151,6 +179,58 @@ export function ApiTokensClient() {
           <span>{error}</span>
         </div>
       )}
+
+      {/* Claude access: a sign-in for Claude Code on this computer */}
+      <div className="rounded-xl border border-border bg-card p-4 shadow-soft">
+        <p className="eyebrow text-muted-foreground">Claude access</p>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Lets Claude Code on your computer use the Hub as you, without signing in. It lasts a year, a Claude
+          sign-in can&apos;t make more, and Revoke in the list below ends it at once.
+        </p>
+        {claude ? (
+          <div className="mt-3 flex flex-col gap-2">
+            <p className="flex items-center gap-2 text-sm font-semibold text-primary">
+              <Check className="h-4 w-4" />
+              {claudeCopied ? 'Copied to your clipboard.' : 'Made. Press Copy, then save it.'} Now click Run on the save command in your
+              Claude chat. It reads the clipboard and never shows the access.
+            </p>
+            <pre className="overflow-x-auto rounded-xl border border-border-soft bg-surface-muted p-3 font-mono text-[11px] leading-relaxed">
+              {SAVE_COMMAND}
+            </pre>
+            <p className="text-xs text-muted-foreground">
+              Pasting that command into PowerShell yourself? Press Copy again before you run it. The access is shown
+              only now.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => copyClaude(claude)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-foreground px-3 py-1.5 text-xs font-semibold text-primary-foreground transition hover:bg-foreground/90"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                Copy again
+              </button>
+              <button
+                type="button"
+                onClick={() => setClaude(null)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-foreground/85 transition hover:bg-muted"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled={makeClaude.isPending}
+            onClick={() => makeClaude.mutate()}
+            className="mt-3 inline-flex items-center gap-2 rounded-lg bg-foreground px-4 py-2 text-sm font-semibold text-primary-foreground shadow-soft transition hover:bg-foreground/90 disabled:opacity-50"
+          >
+            {makeClaude.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
+            Create Claude access
+          </button>
+        )}
+      </div>
 
       {/* Create */}
       <div className="rounded-xl border border-border bg-card p-4 shadow-soft">

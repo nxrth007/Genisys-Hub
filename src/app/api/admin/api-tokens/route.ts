@@ -57,6 +57,10 @@ export async function POST(req: NextRequest) {
   }
 
   const session = await auth()
+  // A Claude access sign-in (src/lib/claude-access-plan.ts) never mints tokens of its own.
+  if (session?.user?.viaClaude) {
+    return NextResponse.json({ error: 'Claude access can’t make API tokens. Make them from a browser sign-in.' }, { status: 403 })
+  }
   const { token, plaintext } = await createApiToken(
     name,
     (session?.user as { id?: string } | undefined)?.id,

@@ -25,6 +25,7 @@ import { PrismaAdapter } from '@auth/prisma-adapter'
 import bcrypt from 'bcryptjs'
 import { prisma } from '@/lib/prisma'
 import { checkRateLimit, clientIp } from '@/lib/rate-limit'
+import { claudeAccessOpen } from '@/lib/claude-access-plan'
 
 declare module 'next-auth' {
   interface Session {
@@ -35,6 +36,8 @@ declare module 'next-auth' {
       // tracker filter and the forced password-change redirect.
       clientId?: string | null
       mustChangePassword?: boolean
+      /** A Claude access sign-in (Settings → API tokens), not a browser one. */
+      viaClaude?: boolean
     } & DefaultSession['user']
   }
 
@@ -231,6 +234,18 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.clientId = u.clientId ?? null
         token.mustChangePassword = u.mustChangePassword ?? false
       }
+      // Claude access (src/lib/claude-access-plan.ts): a sign-in minted in
+      // Settings → API tokens for Claude Code on Alex's computer. Its row in
+      // that list is read on every request, so Revoke (or its date passing)
+      // ends it at once.
+      if (token.claudeAccess) {
+        const id = String(token.claudeAccess)
+        const row = await prisma.apiToken.findUnique({ where: { id }, select: { scope: true, revokedAt: true, expiresAt: true, lastUsedAt: true } })
+        if (!claudeAccessOpen(row)) return null
+        if (!row?.lastUsedAt || Date.now() - row.lastUsedAt.getTime() > 10 * 60_000) {
+          void prisma.apiToken.update({ where: { id }, data: { lastUsedAt: new Date() } }).catch(() => {})
+        }
+      }
       // On subsequent requests refresh role/clientId from DB so admin
       // approvals, denials, and password-change clears take effect
       // without forcing a sign-out.
@@ -267,6 +282,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         session.user.clientId = (token.clientId as string | null) ?? null
         session.user.mustChangePassword =
           (token.mustChangePassword as boolean) ?? false
+        session.user.viaClaude = !!token.claudeAccess
       }
       return session
     },
