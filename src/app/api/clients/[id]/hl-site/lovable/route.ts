@@ -2,9 +2,11 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { requireAdmin } from '@/lib/auth-helpers'
 import { prisma } from '@/lib/prisma'
+import { DEFAULT_TEMPLATE_PROJECT } from '@/lib/hl/site-plan'
 import { logSiteRequest } from '@/lib/hl/site-request'
+import { liveCode } from '@/lib/hl/widget-swap'
 import { type CodeHit, findInFiles } from '@/lib/hl/widget-swap-plan'
-import { LovableMcpError, lovableMcpAgentState, lovableMcpCall, lovableMcpDeploy, lovableMcpGrep, lovableMcpReadFiles, lovableMcpSend } from '@/lib/seo/lovable-mcp'
+import { LovableMcpError, lovableMcpAgentState, lovableMcpCall, lovableMcpDeploy, lovableMcpGrep, lovableMcpReadFiles, lovableMcpSend, lovableProjectPublic } from '@/lib/seo/lovable-mcp'
 
 /**
  * GET /api/clients/:id/hl-site/lovable — admin only, read-only: what Lovable
@@ -35,6 +37,12 @@ import { LovableMcpError, lovableMcpAgentState, lovableMcpCall, lovableMcpDeploy
  * (POST /api/clients/:id/hl-site { action: 'publish' }).
  *
  * Both POSTs are written on the build's log.
+ *
+ * A site from before Forge (Apexcoat Painting and Immaculate Enterprise, 2026-12-02: "LLC" off for the same
+ * reason) has no build: its project is the one its SEO seat names. Everything above works on it too, but an
+ * edit or a publish first checks it's the live site's own project, as the widget swap does: not Forge's
+ * template (every new site is copied from it), published, and what the client's site link shows. Those two
+ * are written on the Hub's log instead.
  */
 export const dynamic = 'force-dynamic'
 // ?find without Lovable's code search reads the project's files one by one: a minute or two.
@@ -62,13 +70,44 @@ async function searchCode(projectId: string, find: string): Promise<{ hits: Code
   return { hits: findInFiles(read.files, find), how: `the project’s ${read.files.length} files${more ? ` (the first ${read.files.length} of ${read.wanted})` : ''}`, truncated: more }
 }
 
+type Build = { id: string; status: string; messageId: string | null; threadId: string | null }
+
+/** The client's Lovable project: Forge's build of their site, else the one their SEO seat names (a site from before Forge). */
+async function siteProject(clientId: string): Promise<{ projectId: string; build: Build | null } | null> {
+  const c = await prisma.client.findUnique({
+    where: { id: clientId },
+    select: { hlSiteRequest: { select: { id: true, status: true, projectId: true, messageId: true, threadId: true } }, seoSite: { select: { lovableProjectId: true } } },
+  })
+  const r = c?.hlSiteRequest
+  if (r?.projectId) return { projectId: r.projectId, build: { id: r.id, status: r.status, messageId: r.messageId, threadId: r.threadId } }
+  const seo = c?.seoSite?.lovableProjectId?.trim()
+  return seo ? { projectId: seo, build: null } : null
+}
+
+/** Why a project from an SEO seat can't take an edit or a publish (the widget swap's checks), or null when it's the live site's own. */
+async function notTheLiveSite(clientId: string, projectId: string): Promise<string | null> {
+  const template = process.env.HL_SITE_TEMPLATE_PROJECT?.trim() || DEFAULT_TEMPLATE_PROJECT
+  if (projectId === template || projectId === DEFAULT_TEMPLATE_PROJECT) return 'Their Lovable project is Forge’s template (every new site is copied from it): edit it by hand in Lovable if wanted.'
+  const c = await prisma.client.findUnique({ where: { id: clientId }, select: { siteUrl: true } })
+  const siteUrl = c?.siteUrl?.trim() ?? ''
+  if (!/^https?:\/\/\S+$/i.test(siteUrl)) return 'No site link in Clients: add it there first.'
+  const pub = await lovableProjectPublic(projectId)
+  if (pub.isPublished === false) return `Their Lovable project isn’t published, so it isn’t what ${siteUrl} shows.`
+  const live = await liveCode(siteUrl)
+  if (!live) return `${siteUrl} didn’t load.`
+  const publicId = pub.publicId?.toLowerCase() ?? null
+  if (publicId && live.lovableId && live.lovableId !== publicId) return `${siteUrl} shows another Lovable project (${live.lovableId}) than the one the Hub has for them (${publicId}). Nothing was changed.`
+  return null
+}
+
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const denied = await requireAdmin()
   if (denied) return denied
   const { id } = await params
-  const r = await prisma.hlSiteRequest.findUnique({ where: { clientId: id }, select: { status: true, projectId: true, messageId: true, threadId: true } })
-  if (!r?.projectId) return NextResponse.json({ error: 'No Lovable copy for this client yet.' }, { status: 404 })
-  const projectId = r.projectId
+  const site = await siteProject(id)
+  if (!site) return NextResponse.json({ error: 'No Lovable copy for this client yet.' }, { status: 404 })
+  const projectId = site.projectId
+  const r = site.build ?? { status: null, messageId: null, threadId: null }
   const q = new URL(req.url).searchParams
   const messageId = q.get('message')?.trim()
   if (messageId) {
@@ -119,25 +158,38 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { id } = await params
   const body = (await req.json().catch(() => null)) as { action?: unknown; message?: unknown } | null
   if (body?.action !== 'send' && body?.action !== 'deploy') return NextResponse.json({ error: 'send { "action": "send", "message": "…" } or { "action": "deploy" }' }, { status: 400 })
-  const r = await prisma.hlSiteRequest.findUnique({ where: { clientId: id }, select: { id: true, status: true, projectId: true } })
-  if (!r?.projectId) return NextResponse.json({ ok: false, reason: 'Forge never made a Lovable copy for this client.' }, { status: 409 })
-  if (!LIVE.includes(r.status)) return NextResponse.json({ ok: false, reason: 'Their site isn’t live yet: Forge’s build finishes it, and asks before publishing.' }, { status: 409 })
+  const message = typeof body.message === 'string' ? body.message.trim() : ''
+  if (body.action === 'send' && (message.length < 10 || message.length > 20_000)) return NextResponse.json({ ok: false, reason: 'message is the edit in plain words, 10 to 20,000 characters.' }, { status: 400 })
+  const site = await siteProject(id)
+  if (!site) return NextResponse.json({ ok: false, reason: 'The Hub doesn’t know their Lovable project: no Forge build, and no SEO seat with one.' }, { status: 409 })
+  const { projectId, build } = site
+  if (build && !LIVE.includes(build.status)) return NextResponse.json({ ok: false, reason: 'Their site isn’t live yet: Forge’s build finishes it, and asks before publishing.' }, { status: 409 })
+  if (!build) {
+    try {
+      const why = await notTheLiveSite(id, projectId)
+      if (why) return NextResponse.json({ ok: false, reason: why }, { status: 409 })
+    } catch (err) {
+      return failed(err)
+    }
+  }
   const session = await auth()
   const by = session?.user?.name || session?.user?.email || 'an admin'
+  const log = async (line: string) => {
+    if (build) await logSiteRequest(build.id, line)
+    else console.log(`[hl-site] client ${id}, Lovable project ${projectId}: ${line}`)
+  }
   if (body.action === 'send') {
-    const message = typeof body.message === 'string' ? body.message.trim() : ''
-    if (message.length < 10 || message.length > 20_000) return NextResponse.json({ ok: false, reason: 'message is the edit in plain words, 10 to 20,000 characters.' }, { status: 400 })
     try {
-      const sent = await lovableMcpSend(r.projectId, message)
-      await logSiteRequest(r.id, `${by} sent Lovable an edit (message ${sent.messageId}): ${message.length > 200 ? `${message.slice(0, 200)}…` : message}`)
+      const sent = await lovableMcpSend(projectId, message)
+      await log(`${by} sent Lovable an edit (message ${sent.messageId}): ${message.length > 200 ? `${message.slice(0, 200)}…` : message}`)
       return NextResponse.json({ ok: true, messageId: sent.messageId, threadId: sent.threadId, status: sent.status })
     } catch (err) {
       return failed(err)
     }
   }
   try {
-    const dep = await lovableMcpDeploy(r.projectId)
-    await logSiteRequest(r.id, `${by} published the project’s latest version${dep.url ? ` (${dep.url})` : ''}.`)
+    const dep = await lovableMcpDeploy(projectId)
+    await log(`${by} published the project’s latest version${dep.url ? ` (${dep.url})` : ''}.`)
     return NextResponse.json({ ok: true, url: dep.url, detail: dep.detail })
   } catch (err) {
     return failed(err)
