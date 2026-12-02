@@ -180,6 +180,11 @@ async function note(id: string, what: string, data: Prisma.HlSiteRequestUpdateIn
   await prisma.hlSiteRequest.update({ where: { id }, data: { ...data, log: log as unknown as Prisma.InputJsonValue } })
 }
 
+/** A line on the build's log from outside Forge's steps: an admin's edit to the live site, or its republish. */
+export async function logSiteRequest(id: string, what: string): Promise<void> {
+  await note(id, what)
+}
+
 /** Another runner moved the build on first; this one stops quietly. */
 class Superseded extends Error {}
 
