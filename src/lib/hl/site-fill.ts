@@ -88,6 +88,7 @@ Rules:
 - Use ONLY information the client supplied. Never invent licenses, insurance, bonding, certifications, reviews, ratings, years in business, prices, warranties, guarantees, financing terms, awards, project counts or service areas.
 - An empty answer, or a non-answer like "no", "none", "N/A", "idk" or "no answer", means not supplied: leave that field empty, or follow the field's own fallback.
 - Fix obvious typos in city names and services. Keep names, emails, phone numbers and license text exactly as entered.
+- Call the business an LLC, Inc. or Corp. only when its legal business name says so, whatever another answer says.
 - Free estimates, financing, warranties, same-day or emergency service appear only when the client said so.
 - Answers sometimes sit in the wrong box (an address as the business name, a phone number as the email). Use each fact where it belongs, and say so in notes.
 - Photos: you see the client's uploads, numbered. Keep real photos of their work, jobs, crew, vehicles and equipment. Leave out logos, documents, letters (EIN/IRS), ID cards, and screenshots of text, messages or apps. Describe only what a photo actually shows; never guess a customer, city or project.

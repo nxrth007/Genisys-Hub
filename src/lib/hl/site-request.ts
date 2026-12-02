@@ -70,6 +70,7 @@ import {
   type LovableProjectRef,
 } from '@/lib/seo/lovable-mcp'
 import { afterSiteLinkChange, saveSiteLink } from '@/lib/site-link'
+import { usableEin, withoutEntityWord } from '@/lib/ein'
 import { isHubUrl } from './legal-links'
 import { domainCandidates } from './domain-plan'
 import { listRegistrarDomains } from './porkbun'
@@ -292,7 +293,11 @@ export async function gatherSite(clientId: string): Promise<Gathered | null> {
   // Older intakes have the name and address answers crossed (see profileForClient).
   const crossed = looksLikeAddress(i?.businessName) && !looksLikeAddress(i?.businessAddress)
   const address = clean(p.address) || clean(crossed ? i?.businessName : i?.businessAddress) || clean(c.address)
-  const legalName = realName(p.legalName) || realName(i?.businessName) || realName(c.name)
+  // With no EIN the filing can use, texting is filed as a sole proprietor, and Twilio rejects one whose name says
+  // LLC or Inc. (Clinton Cook Services LLC, 2026-12-02, whose live site had to change): the site leaves it out too.
+  const soleProp = !usableEin(p.ein)
+  const named = realName(p.legalName) || realName(i?.businessName) || realName(c.name)
+  const legalName = soleProp ? withoutEntityWord(named) : named
   const { photos, skipped } = pickPhotos(i?.files ?? [])
 
   // Their Google Business Profile: the link saved on their Business Profile (staff correct it there), else the onboarding answer.
@@ -307,7 +312,7 @@ export async function gatherSite(clientId: string): Promise<Gathered | null> {
   const facts: SiteFacts = {
     clientName: c.name,
     legalName,
-    businessName: realName(p.businessName) || legalName,
+    businessName: (soleProp ? withoutEntityWord(realName(p.businessName)) : realName(p.businessName)) || legalName,
     ownerName: clean(p.ownerName) || clean(i?.fullName) || clean(c.contactName),
     phone,
     phoneSource,

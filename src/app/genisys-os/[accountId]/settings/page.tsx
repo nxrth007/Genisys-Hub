@@ -584,7 +584,7 @@ function VerificationModal({ accountId, numberId, onClose, onFiled }: { accountI
   const rows: [string, unknown][] = [
     ['Business', r.businessName],
     ['Doing business as', r.doingBusinessAs],
-    ['Type', r.businessType === 'SOLE_PROPRIETOR' ? 'Sole proprietor (no EIN on file)' : 'Private company (EIN)'],
+    ['Type', r.businessType === 'SOLE_PROPRIETOR' ? 'Sole proprietor (no EIN on file it can use)' : 'Private company (EIN)'],
     ['EIN', r.businessRegistrationNumber],
     ['Website', r.businessWebsite],
     ['Address', [r.businessStreetAddress, r.businessCity, r.businessStateProvinceRegion, r.businessPostalCode].filter(Boolean).join(', ')],

@@ -168,6 +168,12 @@ async function note(id: string, msg: string, data: Prisma.HlNumberRequestUpdateI
   await prisma.hlNumberRequest.update({ where: { id }, data: { ...data, log: logged(row?.log, msg) } })
 }
 
+/** A line on the log of the request that bought this number, when one did (a filing the Hub sent again by itself). */
+export async function noteForNumber(numberId: string, msg: string): Promise<void> {
+  const r = await prisma.hlNumberRequest.findFirst({ where: { numberId }, orderBy: { createdAt: 'desc' }, select: { id: true } })
+  if (r) await note(r.id, msg)
+}
+
 /** Buy the number (or take one the sub-account already has), point its calls, then file verification if the site is in. */
 async function buyForRequest(id: string): Promise<NumberDecisionResult> {
   const r = await prisma.hlNumberRequest.findUnique({ where: { id }, include: { client: { select: { name: true } } } })

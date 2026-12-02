@@ -80,3 +80,69 @@ test('an A2P sole proprietor can’t register under a registered business’s na
     '“Pat Lee Services LLC” ends in “LLC”, a registered business’s name, so it can’t register as a sole proprietor: pick Low volume and add its EIN, or use the owner’s own name if it was never registered.',
   ])
 })
+
+// Alex's rule (2026-12-02): a client who gives no EIN, or one Twilio can't use, isn't chased for it. Texting is
+// filed as a sole proprietor under the owner's own name, trading as the business without its "LLC" or "Inc."
+// (Clinton Cook Services LLC: no EIN; All Appliance Repair: an EIN starting 09; All Pro Painting: one Twilio
+// couldn't match). Made-up numbers only.
+test('an EIN a filing can carry is nine digits the IRS could have issued; anything else files without one', () => {
+  assert.equal(e.usableEin('12-3456789'), '123456789')
+  assert.equal(e.usableEin(' 35 1234567 '), '351234567')
+  for (const raw of ['', null, undefined, 'N/A', 'Don’t know', '09-1234567', '12-345678', '5']) assert.equal(e.usableEin(raw), null, String(raw))
+})
+
+test('a sole proprietor trades as the business without its LLC or Inc.', () => {
+  for (const [name, trade] of [
+    ['Clinton Cook Services LLC', 'Clinton Cook Services'],
+    ['Acme Roofing, Inc.', 'Acme Roofing'],
+    ['Sampson Development Group, LLc', 'Sampson Development Group'],
+    ['Panacea homes llc.', 'Panacea homes'],
+    ['HMG Clean Out Inc', 'HMG Clean Out'],
+    ['All Pro Painting', 'All Pro Painting'],
+    ['Limited Edition Painting', 'Limited Edition Painting'],
+    ['LLC', 'LLC'],
+    [null, ''],
+  ])
+    assert.equal(e.withoutEntityWord(name), trade, String(name))
+})
+
+test('the owner’s own name is a person’s first and last name, never the business', () => {
+  assert.equal(e.soleProprietorName('Randolph Kyte', 'All Appliance Repair'), 'Randolph Kyte')
+  assert.equal(e.soleProprietorName('  Torrence   Surles '), 'Torrence Surles')
+  assert.equal(e.soleProprietorName('Juan novella'), 'Juan Novella')
+  assert.equal(e.soleProprietorName('Calvin D Miller'), 'Calvin D Miller')
+  assert.equal(e.soleProprietorName('Sampson Development Group, LLC', 'Sampson Development Group, LLc'), null)
+  assert.equal(e.soleProprietorName('Junior concrete', 'Junior concrete'), null)
+  for (const owner of ['Calvin', 'pat@example.com', '555 0123', '', null]) assert.equal(e.soleProprietorName(owner), null, String(owner))
+})
+
+test('who a filing names: the registered business with an EIN, else the owner trading as the business', () => {
+  assert.deepEqual(e.filingNames({ ein: '12-3456789', legalName: 'Tabor Homes LLC', businessName: 'Tabor Homes LLC', owner: 'Pat Lee' }), {
+    ein: '123456789', legalName: 'Tabor Homes LLC', trade: 'Tabor Homes LLC', dba: null,
+  })
+  assert.deepEqual(e.filingNames({ ein: '12-3456789', legalName: 'Lee Holdings LLC', businessName: 'Lee Roofing', owner: 'Pat Lee' }), {
+    ein: '123456789', legalName: 'Lee Holdings LLC', trade: 'Lee Roofing', dba: 'Lee Roofing',
+  })
+  // No EIN, and a name that says LLC (Clinton Cook Services LLC, 2026-12-02).
+  assert.deepEqual(e.filingNames({ ein: 'Don’t know', legalName: 'Pat Lee Services LLC', businessName: 'Pat Lee Services LLC', owner: 'Pat Lee' }), {
+    ein: null, legalName: 'Pat Lee', trade: 'Pat Lee Services', dba: 'Pat Lee Services',
+  })
+  // An EIN that can't be real files as if there were none (All Appliance Repair's started 09).
+  assert.deepEqual(e.filingNames({ ein: '09-1234567', legalName: 'Lee Appliance Repair', businessName: 'Lee Appliance Repair', owner: 'Pat Lee' }), {
+    ein: null, legalName: 'Pat Lee', trade: 'Lee Appliance Repair', dba: 'Lee Appliance Repair',
+  })
+  // An owner answer that isn't a person's: the business's own name, without its LLC.
+  assert.deepEqual(e.filingNames({ ein: '', legalName: 'Lee Development Group, LLc', businessName: 'Lee Development Group, LLc', owner: 'Lee Development Group, LLC' }), {
+    ein: null, legalName: 'Lee Development Group', trade: 'Lee Development Group', dba: null,
+  })
+})
+
+test('a rejection of the EIN is told apart from the sole-proprietor one, which dropping an EIN can’t fix', () => {
+  assert.equal(e.einRefused('Business Registration Number Is Missing or Invalid'), true)
+  assert.equal(e.einRefused(null, 30527), true)
+  assert.equal(e.einRefused('Error 30527'), true)
+  assert.equal(e.einRefused('BRN Validation Failure: Business Name Mismatch'), true)
+  assert.equal(e.einRefused('BRN Validation Failure: Invalid Sole Proprietorship Classification'), false)
+  assert.equal(e.einRefused('Website Must Be Established and Active'), false)
+  assert.equal(e.einRefused(null, null), false)
+})
