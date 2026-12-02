@@ -201,7 +201,7 @@ test('with their Google Business Profile, the site gets a Google Reviews section
   assert.match(out, /\*\*Reviews:\*\* Only their real Google reviews/)
   assert.doesNotMatch(out, /Do not create testimonials, star ratings, or review counts\./)
   assert.match(out, /3\. No new sections were added other than the Google Reviews section/)
-  assert.match(out, /15\. Google Reviews: the section is on the home page above the map and on the About page\./)
+  assert.match(out, /\n16\. Google Reviews: the section is on the home page above the map and on the About page\./)
   assert.match(out, /add no aggregateRating or Review markup at all\./)
   assert.doesNotMatch(out, /\{\{[A-Z_]+\}\}|\[\/?IF\b|\n\n\n/)
 })
@@ -229,10 +229,23 @@ test('without a Google Business Profile there is no reviews section and no revie
   assert.doesNotMatch(out, /Google Reviews|Google Maps connector|LeaveReviewButton|Place ID|g\.page/)
   assert.match(out, /- \*\*Reviews:\*\* Do not create testimonials, star ratings, or review counts\./)
   assert.match(out, /\n3\. No new sections were added; only content was replaced\.\n/)
-  assert.doesNotMatch(out, /\n15\. /)
+  assert.doesNotMatch(out, /\n16\. /)
   assert.match(out, /add no aggregateRating or Review markup at all\./)
   const vars = plan.oneShotVars(facts({ gbpReviewLink: 'https://g.page/r/x/review' }), fill(), embeds, { shown: [] })
   assert.deepEqual([vars.GBP_LINK, vars.GBP_REVIEW_LINK, vars.GBP_PLACE_ID, vars.GBP_MATCH], ['', '', '', ''])
+})
+
+test('every site hides Lovable’s "Edit with Lovable" badge, so nobody turns it off by hand in Lovable', () => {
+  // Lovable has no API for its Hide Lovable badge setting; its hosting adds the badge as <aside id="lovable-badge">.
+  const rule = '#lovable-badge { display: none !important; }'
+  for (const out of [
+    plan.buildOneShot(facts(), fill(), embeds, { shown: [] }),
+    plan.buildOneShot(facts({ gbpLink: 'https://g.page/panacea' }), fill(), embeds, { shown: [] }),
+  ]) {
+    assert.ok(out.includes(`- Hide Lovable's "Edit with Lovable" badge on the published site. Our workspace's plan includes hiding it, so add this rule to the site's global stylesheet, exactly as written: ${rule}\n`))
+    assert.match(out, /\n15\. Lovable's "Edit with Lovable" badge is hidden: the #lovable-badge rule is in the global stylesheet, exactly as given\.\n/)
+    assert.doesNotMatch(out, /\{\{[A-Z_]+\}\}|\[\/?IF\b|\n\n\n/)
+  }
 })
 
 test('what their Google listing must share with them: their numbers or their own website', () => {

@@ -33,6 +33,13 @@
  *     the way Google's Places policies require, and a Leave us a review
  *     button to Google. Section 1's review rule, the no-new-sections rule,
  *     the structured data and the final check make room for it.
+ *   - a line hiding Lovable's "Edit with Lovable" badge, so nobody has to
+ *     turn on Project settings → Publishing → Hide Lovable badge for every
+ *     new site (Alex, 2026-12-01). Lovable's API and MCP have no setting
+ *     for it, but its hosting adds the badge to each published page as
+ *     <aside id="lovable-badge"> styled with a plain `display: flex`, so one
+ *     `display: none !important` rule in the site's own stylesheet hides
+ *     it. The workspace's paid plan includes hiding the badge.
  *
  * Fill it with renderOneShot(vars): {{NAME}} takes a value, and
  * [IF NAME] … [/IF] / [IF NO NAME] … [/IF] / [IF A OR B] … [/IF] keep their
@@ -55,6 +62,7 @@ Keep this project exactly the same, but swap out the current information with th
 - Make sure it has a map in the proper section, exactly like it is in this project. If they have many service areas, zoom the map out to cover most of the service area.
 - Make sure every service in the service dropdowns has an icon.
 - Only create 9 blog posts.
+- Hide Lovable's "Edit with Lovable" badge on the published site. Our workspace's plan includes hiding it, so add this rule to the site's global stylesheet, exactly as written: #lovable-badge { display: none !important; }
 - Use as few credits as possible while still completing every task in this prompt. Make all changes in as few passes as possible, edit existing components instead of rebuilding them, and only generate AI images where a real photo isn't available.
 - Nobody is watching this chat while you work, so finish the whole prompt in one go. Don't stop to ask questions or offer choices: where something isn't specified here, keep what the template already has. When the final check passes, end with a short summary of what you changed. Don't ask about or suggest next steps.
 
@@ -329,7 +337,8 @@ If we update this policy we will change the date above and post the new version 
 12. Buttons, banners, header, footer, icons, and accents all use the colors from the generated logo, defined once as design tokens and applied consistently.
 13. Test on desktop and mobile.
 14. Our recent-work feed: its script (hl/work.js) loads once in index.html, and its placeholder div is at the top of the Gallery page above the gallery photos, both exactly as given.
-[IF GBP_LINK] 15. Google Reviews: the section is on the home page above the map and on the About page. Its reviews come live from the Google Maps connector through the site's server, cached so Google is asked about once a day. Every review shown is real and word for word, with the reviewer's name, photo (as Google gives it), and stars and a link to it on Google. The "Google Maps" credit and the selection note are there, "Leave us a review" opens Google, and there are no placeholder or invented reviews and no review markup. [/IF]
+15. Lovable's "Edit with Lovable" badge is hidden: the #lovable-badge rule is in the global stylesheet, exactly as given.
+[IF GBP_LINK] 16. Google Reviews: the section is on the home page above the map and on the About page. Its reviews come live from the Google Maps connector through the site's server, cached so Google is asked about once a day. Every review shown is real and word for word, with the reviewer's name, photo (as Google gives it), and stars and a link to it on Google. The "Google Maps" credit and the selection note are there, "Leave us a review" opens Google, and there are no placeholder or invented reviews and no review markup. [/IF]
 `
 
 /** Every {{NAME}} the template uses. */
