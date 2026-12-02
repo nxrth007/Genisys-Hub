@@ -3,6 +3,8 @@
  * Client-safe (no database); the filing itself is in a2p.ts.
  */
 
+import { entityWord } from '@/lib/ein'
+
 /** Which registration: an EIN business sending under ~2,000 texts a day, one sending more, or a sole proprietor without an EIN. */
 export type A2pPath = 'low_volume' | 'standard' | 'sole_prop'
 
@@ -138,6 +140,9 @@ export function detailProblems(d: A2pDetails): string[] {
     if (!d.brandName.trim()) out.push('Brand name is missing (the business name, or the owner’s name if there’s none).')
     // The registry's rule: sole proprietor is only for a business with no tax ID (every LLC has an EIN).
     if (d.ein.replace(/\D/g, '').length === 9) out.push('This business has an EIN, so it can’t register as a sole proprietor: pick Low volume.')
+    // Nor can a name that says it's registered (Twilio's 30915, "Invalid Sole Proprietorship Classification").
+    const registered = entityWord(d.brandName)
+    if (registered) out.push(`“${d.brandName.trim()}” ends in “${registered}”, a registered business’s name, so it can’t register as a sole proprietor: pick Low volume and add its EIN, or use the owner’s own name if it was never registered.`)
   }
   if (!LINK.test(d.website.trim())) out.push('Website must be a full link (https://…).')
   if (!LINK.test(d.privacyUrl.trim())) out.push('The privacy policy link must be a full link (https://…).')

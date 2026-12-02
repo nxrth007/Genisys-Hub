@@ -21,3 +21,18 @@ export function einProblem(raw: string | null | undefined): string | null {
   if (INVALID_EIN_PREFIXES.has(prefix)) return `the EIN on file (${prefix}-${digits.slice(2)}) can’t be real: the IRS never issues EINs starting with ${prefix}`
   return null
 }
+
+const ENTITY_WORD = /(?:^|[\s,])((?:p\.?\s?)?l\.?\s?l\.?\s?c\.?|l\.?\s?c\.?|l\.?\s?l\.?\s?l\.?\s?p\.?|l\.?\s?l\.?\s?p\.?|l\.?\s?p\.?|inc\.?|incorporated|corp\.?|corporation|ltd\.?|limited(?: liability (?:company|co\.?))?)\s*$/i
+
+/**
+ * The word at the end of a business name that makes it a registered
+ * business's ("LLC" in "Clinton Cook Services LLC", "Inc." in "Acme Roofing,
+ * Inc."), or null. A registered business files with its EIN: Twilio rejects
+ * one filed as a sole proprietor, toll-free or A2P alike ("Invalid Sole
+ * Proprietorship Classification", error 30915; Clinton Cook Services LLC,
+ * 2026-12-02). Only the end of the name counts, so "Limited Edition Painting"
+ * isn't one.
+ */
+export function entityWord(name: string | null | undefined): string | null {
+  return ENTITY_WORD.exec((name ?? '').trim())?.[1] ?? null
+}

@@ -3,7 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { parseUsAddress } from '@/lib/address-parse'
 import { GEO_RESET } from '@/lib/geocode'
 import { completeBusinessAddress } from '@/lib/intake-tidy'
-import { einProblem } from '@/lib/ein'
+import { einProblem, entityWord } from '@/lib/ein'
 import { readProfile } from './accounts'
 import { HlInputError } from './http'
 import { renderTemplate } from './merge'
@@ -211,6 +211,14 @@ export async function tollFreeFiling(accountId: string) {
     )
   const owner = splitName(person)
   const business = p.legalName || p.businessName!
+  // With no EIN the filing says sole proprietor, and Twilio rejects that for a business whose name says it's
+  // registered (an LLC, Inc. or Corp.): "Invalid Sole Proprietorship Classification", error 30915 (Clinton Cook
+  // Services LLC, 2026-12-02). A registered business files with its EIN, so stop here and say what to ask.
+  const registered = ein ? null : (entityWord(p.legalName) ?? entityWord(p.businessName))
+  if (registered)
+    throw new HlInputError(
+      `${business} has no EIN on file, so it would be filed as a sole proprietor, and Twilio rejects that for a registered business (“${registered}” in its name). Ask ${person || 'the owner'} for the business’s EIN, exactly as it appears on their IRS letter (CP 575 or 147C), put it in Settings → Business Profile, and file again. If the business was never registered, take “${registered}” out of its Business name and Legal business name there instead (a sole proprietor’s legal name is the owner’s own) and file again.`,
+    )
   return {
       businessName: business,
       ...(p.businessName && p.businessName !== business ? { doingBusinessAs: p.businessName } : {}),
