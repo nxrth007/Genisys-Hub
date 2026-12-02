@@ -107,6 +107,28 @@ test('where a subscription stands: problems, running, ending, ended', () => {
   assert.equal(plan.decidingSubscription([]), null)
 })
 
+test('subscribed on Stripe (the Sites filter): a subscription Stripe still runs, as the Clients page counts them', () => {
+  const read = (over) => plan.readSubscription(subscription(over))
+  const subscribed = (sub) => plan.subscribedOnStripe({ state: plan.stateOf(sub) })
+  assert.equal(subscribed(read({})), true, 'on a trial')
+  assert.equal(subscribed(read({ status: 'active', trial_end: null })), true, 'active')
+  assert.equal(subscribed(read({ status: 'active', cancel_at_period_end: true })), true, 'set to end at the period close, still running until then')
+  assert.equal(subscribed(read({ status: 'past_due' })), false, 'a payment problem is not counted')
+  assert.equal(subscribed(read({ status: 'paused' })), false, 'a trial that ended with no card')
+  assert.equal(subscribed(read({ status: 'canceled', ended_at: DEC_17 })), false)
+  assert.equal(plan.subscribedOnStripe({ state: 'none' }), false, 'Not in Stripe is left out, not called unpaid')
+  assert.equal(plan.subscribedOnStripe(null), false)
+  assert.equal(plan.subscribedOnStripe(undefined), false)
+  assert.deepEqual([...plan.SUBSCRIBED_STATES].sort(), ['active', 'ending', 'trialing'])
+})
+
+test("the Sites page's Stripe filter is the Clients page's read, not a Stripe call per site", () => {
+  const grid = readFileSync(join(root, 'src/components/sites/sites-grid.tsx'), 'utf8')
+  assert.match(grid, /useClientSubscriptions\(\)/, 'one shared read of /api/clients/subscriptions')
+  assert.match(grid, /subscribedOnStripe\(billing/, 'the same rule as the Clients page')
+  assert.doesNotMatch(grid, /api\.stripe\.com|stripeRead|stripeList|billingSnapshot/, 'no Stripe call from the Sites page')
+})
+
 test('clients match Stripe customers by email whatever the capitalisation, then by name when it is unique', () => {
   const clients = [
     { id: 'c1', name: 'Lopez Roofing LLC', emails: ['  MARIA@example.com '], people: ['Maria Lopez'], archived: false, lifecycle: 'active' },
@@ -264,6 +286,7 @@ const READ_ONLY_FILES = [
   'src/app/api/clients/subscriptions/route.ts',
   'src/app/api/payments/stripe/overview/route.ts',
   'src/components/clients/subscriptions-panel.tsx',
+  'src/components/sites/sites-grid.tsx',
 ]
 
 test('the subscription tracking only reads from Stripe: no POST, no refunds, no cancellations, no edits', () => {

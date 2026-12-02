@@ -217,6 +217,19 @@ export function stateOf(sub: BillingSubscription | null | undefined): BillingSta
   return 'canceled'
 }
 
+/**
+ * Subscribed on Stripe: the subscription that decides where the client stands
+ * is one Stripe still runs, active or on trial, whether or not it's set to end
+ * at the period's close. The Clients page's "Subscriptions" count reads the same
+ * way. Past due and the other payment problems don't count, and neither does
+ * "Not in Stripe", which never means "not paying".
+ */
+export const SUBSCRIBED_STATES: ReadonlySet<BillingState> = new Set<BillingState>(['active', 'trialing', 'ending'])
+
+export function subscribedOnStripe(b: { state: BillingState } | null | undefined): boolean {
+  return !!b && SUBSCRIBED_STATES.has(b.state)
+}
+
 /** Problems first, then what's running, then what ended; newest first within each. */
 const STATE_RANK: Record<BillingState, number> = { problem: 0, active: 1, ending: 2, trialing: 3, canceled: 4, none: 5 }
 

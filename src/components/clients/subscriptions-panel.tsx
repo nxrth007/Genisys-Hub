@@ -14,9 +14,9 @@ import type { ClientSubscriptionsView } from '@/lib/stripe-billing'
  * at the top of the client's folder in Sites (StripeStatus), and one
  * panel with all of them (SubscriptionsPanel) — filter by where they stand,
  * the roster clients with no subscription, and the Stripe customers that match
- * no client, so nobody is lost. All three share one read of
- * /api/clients/subscriptions. Read-only: the Stripe Dashboard is a link away
- * for anything that changes money.
+ * no client, so nobody is lost. All of them, and the Sites page's "Stripe"
+ * filter, share one read of /api/clients/subscriptions. Read-only: the Stripe
+ * Dashboard is a link away for anything that changes money.
  */
 
 export const SUBSCRIPTIONS_KEY = ['clients-subscriptions']

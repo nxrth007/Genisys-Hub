@@ -2,25 +2,35 @@
 
 import Link from 'next/link'
 import { useState } from 'react'
-import { Check, Folder, MessageSquareWarning, Phone, Search, SearchX } from 'lucide-react'
+import { Check, Folder, Loader2, MessageSquareWarning, Phone, Search, SearchX } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { PageHeader } from '@/components/ui/page-header'
 import type { SiteFolder } from '@/lib/sites'
 import { flagLine } from '@/lib/seo/google-verdict'
 import { siteHost, type SiteStatus } from '@/lib/site-status'
+import { useClientSubscriptions } from '@/components/clients/subscriptions-panel'
+import { subscribedOnStripe, type ClientBilling } from '@/lib/stripe-billing-plan'
 
-type Filter = 'all' | 'needs' | 'live' | 'number' | 'texting' | 'google'
+type Filter = 'all' | 'needs' | 'live' | 'number' | 'texting' | 'google' | 'stripe'
 
-const FILTERS: { id: Filter; label: string }[] = [
+const FILTERS: { id: Filter; label: string; title?: string }[] = [
   { id: 'all', label: 'All' },
   { id: 'needs', label: 'Need a site' },
   { id: 'live', label: 'Live' },
   { id: 'number', label: 'Need a number' },
   { id: 'texting', label: 'Can’t text yet' },
   { id: 'google', label: 'Not on Google' },
+  {
+    id: 'stripe',
+    label: 'Stripe',
+    title: 'Subscribed on Stripe: active or on a trial, matched the way the Billing column on Clients is. A client with no match in Stripe isn’t shown here, which doesn’t mean they aren’t paying.',
+  },
 ]
 
-function matches(f: SiteFolder, filter: Filter): boolean {
+/** Each client's Stripe standing, by client id; undefined while it loads or when Stripe couldn't be read. */
+type Billing = Record<string, ClientBilling> | undefined
+
+function matches(f: SiteFolder, filter: Filter, billing: Billing): boolean {
   if (filter === 'all') return true
   // GHL shows no number on their sub-account (the Hub reads it daily); Forte's is in Genisys OS.
   if (filter === 'number') return f.phone === 'needs'
@@ -28,6 +38,8 @@ function matches(f: SiteFolder, filter: Filter): boolean {
   if (filter === 'texting') return f.cantText
   // Domain connected a week ago or more, and Google still hasn't indexed the site (src/lib/seo/google-verdict.ts).
   if (filter === 'google') return !!f.google?.flagged
+  // A subscription Stripe still runs (src/lib/stripe-billing-plan.ts), read the way the Billing column on Clients is.
+  if (filter === 'stripe') return subscribedOnStripe(billing?.[f.id])
   return (filter === 'live') === (f.status === 'live')
 }
 
@@ -35,12 +47,24 @@ function matches(f: SiteFolder, filter: Filter): boolean {
 export function SitesGrid({ folders }: { folders: SiteFolder[] }) {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
+  // Who's subscribed on Stripe: the Clients page's own read (/api/clients/subscriptions, kept two minutes), not a call per site.
+  const subs = useClientSubscriptions()
+  const stripeError = subs.data ? subs.data.error : subs.isError ? 'the subscriptions didn’t load' : null
+  const billing: Billing = stripeError ? undefined : subs.data?.byClient
   const live = folders.filter((f) => f.status === 'live').length
   const q = query.trim().toLowerCase()
   const needNumber = folders.filter((f) => f.phone === 'needs').length
   const cantText = folders.filter((f) => f.cantText).length
   const notOnGoogle = folders.filter((f) => f.google?.flagged).length
-  const shown = folders.filter((f) => matches(f, filter) && (!q || f.name.toLowerCase().includes(q) || !!f.person?.toLowerCase().includes(q) || siteHost(f.siteUrl).includes(q)))
+  const onStripe = billing ? folders.filter((f) => subscribedOnStripe(billing[f.id])).length : null
+  const count = (id: Filter): string => {
+    if (id === 'number') return ` (${needNumber})`
+    if (id === 'texting') return ` (${cantText})`
+    if (id === 'google') return ` (${notOnGoogle})`
+    if (id === 'stripe') return onStripe !== null ? ` (${onStripe})` : subs.isLoading ? ' (…)' : ''
+    return ''
+  }
+  const shown = folders.filter((f) => matches(f, filter, billing) && (!q || f.name.toLowerCase().includes(q) || !!f.person?.toLowerCase().includes(q) || siteHost(f.siteUrl).includes(q)))
 
   return (
     <div className="mx-auto flex max-w-[1280px] flex-col gap-6">
@@ -68,18 +92,30 @@ export function SitesGrid({ folders }: { folders: SiteFolder[] }) {
               role="radio"
               aria-checked={filter === f.id}
               onClick={() => setFilter(f.id)}
+              title={f.title}
               className={cn(
                 'rounded-md px-3 py-1.5 text-[12.5px] font-medium transition',
                 filter === f.id ? 'bg-foreground text-background' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
               )}
             >
-              {f.id === 'number' ? `${f.label} (${needNumber})` : f.id === 'texting' ? `${f.label} (${cantText})` : f.id === 'google' ? `${f.label} (${notOnGoogle})` : f.label}
+              {f.label}
+              {count(f.id)}
             </button>
           ))}
         </div>
       </div>
       {shown.length === 0 ? (
-        <p className="rounded-xl border border-border bg-card px-4 py-6 text-center text-[13px] text-muted-foreground">No clients match.</p>
+        <p className="rounded-xl border border-border bg-card px-4 py-6 text-center text-[13px] text-muted-foreground">
+          {filter === 'stripe' && subs.isLoading ? (
+            <span className="inline-flex items-center gap-1.5">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Asking Stripe…
+            </span>
+          ) : filter === 'stripe' && stripeError ? (
+            `Stripe couldn’t be read (${stripeError}), so nobody shows here. Refresh the page to try again.`
+          ) : (
+            'No clients match.'
+          )}
+        </p>
       ) : (
         <ul className="grid grid-cols-2 gap-x-2 gap-y-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
           {shown.map((f) => (
