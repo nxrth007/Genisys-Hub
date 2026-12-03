@@ -3634,8 +3634,11 @@ model PendingBuild {
   priority     String    @default("normal")
   /// When the request came in. Stored in UTC; the API also gives it in ET.
   receivedAt   DateTime  @default(now())
-  /// pending | in_progress | built (PR open, waiting for Alex) | merged | blocked
+  /// pending | in_progress | built (PR open, waiting for Alex) | merged | blocked |
+  /// canceled (withdrawn by Genisys Hub Bot; Claude skips it)
   status       String    @default("pending")
+  /// Why Genisys Hub Bot canceled it. Only with status canceled; cleared when it's reopened.
+  cancelReason String?   @db.Text
 
   // Claude's status back.
   /// What Claude built, in plain words.
@@ -3649,6 +3652,12 @@ model PendingBuild {
   blockers     String?   @db.Text
   /// When Claude last posted back.
   reportedAt   DateTime?
+
+  // Alex's replies, relayed by Genisys Hub Bot.
+  /// Alex's answers to Claude's blockers. Claude reads them when it picks the entry up.
+  answers      String?   @db.Text
+  /// When the answers were last written.
+  answeredAt   DateTime?
 
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt

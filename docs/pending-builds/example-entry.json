@@ -1,5 +1,5 @@
 {
-  "_example": "EXAMPLE ONLY. Not a real client, repo or request, and never in the queue. It shows one entry as GET /api/pending-builds returns it, after Claude posted back. Real tickets start at #001.",
+  "_example": "EXAMPLE ONLY. Not a real client, repo or request, and never in the queue. It shows one entry as GET /api/pending-builds returns it, after Claude posted back with a question and Genisys Hub Bot relayed Alex's answer. Real tickets start at #001.",
   "id": "example-not-a-real-entry",
   "ticket": "#000",
   "ticketNumber": 0,
@@ -11,6 +11,7 @@
   "receivedAt": "2026-12-02T20:15:00.000Z",
   "receivedAtEt": "Dec 2, 2026, 3:15 PM ET",
   "status": "built",
+  "cancelReason": null,
   "builtSummary": "Added a /financing page with the three plans as cards, a Financing link in the menu and footer, and a Get Pre-Qualified button that opens the quote form. Nothing else on the site changed.",
   "prUrl": "https://github.com/nxrth007/example-roofing-site/pull/1",
   "merged": false,
@@ -19,6 +20,9 @@
   "blockers": "Question for Alex: the owner didn't name the lender. Leave the lender off as built, or add it before merging?",
   "reportedAt": "2026-12-02T22:40:00.000Z",
   "reportedAtEt": "Dec 2, 2026, 5:40 PM ET",
+  "answers": "Alex: leave the lender off for now. The owner will tell us which one later.",
+  "answeredAt": "2026-12-02T23:05:00.000Z",
+  "answeredAtEt": "Dec 2, 2026, 6:05 PM ET",
   "createdAt": "2026-12-02T20:15:04.000Z",
-  "updatedAt": "2026-12-02T22:40:00.000Z"
+  "updatedAt": "2026-12-02T23:05:00.000Z"
 }

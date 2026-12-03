@@ -56,12 +56,14 @@ test('a PR link is kept only when it is a pull request', () => {
   }
 })
 
-test('only the five statuses and four priorities, however they are typed', () => {
-  assert.deepEqual([...plan.STATUSES], ['pending', 'in_progress', 'built', 'merged', 'blocked'])
+test('only the six statuses and four priorities, however they are typed', () => {
+  assert.deepEqual([...plan.STATUSES], ['pending', 'in_progress', 'built', 'merged', 'blocked', 'canceled'])
   assert.deepEqual([...plan.PRIORITIES], ['low', 'normal', 'high', 'urgent'])
   assert.equal(plan.normalizeStatus('In Progress'), 'in_progress')
   assert.equal(plan.normalizeStatus('in-progress'), 'in_progress')
   assert.equal(plan.normalizeStatus('BLOCKED'), 'blocked')
+  assert.equal(plan.normalizeStatus('Cancelled'), 'canceled')
+  assert.equal(plan.normalizeStatus('withdrawn'), 'canceled')
   assert.equal(plan.normalizeStatus('done'), null)
   assert.equal(plan.normalizePriority('Urgent'), 'urgent')
   assert.equal(plan.normalizePriority('asap'), null)
@@ -79,6 +81,12 @@ test('times: an offset is kept, a time without one is ET (winter and summer), an
   for (const raw of ['yesterday', '12/02/2026', '2026-02-30', '2026-12-02 25:00', '', null]) assert.equal(plan.parseMoment(raw), null, String(raw))
   assert.equal(plan.etLabel(new Date('2026-12-02T20:04:00Z')), 'Dec 2, 2026, 3:04 PM ET')
   assert.equal(plan.etLabel(new Date('2026-07-01T19:04:00Z')), 'Jul 1, 2026, 3:04 PM ET')
+})
+
+test('?since= reads a time the same way, so "what’s new since 9 AM" means 9 AM ET', () => {
+  assert.equal(plan.parseSince('2026-12-02T09:00').data.toISOString(), '2026-12-02T14:00:00.000Z')
+  assert.equal(plan.parseSince('2026-12-02T14:00:00Z').data.toISOString(), '2026-12-02T14:00:00.000Z')
+  for (const raw of ['this morning', '9am', '']) assert.equal(plan.parseSince(raw).ok, false, raw)
 })
 
 const entry = (over = {}) => ({ clientName: 'Acme Roofing', repoUrl: 'nxrth007/acme-roofing', request: 'Add a financing page.', ...over })
@@ -104,6 +112,7 @@ test('a new entry needs the client, the repo and the request; priority and time 
     [{ priority: 'asap' }, 'unknown priority'],
     [{ receivedAt: '2026-12-03T12:00:00Z' }, 'in the future'],
     [{ status: 'built' }, 'Claude’s field on a new entry'],
+    [{ answers: 'Alex: yes' }, 'answers come later, to Claude’s questions'],
     [{ repo: 'nxrth007/acme-roofing' }, 'a typo'],
   ]) assert.equal(plan.parseNewEntry(entry(over), NOW).ok, false, why)
   assert.match(plan.parseNewEntry(entry({ prurl: 'x' }), NOW).error, /Unknown field: prurl/)
@@ -111,7 +120,7 @@ test('a new entry needs the client, the repo and the request; priority and time 
   assert.equal(plan.parseNewEntry([], NOW).ok, false)
 })
 
-const state = (over = {}) => ({ status: 'pending', prUrl: null, merged: false, mergedAt: null, blockers: null, ...over })
+const state = (over = {}) => ({ status: 'pending', prUrl: null, merged: false, mergedAt: null, blockers: null, cancelReason: null, ...over })
 
 test('Claude posts back: in progress, then built with what it built and the PR link', () => {
   const a = plan.parseUpdate({ status: 'in progress' }, state(), NOW)
@@ -162,7 +171,47 @@ test('Genisys Hub Bot can correct its own fields, and that is not Claude posting
   assert.equal(plan.parseUpdate({ clientName: ' ' }, state(), NOW).ok, false)
 })
 
-test('the list puts open work first, most urgent then oldest, and merged entries last', () => {
+test('Genisys Hub Bot relays Alex’s answers with the time; Claude’s next post is newer than them', () => {
+  const asked = state({ status: 'blocked', blockers: 'Question for Alex: which lender?' })
+  assert.deepEqual(plan.parseUpdate({ answers: 'Alex: leave the lender off.' }, asked, NOW).data, { answers: 'Alex: leave the lender off.', answeredAt: NOW }, 'not news from Claude: no reportedAt')
+  for (const cleared of [null, '', '  ']) assert.deepEqual(plan.parseUpdate({ answers: cleared }, asked, NOW).data, { answers: null, answeredAt: null })
+  assert.equal(plan.parseUpdate({ answers: 42 }, asked, NOW).ok, false)
+  const later = new Date(NOW.getTime() + 60_000)
+  assert.equal(plan.parseUpdate({ status: 'in_progress', blockers: null }, asked, later).data.reportedAt, later, 'picking it back up is Claude posting back')
+})
+
+test('a request the client takes back is canceled: Claude builds nothing more on it until it is reopened', () => {
+  const c = plan.parseUpdate({ status: 'Cancelled', cancelReason: 'Client changed their mind.' }, state(), NOW)
+  assert.deepEqual(c.data, { status: 'canceled', merged: false, mergedAt: null, cancelReason: 'Client changed their mind.' }, 'not news from Claude: no reportedAt')
+  assert.equal(plan.parseUpdate({ status: 'withdrawn' }, state({ status: 'blocked', blockers: 'x' }), NOW).data.status, 'canceled')
+  assert.equal(plan.parseUpdate({ status: 'canceled' }, state({ status: 'built', prUrl: PR }), NOW).ok, true, 'a built PR can still be withdrawn (Claude closes it)')
+  assert.match(plan.parseUpdate({ status: 'canceled' }, state({ status: 'merged', prUrl: PR, merged: true, mergedAt: NOW }), NOW).error, /merged request can’t be canceled/)
+
+  const canceled = state({ status: 'canceled', cancelReason: 'Client changed their mind.' })
+  for (const body of [{ status: 'in_progress' }, { status: 'built', prUrl: PR }, { status: 'blocked', blockers: 'x' }, { merged: true, prUrl: PR }]) {
+    assert.match(plan.parseUpdate(body, canceled, NOW).error, /was canceled \(Client changed their mind\.\).*reopened with status pending/, JSON.stringify(body))
+  }
+  const note = plan.parseUpdate({ builtSummary: 'Closed the PR without merging it.' }, canceled, NOW)
+  assert.equal(note.data.reportedAt, NOW, 'Claude can still say it closed the PR')
+  assert.deepEqual(plan.parseUpdate({ cancelReason: 'Went with a cheaper quote.' }, canceled, NOW).data, { cancelReason: 'Went with a cheaper quote.' })
+  assert.deepEqual(plan.parseUpdate({ status: 'pending' }, canceled, NOW).data, { status: 'pending', merged: false, mergedAt: null, cancelReason: null }, 'reopened, the reason goes')
+  assert.match(plan.parseUpdate({ cancelReason: 'x' }, state(), NOW).error, /cancelReason goes with status canceled/)
+})
+
+test('only an entry Claude never posted on, still pending or canceled, can be deleted', () => {
+  assert.deepEqual([...plan.DELETABLE_STATUSES], ['pending', 'canceled'])
+  assert.equal(plan.deleteRefusal({ status: 'pending', reportedAt: null }), null)
+  assert.equal(plan.deleteRefusal({ status: 'canceled', reportedAt: null }), null)
+  for (const status of ['pending', 'canceled']) assert.match(plan.deleteRefusal({ status, reportedAt: NOW }), /already posted/, status)
+  for (const status of ['in_progress', 'built', 'merged', 'blocked']) assert.match(plan.deleteRefusal({ status, reportedAt: null }), /Only a pending or canceled entry/, status)
+  assert.match(
+    source('src/app/api/pending-builds/[id]/route.ts'),
+    /deleteMany\(\{ where: \{ id: row\.id, reportedAt: null, status: \{ in: DELETABLE_STATUSES \} \} \}\)/,
+    'the delete itself checks the rule again, so a post from Claude a moment earlier keeps the entry',
+  )
+})
+
+test('the list puts open work first, most urgent then oldest, and merged or canceled entries last, latest first', () => {
   const at = (iso) => new Date(iso)
   const rows = [
     { ticketNumber: 1, status: 'merged', priority: 'urgent', receivedAt: at('2026-11-01T00:00:00Z'), mergedAt: at('2026-11-02T00:00:00Z') },
@@ -170,8 +219,9 @@ test('the list puts open work first, most urgent then oldest, and merged entries
     { ticketNumber: 3, status: 'pending', priority: 'urgent', receivedAt: at('2026-11-05T00:00:00Z'), mergedAt: null },
     { ticketNumber: 4, status: 'blocked', priority: 'normal', receivedAt: at('2026-11-01T00:00:00Z'), mergedAt: null },
     { ticketNumber: 5, status: 'merged', priority: 'low', receivedAt: at('2026-11-04T00:00:00Z'), mergedAt: at('2026-11-06T00:00:00Z') },
+    { ticketNumber: 6, status: 'canceled', priority: 'urgent', receivedAt: at('2026-11-02T00:00:00Z'), mergedAt: null, updatedAt: at('2026-11-07T00:00:00Z') },
   ]
-  assert.deepEqual(plan.sortForWork(rows).map((r) => r.ticketNumber), [3, 4, 2, 5, 1])
+  assert.deepEqual(plan.sortForWork(rows).map((r) => r.ticketNumber), [3, 4, 2, 6, 5, 1])
 })
 
 test('the example entry is clearly marked, valid, and exactly what the API returns for it', () => {
@@ -182,9 +232,11 @@ test('the example entry is clearly marked, valid, and exactly what the API retur
   const input = Object.fromEntries(plan.ENTRY_FIELDS.map((k) => [k, ex[k]]))
   assert.equal(plan.parseNewEntry(input, NOW).ok, true)
   const time = (v) => (v ? new Date(v) : null)
-  const view = plan.entryView({ ...ex, receivedAt: time(ex.receivedAt), mergedAt: time(ex.mergedAt), reportedAt: time(ex.reportedAt), createdAt: time(ex.createdAt), updatedAt: time(ex.updatedAt) })
+  const times = Object.fromEntries(['receivedAt', 'mergedAt', 'reportedAt', 'answeredAt', 'createdAt', 'updatedAt'].map((k) => [k, time(ex[k])]))
+  const view = plan.entryView({ ...ex, ...times })
   const shown = Object.fromEntries(Object.entries(ex).filter(([k]) => k !== '_example'))
   assert.deepEqual(shown, view, 'docs/pending-builds/example-entry.json drifted from entryView')
+  assert.ok(times.answeredAt > times.reportedAt, 'it shows an answer from Alex that Claude hasn’t picked up yet')
 })
 
 /** The queue's own files: nothing else may touch it. */

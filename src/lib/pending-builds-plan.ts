@@ -13,7 +13,10 @@
  *   automatic, weekly or cron. For each one it opens a PR in the entry's repo and posts back on the
  *   entry (PATCH /api/pending-builds/<ticket or id>): what it built, the PR link, merged yes/no
  *   with the date, and any blockers or questions. It never merges unless Alex says so.
- * - Genisys Hub Bot reads the entries (GET) to report back to Alex.
+ * - Genisys Hub Bot reads the entries (GET, ?since= for what Claude posted since its last look) to
+ *   report back to Alex. It writes Alex's replies to Claude's questions in `answers`, cancels a
+ *   request the client takes back (status canceled), and may delete an entry Claude never touched
+ *   (a test, or a mistake).
  *
  * Pure: the tests load it.
  */
@@ -24,7 +27,7 @@ export const BILLING_RULE =
 export const FLOW =
   'Genisys Hub Bot queues client requests too heavy for a quick edit. Claude picks them up only when Alex starts it by hand (nothing automatic, weekly or cron), opens a PR in the entry’s repo, posts back on the entry, and never merges unless Alex says so.'
 
-export const STATUSES = ['pending', 'in_progress', 'built', 'merged', 'blocked'] as const
+export const STATUSES = ['pending', 'in_progress', 'built', 'merged', 'blocked', 'canceled'] as const
 export type BuildStatus = (typeof STATUSES)[number]
 
 /** What each status means. Every list carries it, so Genisys Hub Bot can say it in plain words. */
@@ -34,15 +37,26 @@ export const STATUS_MEANING: Record<BuildStatus, string> = {
   built: 'Built: the PR is open and waits for Alex.',
   merged: 'The PR was merged.',
   blocked: 'Stuck: blockers says what Claude needs.',
+  canceled: 'Withdrawn (cancelReason says why). Claude skips it.',
 }
+
+/**
+ * The statuses Claude sets as it works. Genisys Hub Bot sets only canceled, or pending to reopen a
+ * canceled request. Claude can't move a canceled request on until it's reopened.
+ */
+const CLAUDE_STATUSES: readonly string[] = ['in_progress', 'built', 'merged', 'blocked']
 
 export const PRIORITIES = ['low', 'normal', 'high', 'urgent'] as const
 export type BuildPriority = (typeof PRIORITIES)[number]
 
 /** What Genisys Hub Bot writes when it queues a request (and may correct later). */
 export const ENTRY_FIELDS = ['clientName', 'repoUrl', 'request', 'clientQuote', 'priority', 'receivedAt'] as const
+/** What Genisys Hub Bot adds later: Alex's replies to Claude's questions, and why a request was canceled. */
+export const BOT_FIELDS = ['answers', 'cancelReason'] as const
 /** What Claude posts back on an entry. */
 export const STATUS_BACK_FIELDS = ['status', 'builtSummary', 'prUrl', 'merged', 'mergedAt', 'blockers'] as const
+/** Claude's fields besides status: any of them stamps reportedAt. */
+const CLAUDE_FIELDS = ['builtSummary', 'prUrl', 'merged', 'mergedAt', 'blockers']
 
 /** The same request posted again within this many minutes (a bot's retry) answers the first entry, not a new ticket. */
 export const DUPLICATE_MINUTES = 10
@@ -110,10 +124,14 @@ export function normalizePrUrl(raw: unknown): string | null {
 
 const words = (raw: string) => raw.trim().toLowerCase().replace(/[\s-]+/g, '_')
 
-/** "In progress", "in-progress" or "in_progress" → "in_progress". Null when it isn't one of the five. */
+/** Other words for a status that people (and bots) use. */
+const STATUS_ALIASES: Record<string, BuildStatus> = { cancelled: 'canceled', withdrawn: 'canceled' }
+
+/** "In progress", "in-progress" or "in_progress" → "in_progress"; "cancelled" or "withdrawn" → "canceled". Null when it isn't a status. */
 export function normalizeStatus(raw: unknown): BuildStatus | null {
   if (typeof raw !== 'string') return null
   const s = words(raw)
+  if (STATUS_ALIASES[s]) return STATUS_ALIASES[s]
   return (STATUSES as readonly string[]).includes(s) ? (s as BuildStatus) : null
 }
 
@@ -133,6 +151,15 @@ export function parseStatusFilter(raw: string): Result<BuildStatus[]> {
     if (!out.includes(s)) out.push(s)
   }
   return out.length ? { ok: true, data: out } : fail(`Give at least one status: ${STATUSES.join(', ')}.`)
+}
+
+/**
+ * ?since=<time> → the entries Claude posted on at or after it (reportedAt): what's new since the bot's
+ * last look. The same formats as receivedAt; "2026-12-02T09:00" (no offset) is read as ET.
+ */
+export function parseSince(raw: string): Result<Date> {
+  const d = parseMoment(raw)
+  return d ? { ok: true, data: d } : fail('since must be a time like "2026-12-02T09:00" (read as ET) or "2026-12-02T14:00:00Z".')
 }
 
 // ---------------------------------------------------------------------------
@@ -293,6 +320,7 @@ export type EntryState = {
   merged: boolean
   mergedAt: Date | null
   blockers: string | null
+  cancelReason: string | null
 }
 
 /** What a PATCH writes: only the fields it changes. */
@@ -310,16 +338,21 @@ export type EntryChange = {
   mergedAt?: Date | null
   blockers?: string | null
   reportedAt?: Date
+  answers?: string | null
+  answeredAt?: Date | null
+  cancelReason?: string | null
 }
 
 /**
- * A change to an entry: Genisys Hub Bot correcting its own fields, or Claude posting back. Merged and
- * the status stay in step (merged: true is status merged, with a date and the PR link); blocked says
- * what's in the way. Any status-back field stamps reportedAt, so the bot can tell there's news.
+ * A change to an entry. Genisys Hub Bot corrects its own fields, writes Alex's replies (answers), or
+ * cancels and reopens a request; Claude posts back. Merged and the status stay in step (merged: true
+ * is status merged, with a date and the PR link); blocked says what's in the way; a canceled request
+ * takes no more work until it's reopened. Claude's statuses and fields stamp reportedAt, so the bot
+ * can tell there's news; the bot's own changes never do.
  */
 export function parseUpdate(body: unknown, current: EntryState, now: Date = new Date()): Result<EntryChange> {
   if (!isObject(body)) return fail('Send a JSON object.')
-  const allowed = [...ENTRY_FIELDS, ...STATUS_BACK_FIELDS]
+  const allowed = [...ENTRY_FIELDS, ...BOT_FIELDS, ...STATUS_BACK_FIELDS]
   const extra = unknownFields(body, allowed)
   if (extra) return fail(extra)
   if (!Object.keys(body).length) return fail(`Nothing to change. Fields: ${allowed.join(', ')}.`)
@@ -356,6 +389,19 @@ export function parseUpdate(body: unknown, current: EntryState, now: Date = new 
     const f = momentField(body.receivedAt, 'receivedAt', now)
     if (!f.ok) return f
     change.receivedAt = f.value
+  }
+  // Alex's replies to Claude's questions, relayed by the bot. Claude reads them when it picks the entry up.
+  if (has('answers')) {
+    const f = optionalText(body.answers, 'answers')
+    if (!f.ok) return f
+    change.answers = f.value
+    change.answeredAt = f.value ? now : null
+  }
+  let cancelReason: string | null | undefined
+  if (has('cancelReason')) {
+    const f = optionalText(body.cancelReason, 'cancelReason')
+    if (!f.ok) return f
+    cancelReason = f.value
   }
 
   // Claude's status back.
@@ -406,6 +452,12 @@ export function parseUpdate(body: unknown, current: EntryState, now: Date = new 
   if (merged === true && status === undefined) nextStatus = 'merged'
   if (status === 'merged' && merged === undefined) nextMerged = true
   if (merged === false && status === undefined && current.status === 'merged') nextStatus = 'built'
+  // A canceled request takes no more work until the bot reopens it (status pending).
+  if (current.status === 'canceled' && nextStatus !== 'canceled' && nextStatus !== 'pending') {
+    const why = current.cancelReason ? ` (${current.cancelReason})` : ''
+    return fail(`This request was canceled${why}. Nothing more is built on it unless it’s reopened with status pending.`)
+  }
+  if (nextStatus === 'canceled' && nextMerged) return fail('A merged request can’t be canceled: its PR is already merged.')
   if (nextMerged && nextStatus !== 'merged') {
     return fail('A merged entry’s status is merged. To undo a merge posted by mistake, send merged: false with the status it should have.')
   }
@@ -420,13 +472,36 @@ export function parseUpdate(body: unknown, current: EntryState, now: Date = new 
   const nextBlockers = change.blockers !== undefined ? change.blockers : current.blockers
   if (nextStatus === 'blocked' && !nextBlockers) return fail('Status blocked needs blockers: what’s in the way, or the question for Alex.')
 
+  // Why it was canceled goes only with status canceled, and goes away when it's reopened.
+  if (nextStatus === 'canceled') {
+    if (cancelReason !== undefined) change.cancelReason = cancelReason
+  } else {
+    if (cancelReason) return fail('cancelReason goes with status canceled.')
+    if (current.cancelReason || cancelReason === null) change.cancelReason = null
+  }
+
   if (touchesMerge) {
     change.status = nextStatus as BuildStatus
     change.merged = nextMerged
     change.mergedAt = nextMergedAt
   }
-  if (STATUS_BACK_FIELDS.some(has)) change.reportedAt = now
+  // News for the bot: Claude's statuses and fields only, never the bot's own cancel, reopen or answers.
+  if ((status !== undefined && CLAUDE_STATUSES.includes(status)) || CLAUDE_FIELDS.some(has)) change.reportedAt = now
   return { ok: true, data: change }
+}
+
+/** The statuses an entry can be deleted in (deleteRefusal's rule; the route's delete is guarded by it too). */
+export const DELETABLE_STATUSES: BuildStatus[] = ['pending', 'canceled']
+
+/**
+ * Why an entry can't be deleted, or null when it can. Only an entry Claude never posted on, still
+ * pending or canceled, can go: a test, or a mistake. A request the client takes back is canceled
+ * instead, so there's a record. Deleted ticket numbers aren't reused.
+ */
+export function deleteRefusal(row: { status: string; reportedAt: Date | null }): string | null {
+  if (row.reportedAt) return 'Claude has already posted on this entry, so it stays. Set status canceled (with a cancelReason) instead.'
+  if (!(DELETABLE_STATUSES as string[]).includes(row.status)) return `Only a pending or canceled entry can be deleted; this one is ${row.status}.`
+  return null
 }
 
 // ---------------------------------------------------------------------------
@@ -450,6 +525,9 @@ export type PendingBuildRow = {
   mergedAt: Date | null
   blockers: string | null
   reportedAt: Date | null
+  answers: string | null
+  answeredAt: Date | null
+  cancelReason: string | null
   createdAt: Date
   updatedAt: Date
 }
@@ -468,6 +546,7 @@ export function entryView(row: PendingBuildRow) {
     receivedAt: row.receivedAt.toISOString(),
     receivedAtEt: etLabel(row.receivedAt),
     status: row.status,
+    cancelReason: row.cancelReason,
     builtSummary: row.builtSummary,
     prUrl: row.prUrl,
     merged: row.merged,
@@ -476,6 +555,9 @@ export function entryView(row: PendingBuildRow) {
     blockers: row.blockers,
     reportedAt: row.reportedAt ? row.reportedAt.toISOString() : null,
     reportedAtEt: row.reportedAt ? etLabel(row.reportedAt) : null,
+    answers: row.answers,
+    answeredAt: row.answeredAt ? row.answeredAt.toISOString() : null,
+    answeredAtEt: row.answeredAt ? etLabel(row.answeredAt) : null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   }
@@ -483,13 +565,17 @@ export function entryView(row: PendingBuildRow) {
 
 const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 }
 
-/** Work order: open entries first, most urgent then oldest; merged ones last, the latest merge first. */
-export function sortForWork<T extends Pick<PendingBuildRow, 'status' | 'priority' | 'receivedAt' | 'ticketNumber' | 'mergedAt'>>(rows: T[]): T[] {
+type SortRow = Pick<PendingBuildRow, 'status' | 'priority' | 'receivedAt' | 'ticketNumber' | 'mergedAt'> & { updatedAt?: Date }
+const closed = (r: SortRow) => (r.status === 'merged' || r.status === 'canceled' ? 1 : 0)
+const closedAt = (r: SortRow) => (r.mergedAt ?? r.updatedAt)?.getTime() ?? 0
+
+/** Work order: open entries first, most urgent then oldest; merged and canceled ones last, the latest first. */
+export function sortForWork<T extends SortRow>(rows: T[]): T[] {
   return [...rows].sort((a, b) => {
-    const am = a.status === 'merged' ? 1 : 0
-    const bm = b.status === 'merged' ? 1 : 0
+    const am = closed(a)
+    const bm = closed(b)
     if (am !== bm) return am - bm
-    if (am) return (b.mergedAt?.getTime() ?? 0) - (a.mergedAt?.getTime() ?? 0) || b.ticketNumber - a.ticketNumber
+    if (am) return closedAt(b) - closedAt(a) || b.ticketNumber - a.ticketNumber
     return (
       (PRIORITY_RANK[a.priority] ?? 2) - (PRIORITY_RANK[b.priority] ?? 2) ||
       a.receivedAt.getTime() - b.receivedAt.getTime() ||
