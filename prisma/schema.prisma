@@ -3608,3 +3608,59 @@ model DeliveryReceipt {
   @@unique([channel, sourceId])
   @@index([clientId, sentAt])
 }
+
+// -----------------------------------------------------------------------------
+// Pending builds: Genisys Hub Bot (Grok) -> Claude Code (docs/pending-builds/README.md)
+// -----------------------------------------------------------------------------
+
+/// A client request too heavy for Genisys Hub Bot's quick edits, queued for Claude Code
+/// (rules in src/lib/pending-builds-plan.ts, routes under /api/pending-builds). Genisys Hub Bot
+/// writes the request. Claude picks entries up only when Alex starts it by hand (nothing
+/// automatic, weekly or cron), opens a PR in repoUrl, posts back here, and never merges
+/// without Alex's say-so. BILLING RULE: Alex's Claude Max plan only. Nothing here, or added
+/// for it, calls the Anthropic API or uses API keys or API credits.
+model PendingBuild {
+  id           String    @id @default(cuid())
+  /// The ticket number, shown as #001, #002...: the database gives the next one and never reuses one.
+  ticketNumber Int       @unique @default(autoincrement())
+  clientName   String
+  /// https://github.com/<owner>/<repo>: where the PR goes.
+  repoUrl      String
+  /// What was asked for, in plain words.
+  request      String    @db.Text
+  /// The client's exact words, when Genisys Hub Bot has them.
+  clientQuote  String?   @db.Text
+  /// low | normal | high | urgent
+  priority     String    @default("normal")
+  /// When the request came in. Stored in UTC; the API also gives it in ET.
+  receivedAt   DateTime  @default(now())
+  /// pending | in_progress | built (PR open, waiting for Alex) | merged | blocked |
+  /// canceled (withdrawn by Genisys Hub Bot; Claude skips it)
+  status       String    @default("pending")
+  /// Why Genisys Hub Bot canceled it. Only with status canceled; cleared when it's reopened.
+  cancelReason String?   @db.Text
+
+  // Claude's status back.
+  /// What Claude built, in plain words.
+  builtSummary String?   @db.Text
+  /// The pull request: https://github.com/<owner>/<repo>/pull/<n>.
+  prUrl        String?
+  /// Merged yes/no, and when. Only Alex decides a merge.
+  merged       Boolean   @default(false)
+  mergedAt     DateTime?
+  /// Blockers, or questions for Alex. Set back to null once answered.
+  blockers     String?   @db.Text
+  /// When Claude last posted back.
+  reportedAt   DateTime?
+
+  // Alex's replies, relayed by Genisys Hub Bot.
+  /// Alex's answers to Claude's blockers. Claude reads them when it picks the entry up.
+  answers      String?   @db.Text
+  /// When the answers were last written.
+  answeredAt   DateTime?
+
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([status, receivedAt])
+}
