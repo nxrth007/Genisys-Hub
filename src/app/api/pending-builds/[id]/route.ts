@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { queueAccess, requireStaff } from '@/lib/auth-helpers'
 import { prisma } from '@/lib/prisma'
-import { BILLING_RULE, DELETABLE_STATUSES, deleteRefusal, entryView, formatTicket, parseTicketRef, parseUpdate } from '@/lib/pending-builds-plan'
+import { BILLING_RULE, DELETABLE_STATUSES, deleteRefusal, entryView, formatTicket, parseUpdate } from '@/lib/pending-builds-plan'
+import { NOT_FOUND, findEntry } from '@/lib/pending-builds-server'
 
 /**
  * One pending build (docs/pending-builds/README.md), by ticket number ("7", "007", or "%23007" for
@@ -25,20 +26,6 @@ import { BILLING_RULE, DELETABLE_STATUSES, deleteRefusal, entryView, formatTicke
 export const dynamic = 'force-dynamic'
 
 type Ctx = { params: Promise<{ id: string }> }
-
-async function findEntry(ref: string) {
-  let raw = ref
-  try {
-    raw = decodeURIComponent(ref)
-  } catch {
-    // Not percent-encoded: use it as it came.
-  }
-  const ticket = parseTicketRef(raw)
-  if (ticket !== null) return prisma.pendingBuild.findUnique({ where: { ticketNumber: ticket } })
-  return prisma.pendingBuild.findUnique({ where: { id: raw.trim() } })
-}
-
-const NOT_FOUND = 'No pending build with that ticket number or id.'
 
 export async function GET(_req: NextRequest, ctx: Ctx) {
   const { denied } = await queueAccess()

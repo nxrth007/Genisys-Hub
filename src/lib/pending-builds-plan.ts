@@ -13,10 +13,11 @@
  *   worker-prompt.md), runs when Genisys Hub Bot fires its trigger: after it queues a request or
  *   passes on Alex's answer (Alex, 2026-12-02). Alex can also start a run by hand. The Hub itself
  *   never starts one: no cron, weekly or Render job here. A run claims one entry at a time
- *   (POST /api/pending-builds/claim), so two runs never build the same request, opens a PR in the
- *   entry's repo and posts back (PATCH /api/pending-builds/<ticket or id>): what it built, the PR
- *   link, and any blockers or questions. It never merges: Alex merges on GitHub, and the next run
- *   records it.
+ *   (POST /api/pending-builds/claim), so two runs never build the same request. It builds on the
+ *   site's files the Hub hands it, and the Hub commits the change and opens a PR in the entry's repo
+ *   with its own GitHub access (src/lib/pending-builds-git-plan.ts). The run posts back
+ *   (PATCH /api/pending-builds/<ticket or id>): what it built, the PR link, and any blockers or
+ *   questions. It never merges: Alex merges on GitHub, and the next run records it.
  * - The worker signs in with a queue-only sign-in (src/lib/claude-access-plan.ts). It reaches nothing
  *   but these routes, and here it may change only Claude's status back (WORKER_FIELDS).
  * - Genisys Hub Bot reads the entries (GET, ?since= for what Claude posted since its last look) to
@@ -31,7 +32,7 @@ export const BILLING_RULE =
   'Hard rule: pending builds run on Alex’s Claude Max plan only. No direct Anthropic API calls with API keys, no API credits, and no code, env vars or Render jobs that call the Anthropic API.'
 
 export const FLOW =
-  'Genisys Hub Bot queues client requests too heavy for a quick edit and fires Claude’s build worker, a Claude Code cloud task on Alex’s Max plan; Alex can also start a run by hand. The Hub itself never starts a run. Each run claims one request at a time (POST /api/pending-builds/claim), opens a PR in the entry’s repo, posts back on the entry, and never merges: Alex merges on GitHub, and the next run records it.'
+  'Genisys Hub Bot queues client requests too heavy for a quick edit and fires Claude’s build worker, a Claude Code cloud task on Alex’s Max plan; Alex can also start a run by hand. The Hub itself never starts a run. Each run claims one request at a time (POST /api/pending-builds/claim) and builds it on the site’s files the Hub hands it; the Hub commits the change and opens a PR in the entry’s repo with its own GitHub access. The run posts back on the entry and never merges: Alex merges on GitHub, and the next run records it.'
 
 export const STATUSES = ['pending', 'in_progress', 'built', 'merged', 'blocked', 'canceled'] as const
 export type BuildStatus = (typeof STATUSES)[number]

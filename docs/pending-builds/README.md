@@ -16,14 +16,16 @@
    trigger, and Alex can start it by hand (Run now). **The Hub itself never starts a run**: no cron,
    weekly job, Render job or scheduler here, and the trigger's address and token live only in
    Genisys Hub Bot.
-3. **Each run records merges first**: for every `built` entry whose PR Alex has merged on GitHub, it
-   posts `merged: true` with the merge time. A PR closed without merging becomes `blocked`, with the
-   question for Alex.
+3. **Each run records merges first** (`POST /api/pending-builds/merges`): the Hub reads every
+   `built` entry's PR on GitHub. A merged one becomes `merged`, with the merge time; one closed
+   without merging becomes `blocked`, with the question for Alex.
 4. **Then it claims requests one at a time**: `POST /api/pending-builds/claim` moves the next
    `pending` request (most urgent, then oldest) to `in_progress` in one step only one run can win,
-   so two runs never build the same request. For each, it opens a PR in the entry's `repoUrl`
-   against that repo's default branch, then posts back (`PATCH /api/pending-builds/<ticket>`):
-   `built` with what it built and the PR link, or `blocked` with the question for Alex.
+   so two runs never build the same request. For each, it gets the site's files from the Hub,
+   makes the change, and sends the changed files back; the Hub commits them and opens a PR in the
+   entry's `repoUrl` against that repo's default branch (see The Hub's GitHub part). Then it posts
+   back (`PATCH /api/pending-builds/<ticket>`): `built` with what it built and the PR link, or
+   `blocked` with the question for Alex.
 5. **Questions go through Genisys Hub Bot.** It passes Claude's `blockers` to Alex, writes Alex's
    reply in `answers` and puts the entry back to `pending` in the same PATCH, then starts the worker.
    The claim clears the old question; the worker reads `answers` and carries on, on the same PR
@@ -37,7 +39,11 @@
 
 - Table `PendingBuild` in `prisma/schema.prisma`, migration `20261202200000_pending_builds`.
 - Rules (checks, ticket numbers, the claim, ET times): `src/lib/pending-builds-plan.ts`, tested in `tests/pending-builds.test.mjs`.
-- Routes: `src/app/api/pending-builds/route.ts`, `[id]/route.ts` and `claim/route.ts`. Staff, or the build worker.
+- The Hub's GitHub part (branches, what a change may touch, merge records): `src/lib/pending-builds-git-plan.ts`,
+  tested in `tests/pending-builds-git.test.mjs`; `src/lib/pending-builds-server.ts`; the GitHub calls in
+  `src/lib/seo/github.ts` (`streamTarball`, `pullRequestsFromBranch`, `commitBuildChanges`), with the Vault's GitHub token.
+- Routes: `src/app/api/pending-builds/route.ts`, `[id]/route.ts`, `claim/route.ts`, `merges/route.ts`,
+  `[id]/repo/route.ts`, `[id]/repo/tarball/route.ts` and `[id]/changes/route.ts`. Staff, or the build worker.
 - Sign-ins (Settings → API tokens):
   - Genisys Hub Bot's **full access** acts as Alex.
   - The build worker's **pending builds only** sign-in (`src/lib/claude-access-plan.ts`) reaches
@@ -56,7 +62,7 @@
 |---|---|---|
 | `id`, `ticket` (`#001`), `ticketNumber` | the Hub | set on creation, never reused |
 | `clientName` | Genisys Hub Bot | the client's name |
-| `repoUrl` | Genisys Hub Bot | `https://github.com/<owner>/<repo>` (`owner/repo` works too) |
+| `repoUrl` | Genisys Hub Bot | the client's site repo: `https://github.com/nxrth007/<repo>` (`owner/repo` works too). The Hub builds only in client site repos (nxrth007's, never the Hub's own) |
 | `request` | Genisys Hub Bot | what was asked for, in plain words |
 | `clientQuote` | Genisys Hub Bot | the client's exact words, if it has them (optional) |
 | `priority` | Genisys Hub Bot | `low` / `normal` (default) / `high` / `urgent` |
@@ -77,6 +83,29 @@ Rules the API enforces:
 - `DELETE` works only on an entry Claude never posted on, still `pending` or `canceled`: a test or a mistake. Deleted ticket numbers aren't reused. A request the client takes back is `canceled`, not deleted, so there's a record.
 - Unknown fields are refused, so a typo can't be silently ignored.
 - A repeat of the same request within 10 minutes returns the first ticket (`duplicate: true`), unless that one was canceled.
+
+## The Hub's GitHub part
+
+The build worker has no GitHub access to the client repos (the cloud task's GitHub connection is
+another account's, and no repos are attached to it). The Hub does the GitHub part with the token the
+SEO engine already uses, so every client works, new ones included, with nothing to set up per client.
+Staff or the build worker, and only for an entry that is claimed (`in_progress`):
+
+| Route | What it does |
+|---|---|
+| `GET /api/pending-builds/<ticket>/repo` | Where to build: `repo`, `defaultBranch`, `branch`, `baseSha` (the commit to build on), `pullRequest` (the open one this build adds to, or null), `earlierPullRequests`, and the `tarball` link |
+| `GET /api/pending-builds/<ticket>/repo/tarball?sha=<baseSha>` | That commit's files, GitHub's gzipped tarball, streamed through |
+| `POST /api/pending-builds/<ticket>/changes` | `{ baseSha, title, body?, message?, files: [{ path, content (base64) }], deletes?: [paths] }` → one commit on the branch, then the PR against the default branch (or the open one). The PR link goes on the entry at once |
+| `POST /api/pending-builds/merges` | Reads every `built` entry's PR: merged → `merged`; closed without merging → `blocked`; open → left |
+
+What holds whatever a client's words say:
+- The repo is always the entry's `repoUrl`, and only a client site repo (nxrth007's, never the Hub's own).
+  Nothing in a request names another.
+- The branch is the Hub's pick: `claude/pending-build-<ticket>`, then `-2`, `-3`… once a PR from it was
+  merged or closed. Never the default branch; the branch is created or moved forward, never forced.
+- No change to `.github/` (GitHub Actions run on a push), `.git` paths or submodules. At most 100 files
+  and 5.5 MB per send; a bigger change goes in parts.
+- Nothing merges, closes or deletes a PR or a branch. Alex merges on GitHub.
 
 ## Genisys Hub Bot
 
@@ -125,5 +154,7 @@ curl -s -X POST "$WORKER_TRIGGER_URL" -H "Authorization: Bearer $WORKER_TRIGGER_
 Alex can press Run now on the task, or ask Claude Code on his computer to work the queue. That
 Claude follows [`worker-prompt.md`](worker-prompt.md)'s steps with `node scripts/hub.mjs` (Alex's
 full access) in place of the queue-only cookie: claim with
-`node scripts/hub.mjs POST /api/pending-builds/claim`, post back with `PATCH`. From PowerShell, put
-JSON in a file and pass `@file.json`, because PowerShell 5.1 strips the quotes inside JSON arguments.
+`node scripts/hub.mjs POST /api/pending-builds/claim`, post back with `PATCH`. For the site's files it
+can check out `baseSha` with Alex's own git access instead of the tarball; the change still goes
+through `POST …/changes`, so the PR comes out the same way. From PowerShell, put JSON in a file and
+pass `@file.json`, because PowerShell 5.1 strips the quotes inside JSON arguments.

@@ -3654,9 +3654,9 @@ model DeliveryReceipt {
 
 /// A client request too heavy for Genisys Hub Bot's quick edits, queued for Claude Code
 /// (rules in src/lib/pending-builds-plan.ts, routes under /api/pending-builds). Genisys Hub Bot
-/// writes the request. Claude picks entries up only when Alex starts it by hand (nothing
-/// automatic, weekly or cron), opens a PR in repoUrl, posts back here, and never merges
-/// without Alex's say-so. BILLING RULE: Alex's Claude Max plan only. Nothing here, or added
+/// writes the request and starts Claude's build worker (the Hub never starts it: no cron or job).
+/// The Hub commits the worker's change and opens a PR in repoUrl with its own GitHub access; the
+/// worker posts back here, and nothing merges without Alex. BILLING RULE: Alex's Claude Max plan only. Nothing here, or added
 /// for it, calls the Anthropic API or uses API keys or API credits.
 model PendingBuild {
   id           String    @id @default(cuid())

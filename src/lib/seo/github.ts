@@ -750,6 +750,9 @@ export async function getPullRequest(
   /** The commit the merge put on the base branch (squash, merge or last rebased commit); null until merged. */
   mergeCommitSha: string | null
   baseRef: string
+  headRef: string
+  /** When it was merged (ISO 8601); null until then. */
+  mergedAt: string | null
 }> {
   const pr = await get<RawPull>(`${repoPath(fullName)}/pulls/${Math.floor(n)}`)
   const merged = pr.merged ?? !!pr.merged_at
@@ -763,6 +766,8 @@ export async function getPullRequest(
     // On an open PR this is GitHub's test merge, which never lands anywhere.
     mergeCommitSha: merged ? (pr.merge_commit_sha ?? null) : null,
     baseRef: pr.base.ref,
+    headRef: pr.head.ref,
+    mergedAt: merged ? (pr.merged_at ?? null) : null,
   }
 }
 
@@ -861,4 +866,220 @@ export async function pushEmptyCommit(fullName: string, branch: string, message:
   })
   await request(`${repoPath(fullName)}/git/refs/heads/${encodeSegments(branch)}`, { method: 'PATCH', body: { sha: c.data.sha, force: false } })
   return c.data.sha
+}
+
+// ---------------------------------------------------------------------------
+// Claude's build worker (the pending-builds queue, docs/pending-builds/README.md)
+//
+// The worker is a Claude Code cloud task with no GitHub access to the client repos. The Hub does the
+// GitHub part for it with this token, and only this: it streams a commit's files out, lists a build
+// branch's pull requests, and commits the worker's changed files onto that ticket's
+// claude/pending-build-<n> branch (created, or moved forward, never forced) for a pull request. Merging
+// stays Alex's: nothing here merges, closes or deletes.
+// ---------------------------------------------------------------------------
+
+/** The only branches commitBuildChanges writes: claude/pending-build-<ticket>, or -2…-99 after it. */
+const BUILD_BRANCH_RE = /^claude\/pending-build-[1-9]\d{0,8}(?:-[1-9]\d?)?$/
+/** Who the build worker's commits say made them (the Hub's bot address, as the SEO engine's). */
+const BUILD_IDENTITY = { name: 'Genisys Build Worker', email: COMMIT_IDENTITY.email }
+/** Where GitHub sends a tarball download. The link carries its own short-lived token. */
+const TARBALL_ORIGIN = 'https://codeload.github.com'
+const TARBALL_TIMEOUT_MS = 180_000
+
+/** A change the build worker sent that the repo can't take: the route answers 400 with this message. */
+export class BuildRefusal extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'BuildRefusal'
+  }
+}
+
+/**
+ * A commit's files as GitHub's gzipped tarball, streamed through rather than held in the Hub's memory.
+ * Client site repos only. The Hub's token goes only to api.github.com; GitHub's download link
+ * (codeload.github.com) carries its own.
+ */
+export async function streamTarball(fullName: string, sha: string): Promise<{ body: ReadableStream<Uint8Array>; size: number | null }> {
+  if (!isClientRepo(fullName)) throw new BuildRefusal(`Refusing to read ${fullName}: the build worker gets only client site repos owned by ${CLIENT_OWNER}.`)
+  assertObjectId(sha)
+  const path = `${repoPath(fullName)}/tarball/${sha}`
+  const auth = await token()
+  let first: Response
+  try {
+    first = await fetch(toUrl(path), {
+      headers: { Authorization: `Bearer ${auth}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': API_VERSION, 'User-Agent': USER_AGENT },
+      redirect: 'manual',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    })
+  } catch (err) {
+    throw new GitHubError({ status: 0, method: 'GET', path, githubMessage: `network error (${err instanceof Error ? err.message : String(err)})` })
+  }
+  // GitHub answers with a redirect to the download; a 200 here would be the file itself.
+  if (first.ok && first.body) {
+    const size = Number(first.headers.get('content-length'))
+    return { body: first.body, size: Number.isFinite(size) && size > 0 ? size : null }
+  }
+  const location = first.headers.get('location')
+  if (first.status < 300 || first.status >= 400 || !location) {
+    const text = await first.text().catch(() => '')
+    throw new GitHubError({
+      status: first.status,
+      method: 'GET',
+      path,
+      githubMessage: githubMessage(text) ?? 'no download link',
+      acceptedPermissions: first.headers.get('x-accepted-github-permissions'),
+      hint: hintFor(first.status),
+    })
+  }
+  const link = new URL(location, API)
+  if (link.origin !== TARBALL_ORIGIN) throw new GitHubError({ status: first.status, method: 'GET', path, githubMessage: `the download link pointed at ${link.origin}, not ${TARBALL_ORIGIN}` })
+  let res: Response
+  try {
+    res = await fetch(link, { headers: { 'User-Agent': USER_AGENT }, cache: 'no-store', signal: AbortSignal.timeout(TARBALL_TIMEOUT_MS) })
+  } catch (err) {
+    throw new GitHubError({ status: 0, method: 'GET', path, githubMessage: `download failed (${err instanceof Error ? err.message : String(err)})` })
+  }
+  // Never echo the link: its query string is a token.
+  if (!res.ok || !res.body) throw new GitHubError({ status: res.status, method: 'GET', path, githubMessage: 'the download failed' })
+  const size = Number(res.headers.get('content-length'))
+  return { body: res.body, size: Number.isFinite(size) && size > 0 ? size : null }
+}
+
+/** Pull requests (open and closed) from `branch` in the repo itself, never a fork's, newest first. */
+export async function pullRequestsFromBranch(
+  fullName: string,
+  branch: string,
+): Promise<{ number: number; url: string; state: 'open' | 'closed'; merged: boolean; mergedAt: string | null; headRef: string; baseRef: string }[]> {
+  assertBranchName(branch)
+  const { owner } = splitRepo(fullName)
+  const list = await get<RawPull[]>(`${repoPath(fullName)}/pulls?state=all&head=${encodeURIComponent(`${owner}:${branch}`)}&per_page=50`)
+  return (list ?? [])
+    .map((p) => ({
+      number: p.number,
+      url: p.html_url,
+      state: p.state,
+      merged: !!p.merged_at,
+      mergedAt: p.merged_at ?? null,
+      headRef: p.head.ref,
+      baseRef: p.base.ref,
+    }))
+    .sort((a, b) => b.number - a.number)
+}
+
+type RawTreeEntry = { path: string; mode: string; type: string; sha: string }
+type TreeWrite = { path: string; mode: string; type: 'blob'; content?: string; sha?: string | null }
+
+/** The bytes as text when they are UTF-8 that survives a round trip (so it can go inline); null for anything else. */
+function utf8Text(bytes: Buffer): string | null {
+  if (bytes.includes(0)) return null
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+    return Buffer.from(text, 'utf8').equals(bytes) ? text : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * One commit of the build worker's changed files on its build branch, through the Git Data API: the
+ * tree of `baseSha` plus the files (a deleted path drops out) → a commit whose only parent is `baseSha`
+ * → the branch. `create` makes the branch, and GitHub refuses if it already exists; `advance` moves it
+ * forward from `baseSha` without force, so GitHub refuses if it moved on since. A file keeps its mode
+ * (an executable stays executable). A path that is a folder, a symlink or a submodule in `baseSha`, or
+ * runs through one, is refused; only files can be deleted. When the files already match, nothing is
+ * committed and `unchanged` is true.
+ */
+export async function commitBuildChanges(o: {
+  fullName: string
+  defaultBranch: string
+  branch: string
+  baseSha: string
+  mode: 'create' | 'advance'
+  files: { path: string; base64: string }[]
+  deletes: string[]
+  message: string
+}): Promise<{ commitSha: string; unchanged: boolean }> {
+  assertClientRepo(o.fullName)
+  assertBranchName(o.branch)
+  if (!BUILD_BRANCH_RE.test(o.branch) || o.branch === o.defaultBranch) {
+    throw new BuildRefusal(`Refusing to commit to ${o.branch}: the build worker's changes go only on claude/pending-build-<ticket> branches.`)
+  }
+  assertObjectId(o.baseSha)
+  if (!o.message.trim()) throw new BuildRefusal('A commit message is required.')
+  if (!o.files.length && !o.deletes.length) throw new BuildRefusal('No files to commit.')
+  const seen = new Set<string>()
+  for (const p of [...o.files.map((f) => f.path), ...o.deletes]) {
+    try {
+      assertWritablePath(p)
+    } catch (err) {
+      throw new BuildRefusal(err instanceof Error ? err.message : String(err))
+    }
+    if (/^\.github(?:\/|$)/i.test(p)) throw new BuildRefusal(`Refusing to change ${p}: GitHub Actions run on a push.`)
+    if (seen.has(p)) throw new BuildRefusal(`${p} appears twice in one commit.`)
+    seen.add(p)
+  }
+
+  const R = repoPath(o.fullName)
+  const base = await getCommitTree(o.fullName, o.baseSha)
+  const listed = await get<{ tree: RawTreeEntry[]; truncated: boolean }>(`${R}/git/trees/${base.treeSha}?recursive=1`)
+  if (listed.truncated) throw new BuildRefusal(`${o.fullName} is too big for GitHub to list in one go, so the Hub can't check the paths. This one is built by hand.`)
+  const byPath = new Map((listed.tree ?? []).map((e) => [e.path, e]))
+  const kind = (e: RawTreeEntry) => (e.type === 'tree' ? 'a folder' : e.type === 'commit' ? 'a submodule' : e.mode === '120000' ? 'a symlink' : 'a file')
+  const throughFile = (p: string) => {
+    const segs = p.split('/')
+    for (let i = 1; i < segs.length; i++) {
+      const parent = segs.slice(0, i).join('/')
+      const e = byPath.get(parent)
+      if (e && e.type !== 'tree') throw new BuildRefusal(`Can't write ${p}: ${parent} is ${kind(e)} in the repo, not a folder.`)
+    }
+  }
+
+  // Every path is checked before anything is written to GitHub.
+  const modes = new Map<string, string>()
+  for (const f of o.files) {
+    throughFile(f.path)
+    const e = byPath.get(f.path)
+    if (e && !(e.type === 'blob' && (e.mode === '100644' || e.mode === '100755'))) throw new BuildRefusal(`Can't write ${f.path}: it's ${kind(e)} in the repo.`)
+    modes.set(f.path, e?.mode === '100755' ? '100755' : '100644')
+  }
+  for (const p of o.deletes) {
+    const e = byPath.get(p)
+    if (!e) throw new BuildRefusal(`Can't delete ${p}: there's no file there.`)
+    if (e.type !== 'blob') throw new BuildRefusal(`Can't delete ${p}: it's ${kind(e)}. List the files to delete.`)
+  }
+
+  const tree: TreeWrite[] = []
+  for (const f of o.files) {
+    const mode = modes.get(f.path) as string
+    const text = utf8Text(Buffer.from(f.base64, 'base64'))
+    if (text !== null && text.length <= INLINE_CONTENT_MAX) {
+      tree.push({ path: f.path, mode, type: 'blob', content: text })
+    } else {
+      // Binary or large: its own blob, sent as the base64 it came in.
+      const blob = await request<{ sha: string }>(`${R}/git/blobs`, { method: 'POST', body: { content: f.base64, encoding: 'base64' } })
+      tree.push({ path: f.path, mode, type: 'blob', sha: blob.data.sha })
+    }
+  }
+  for (const p of o.deletes) {
+    // GitHub deletes a path when the tree entry's sha is null.
+    tree.push({ path: p, mode: (byPath.get(p) as RawTreeEntry).mode, type: 'blob', sha: null })
+  }
+
+  const newTree = await request<{ sha: string }>(`${R}/git/trees`, { method: 'POST', body: { base_tree: base.treeSha, tree } })
+  if (newTree.data.sha === base.treeSha) return { commitSha: base.sha, unchanged: true }
+
+  const who = { ...BUILD_IDENTITY, date: new Date().toISOString() }
+  const commit = await request<{ sha: string }>(`${R}/git/commits`, {
+    method: 'POST',
+    body: { message: o.message, tree: newTree.data.sha, parents: [base.sha], author: who, committer: who },
+  })
+  if (o.mode === 'create') {
+    // Creating a ref never overwrites: GitHub answers 422 if the branch exists.
+    await request(`${R}/git/refs`, { method: 'POST', body: { ref: `refs/heads/${o.branch}`, sha: commit.data.sha } })
+  } else {
+    // Forward only: GitHub answers 422 if the branch moved on from baseSha.
+    await request(`${R}/git/refs/heads/${encodeSegments(o.branch)}`, { method: 'PATCH', body: { sha: commit.data.sha, force: false } })
+  }
+  return { commitSha: commit.data.sha, unchanged: false }
 }
