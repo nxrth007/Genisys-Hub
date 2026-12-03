@@ -1,5 +1,5 @@
 {
-  "_example": "EXAMPLE ONLY. Not a real client, repo or request, and never in the queue. It shows one entry as GET /api/pending-builds returns it, after Claude posted back with a question and Genisys Hub Bot relayed Alex's answer. Real tickets start at #001.",
+  "_example": "EXAMPLE ONLY. Not a real client, repo or request, and never in the queue. It shows one entry as GET /api/pending-builds returns it, after Claude built it and asked a question, and Genisys Hub Bot relayed Alex's answer and put it back to pending. The next run's claim clears the question and carries on in the same PR. Real tickets start at #001.",
   "id": "example-not-a-real-entry",
   "ticket": "#000",
   "ticketNumber": 0,
@@ -10,7 +10,7 @@
   "priority": "normal",
   "receivedAt": "2026-12-02T20:15:00.000Z",
   "receivedAtEt": "Dec 2, 2026, 3:15 PM ET",
-  "status": "built",
+  "status": "pending",
   "cancelReason": null,
   "builtSummary": "Added a /financing page with the three plans as cards, a Financing link in the menu and footer, and a Get Pre-Qualified button that opens the quote form. Nothing else on the site changed.",
   "prUrl": "https://github.com/nxrth007/example-roofing-site/pull/1",

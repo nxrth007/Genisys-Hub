@@ -30,6 +30,56 @@ test('a Claude access row lets its sign-in in until it is revoked or its year is
   assert.equal(plan.claudeAccessOpen(row({ scope: 'read' }), now), false, 'an ordinary API token row never opens a sign-in')
   assert.equal(plan.claudeAccessOpen(null, now), false, 'the row is gone')
   assert.equal(plan.claudeAccessOpen(undefined, now), false)
+  assert.equal(plan.claudeAccessOpen(row({ scope: 'pending_builds' }), now), true, 'queue-only access opens a sign-in too')
+  assert.equal(plan.claudeAccessOpen(row({ scope: 'pending_builds', revokedAt: now }), now), false)
+})
+
+test('queue-only access (Claude’s build worker) reaches the pending-builds queue and nothing else', () => {
+  assert.equal(plan.QUEUE_ACCESS_SCOPE, 'pending_builds')
+  assert.notEqual(plan.QUEUE_WORKER_ROLE, 'admin')
+  assert.notEqual(plan.QUEUE_WORKER_ROLE, 'member')
+  for (const p of ['/api/pending-builds', '/api/pending-builds/7', '/api/pending-builds/claim']) assert.equal(plan.queueWorkerMayReach(p), true, p)
+  for (const p of ['/api/pending-builds-x', '/api/pendingbuilds', '/api/clients', '/api/admin/claude-access', '/api/admin/api-tokens', '/settings/api-tokens', '/', '/api/auth/session', '/api/hl/accounts']) {
+    assert.equal(plan.queueWorkerMayReach(p), false, p)
+  }
+  assert.equal(plan.queueAccessLabel(''), 'Claude build worker (pending builds only)')
+  assert.equal(plan.queueAccessLabel('  Build   worker '), 'Build worker')
+  assert.equal(plan.accessKind('claude_cli'), 'full access')
+  assert.equal(plan.accessKind('pending_builds'), 'pending builds only')
+  assert.equal(plan.accessKind('read'), 'frontend API token')
+  assert.equal(plan.QUEUE_ENV_VAR, 'GENISYS_HUB_QUEUE_TOKEN')
+  assert.match(source('src/app/settings/api-tokens/tokens-client.tsx'), /`\$\{QUEUE_ENV_VAR\}=\$\{d\.value\}`/, 'Settings copies the environment line')
+})
+
+test('a queue-only sign-in is never staff: its role is replaced on every request, and the middleware fences it in', () => {
+  const authTs = source('src/auth.ts')
+  const jwt = authTs.slice(authTs.indexOf('async jwt('), authTs.indexOf('async session('))
+  assert.match(jwt, /if \(!claudeAccessOpen\(row\)\) return null\s*queueOnly = row\?\.scope === QUEUE_ACCESS_SCOPE/)
+  const refresh = jwt.indexOf('token.role = fresh.role')
+  const override = jwt.indexOf('if (queueOnly) {')
+  assert.ok(refresh > 0 && override > refresh, 'after the refresh from the User row, so the admin’s role never carries over')
+  assert.match(jwt.slice(override), /^if \(queueOnly\) \{\s*token\.role = QUEUE_WORKER_ROLE/)
+
+  const mw = source('src/middleware.ts')
+  const fence = mw.indexOf('if (role === QUEUE_WORKER_ROLE) {')
+  assert.ok(fence > mw.indexOf('const role = '), 'checked once the role is known')
+  assert.ok(fence < mw.search(/if \(role === '/), 'before any other role’s rules')
+  assert.match(mw.slice(fence), /^if \(role === QUEUE_WORKER_ROLE\) \{\s*if \(queueWorkerMayReach\(pathname\)\) return NextResponse\.next\(\)\s*return NextResponse\.json\([^)]*\{ status: 403 \}\)/)
+
+  const helpers = source('src/lib/auth-helpers.ts')
+  const fn = (name) => helpers.slice(helpers.indexOf(`export async function ${name}(`)).split(/\r?\n\}\r?\n/)[0]
+  assert.match(fn('queueAccess'), /if \(role === QUEUE_WORKER_ROLE\) return \{ denied: null, worker: true \}/)
+  for (const name of ['requireStaff', 'requireAdmin']) assert.doesNotMatch(fn(name), /QUEUE_WORKER_ROLE/, `${name} refuses it like any other non-staff role`)
+})
+
+test('queue-only access is made like full access, with its own scope and role and no claim code', () => {
+  const lib = source('src/lib/claude-access.ts')
+  assert.match(lib, /scope: queue \? QUEUE_ACCESS_SCOPE : CLAUDE_ACCESS_SCOPE/)
+  assert.match(lib, /role: queue \? QUEUE_WORKER_ROLE : o\.user\.role/)
+  assert.match(lib, /claimCode: queue \? null : await holdForClaim\(cookie\)/, 'a claim would land in the full-access file on Alex’s computer')
+  const mint = source('src/app/api/admin/claude-access/route.ts')
+  assert.match(mint, /const queue = body\?\.kind === 'queue'/)
+  assert.match(mint, /label: queue \? queueAccessLabel\(typed\) : accessLabel\(/)
 })
 
 test('each full-access sign-in is named for its tool, so it can be revoked on its own', () => {

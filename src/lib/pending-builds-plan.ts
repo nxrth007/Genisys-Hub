@@ -9,14 +9,20 @@
  *
  * - Genisys Hub Bot is the filter. A client request too heavy for a quick endpoint-level edit
  *   becomes an entry (POST /api/pending-builds), with the next ticket number (#001, #002…).
- * - Claude picks entries up only when Alex starts it by hand, on Alex's own schedule: nothing
- *   automatic, weekly or cron. For each one it opens a PR in the entry's repo and posts back on the
- *   entry (PATCH /api/pending-builds/<ticket or id>): what it built, the PR link, merged yes/no
- *   with the date, and any blockers or questions. It never merges unless Alex says so.
+ * - Claude's build worker, a Claude Code cloud task on Alex's Max plan (docs/pending-builds/
+ *   worker-prompt.md), runs when Genisys Hub Bot fires its trigger: after it queues a request or
+ *   passes on Alex's answer (Alex, 2026-12-02). Alex can also start a run by hand. The Hub itself
+ *   never starts one: no cron, weekly or Render job here. A run claims one entry at a time
+ *   (POST /api/pending-builds/claim), so two runs never build the same request, opens a PR in the
+ *   entry's repo and posts back (PATCH /api/pending-builds/<ticket or id>): what it built, the PR
+ *   link, and any blockers or questions. It never merges: Alex merges on GitHub, and the next run
+ *   records it.
+ * - The worker signs in with a queue-only sign-in (src/lib/claude-access-plan.ts). It reaches nothing
+ *   but these routes, and here it may change only Claude's status back (WORKER_FIELDS).
  * - Genisys Hub Bot reads the entries (GET, ?since= for what Claude posted since its last look) to
- *   report back to Alex. It writes Alex's replies to Claude's questions in `answers`, cancels a
- *   request the client takes back (status canceled), and may delete an entry Claude never touched
- *   (a test, or a mistake).
+ *   report back to Alex. It writes Alex's replies to Claude's questions in `answers` and puts the
+ *   entry back to pending, cancels a request the client takes back (status canceled), and may delete
+ *   an entry Claude never touched (a test, or a mistake).
  *
  * Pure: the tests load it.
  */
@@ -25,7 +31,7 @@ export const BILLING_RULE =
   'Hard rule: pending builds run on Alex’s Claude Max plan only. No direct Anthropic API calls with API keys, no API credits, and no code, env vars or Render jobs that call the Anthropic API.'
 
 export const FLOW =
-  'Genisys Hub Bot queues client requests too heavy for a quick edit. Claude picks them up only when Alex starts it by hand (nothing automatic, weekly or cron), opens a PR in the entry’s repo, posts back on the entry, and never merges unless Alex says so.'
+  'Genisys Hub Bot queues client requests too heavy for a quick edit and fires Claude’s build worker, a Claude Code cloud task on Alex’s Max plan; Alex can also start a run by hand. The Hub itself never starts a run. Each run claims one request at a time (POST /api/pending-builds/claim), opens a PR in the entry’s repo, posts back on the entry, and never merges: Alex merges on GitHub, and the next run records it.'
 
 export const STATUSES = ['pending', 'in_progress', 'built', 'merged', 'blocked', 'canceled'] as const
 export type BuildStatus = (typeof STATUSES)[number]
@@ -55,6 +61,19 @@ export const ENTRY_FIELDS = ['clientName', 'repoUrl', 'request', 'clientQuote', 
 export const BOT_FIELDS = ['answers', 'cancelReason'] as const
 /** What Claude posts back on an entry. */
 export const STATUS_BACK_FIELDS = ['status', 'builtSummary', 'prUrl', 'merged', 'mergedAt', 'blockers'] as const
+/**
+ * All the build worker's queue-only sign-in may change: Claude's status back, with Claude's statuses.
+ * The bot's fields and Alex's answers stay theirs, so nothing a client writes can get the worker to
+ * forge an answer from Alex, rewrite a request or cancel one.
+ */
+export const WORKER_FIELDS: readonly string[] = STATUS_BACK_FIELDS
+/** The statuses the build worker sets by PATCH. A request goes in_progress only by being claimed. */
+export const WORKER_STATUSES: readonly string[] = ['built', 'merged', 'blocked']
+/**
+ * The entries the build worker posts on: the one it claimed (in_progress), and one waiting for Alex's
+ * merge (built), to record the merge or say its PR was closed. A pending one is claimed first.
+ */
+export const WORKER_POSTS_ON: readonly string[] = ['in_progress', 'built']
 /** Claude's fields besides status: any of them stamps reportedAt. */
 const CLAUDE_FIELDS = ['builtSummary', 'prUrl', 'merged', 'mergedAt', 'blockers']
 
@@ -349,13 +368,25 @@ export type EntryChange = {
  * is status merged, with a date and the PR link); blocked says what's in the way; a canceled request
  * takes no more work until it's reopened. Claude's statuses and fields stamp reportedAt, so the bot
  * can tell there's news; the bot's own changes never do.
+ *
+ * `worker`: the change comes from the build worker's queue-only sign-in, which may send only
+ * WORKER_FIELDS with WORKER_STATUSES, only on WORKER_POSTS_ON entries, and starts a request by
+ * claiming it, never by PATCH.
  */
-export function parseUpdate(body: unknown, current: EntryState, now: Date = new Date()): Result<EntryChange> {
+export function parseUpdate(body: unknown, current: EntryState, now: Date = new Date(), opts: { worker?: boolean } = {}): Result<EntryChange> {
   if (!isObject(body)) return fail('Send a JSON object.')
   const allowed = [...ENTRY_FIELDS, ...BOT_FIELDS, ...STATUS_BACK_FIELDS]
   const extra = unknownFields(body, allowed)
   if (extra) return fail(extra)
   if (!Object.keys(body).length) return fail(`Nothing to change. Fields: ${allowed.join(', ')}.`)
+  if (opts.worker) {
+    const notTheirs = Object.keys(body).filter((k) => !WORKER_FIELDS.includes(k))
+    if (notTheirs.length) return fail(`The build worker’s sign-in can’t change ${notTheirs.join(', ')}. It posts back only ${WORKER_FIELDS.join(', ')}.`)
+    if (current.status === 'pending') return fail(`${CLAIM_FIRST} Claim it first (POST /api/pending-builds/claim).`)
+    if (!WORKER_POSTS_ON.includes(current.status)) {
+      return fail(`The build worker posts only on a request it claimed (in_progress) or one waiting for Alex’s merge (built). This one is ${current.status}.`)
+    }
+  }
   const has = (k: string) => Object.prototype.hasOwnProperty.call(body, k)
   const change: EntryChange = {}
 
@@ -409,6 +440,13 @@ export function parseUpdate(body: unknown, current: EntryState, now: Date = new 
   if (has('status')) {
     const s = normalizeStatus(body.status)
     if (!s) return fail(`status must be ${STATUSES.join(', ')}.`)
+    if (opts.worker && !WORKER_STATUSES.includes(s)) {
+      return fail(
+        s === 'in_progress'
+          ? `${CLAIM_FIRST} A request goes in_progress only by being claimed (POST /api/pending-builds/claim).`
+          : `The build worker’s sign-in can’t set status ${s}. It sets ${WORKER_STATUSES.join(', ')}.`,
+      )
+    }
     status = s
   }
   if (has('builtSummary')) {
@@ -502,6 +540,47 @@ export function deleteRefusal(row: { status: string; reportedAt: Date | null }):
   if (row.reportedAt) return 'Claude has already posted on this entry, so it stays. Set status canceled (with a cancelReason) instead.'
   if (!(DELETABLE_STATUSES as string[]).includes(row.status)) return `Only a pending or canceled entry can be deleted; this one is ${row.status}.`
   return null
+}
+
+// ---------------------------------------------------------------------------
+// Claiming: how a run takes a request (POST /api/pending-builds/claim)
+// ---------------------------------------------------------------------------
+
+/** How many times "claim the next one" tries again when another run takes that entry first. */
+export const CLAIM_ATTEMPTS = 5
+
+/** Why the worker claims instead of setting in_progress itself. */
+const CLAIM_FIRST = 'Two runs must never take the same request.'
+
+/** The claim's body: nothing (the next request in work order) or { ticket } for one request. */
+export function parseClaim(body: unknown): Result<{ ticket: number | null }> {
+  if (body === null || body === undefined) return { ok: true, data: { ticket: null } }
+  if (!isObject(body)) return fail('Send nothing to claim the next request, or {"ticket":"7"} to claim that one.')
+  const extra = unknownFields(body, ['ticket'])
+  if (extra) return fail(extra)
+  const raw = body.ticket
+  if (raw === undefined || raw === null || raw === '') return { ok: true, data: { ticket: null } }
+  const ticket = typeof raw === 'number' ? (Number.isInteger(raw) && raw >= 1 ? raw : null) : typeof raw === 'string' ? parseTicketRef(raw) : null
+  return ticket ? { ok: true, data: { ticket } } : fail('ticket must be a ticket number, like "7" or "#007".')
+}
+
+/**
+ * What a claim writes, only onto a pending entry: Claude has started it (news for the bot), and the
+ * question Alex has answered is cleared, so the bot doesn't pass it on again.
+ */
+export function claimChange(now: Date): { status: BuildStatus; blockers: null; reportedAt: Date } {
+  return { status: 'in_progress', blockers: null, reportedAt: now }
+}
+
+/** Why a ticket can't be claimed: only a pending entry can. */
+export function claimRefusal(row: { ticketNumber: number; status: string; cancelReason?: string | null }): string {
+  const t = formatTicket(row.ticketNumber)
+  if (row.status === 'in_progress') return `${t} is already in progress: another run has it.`
+  if (row.status === 'canceled') {
+    const why = row.cancelReason ? ` (${row.cancelReason})` : ''
+    return `${t} was canceled${why}. Nothing is built on it unless it’s reopened with status pending.`
+  }
+  return `${t} is ${row.status}, not pending, so there’s nothing to claim. Genisys Hub Bot puts an entry back to pending when Alex answers its question.`
 }
 
 // ---------------------------------------------------------------------------

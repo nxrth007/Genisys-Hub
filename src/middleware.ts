@@ -12,6 +12,8 @@
  * - role=hl_user: a contractor on their own Genisys OS sub-account
  *   (src/lib/hl/member-access.ts): /genisys-os's day-to-day screens and the
  *   /api/hl routes that let them in (hlAccountGuard), nothing else.
+ * - role=pending_builds_worker: a queue-only sign-in for Claude's build worker
+ *   (src/lib/claude-access-plan.ts): /api/pending-builds and nothing else.
  * - role=member or admin: full Hub access. /agent/* still loads (staff can
  *   preview the agent UI for QA) but all non-admin routes under /admin/* are
  *   blocked for non-admins.
@@ -21,6 +23,7 @@
  */
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
+import { QUEUE_WORKER_ROLE, queueWorkerMayReach } from '@/lib/claude-access-plan'
 import { HL_MEMBER_ROLE, memberPagePath } from '@/lib/hl/member-access'
 
 const PUBLIC_PATHS = [
@@ -213,6 +216,13 @@ export default auth((req) => {
   }
 
   const role = (session.user as { role?: string } | undefined)?.role || 'member'
+
+  // A queue-only sign-in (Claude's build worker, src/lib/claude-access-plan.ts):
+  // the pending-builds queue's routes and nothing else, pages included.
+  if (role === QUEUE_WORKER_ROLE) {
+    if (queueWorkerMayReach(pathname)) return NextResponse.next()
+    return NextResponse.json({ error: 'forbidden: this sign-in reaches only /api/pending-builds' }, { status: 403 })
+  }
 
   // Pending/denied agents shouldn't be able to reach anything authenticated —
   // we block them up front and direct them to the appropriate screen.

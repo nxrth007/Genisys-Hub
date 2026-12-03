@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto'
 import { encode } from 'next-auth/jwt'
 import { prisma } from '@/lib/prisma'
-import { CLAIM_ALPHABET, CLAIM_MINUTES, CLAUDE_ACCESS_DAYS, CLAUDE_ACCESS_SCOPE } from '@/lib/claude-access-plan'
+import { CLAIM_ALPHABET, CLAIM_MINUTES, CLAUDE_ACCESS_DAYS, CLAUDE_ACCESS_SCOPE, QUEUE_ACCESS_SCOPE, QUEUE_WORKER_ROLE } from '@/lib/claude-access-plan'
 
 const CLAIM_PREFIX = 'claude.claim:'
 /** Claims are kept under a hash of the code, so the table never holds a usable code. */
@@ -56,24 +56,30 @@ export async function claimClaudeAccess(code: string): Promise<string | null> {
  * Mint Claude access for the admin asking (src/lib/claude-access-plan.ts says what it is): a row in
  * the API tokens list, and a session token sealed with the Hub's own AUTH_SECRET for `cookieName`,
  * carrying the admin's identity and the row's id (`claudeAccess`). Returned once, as the whole
- * cookie ("name=value"); only the row is kept.
+ * cookie ("name=value") and its value alone; only the row is kept.
+ *
+ * `kind: 'queue'` is the build worker's queue-only sign-in: its own scope, so the sign-in check gives
+ * it QUEUE_WORKER_ROLE on every request whatever the admin's role, and no claim code. A claim saves
+ * into the full-access file on Alex's computer, and this one goes into the worker's environment.
  */
 export async function mintClaudeAccess(o: {
   user: { id: string; name: string | null; email: string; role: string }
   cookieName: string
   label: string
-}): Promise<{ cookie: string; claimCode: string; id: string; expiresAt: Date }> {
+  kind?: 'full' | 'queue'
+}): Promise<{ cookie: string; value: string; claimCode: string | null; id: string; expiresAt: Date }> {
   // Exactly as Auth.js reads it (next-auth/lib/env.js), untrimmed, or the Hub couldn't open its own seal.
   const secret = process.env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET
   if (!secret) throw new Error('The Hub has no AUTH_SECRET, so it cannot make a sign-in.')
+  const queue = o.kind === 'queue'
   const expiresAt = new Date(Date.now() + CLAUDE_ACCESS_DAYS * 86_400_000)
   const row = await prisma.apiToken.create({
     data: {
       name: o.label,
       // The row is found by id from inside the sign-in; this hash only fills the unique column (no one holds its plaintext).
       tokenHash: createHash('sha256').update(randomBytes(32)).digest('hex'),
-      prefix: 'claude',
-      scope: CLAUDE_ACCESS_SCOPE,
+      prefix: queue ? 'queue' : 'claude',
+      scope: queue ? QUEUE_ACCESS_SCOPE : CLAUDE_ACCESS_SCOPE,
       createdById: o.user.id,
       expiresAt,
     },
@@ -84,7 +90,7 @@ export async function mintClaudeAccess(o: {
       id: o.user.id,
       name: o.user.name,
       email: o.user.email,
-      role: o.user.role,
+      role: queue ? QUEUE_WORKER_ROLE : o.user.role,
       clientId: null,
       mustChangePassword: false,
       claudeAccess: row.id,
@@ -94,5 +100,5 @@ export async function mintClaudeAccess(o: {
     maxAge: CLAUDE_ACCESS_DAYS * 86_400,
   })
   const cookie = `${o.cookieName}=${value}`
-  return { cookie, claimCode: await holdForClaim(cookie), id: row.id, expiresAt }
+  return { cookie, value, claimCode: queue ? null : await holdForClaim(cookie), id: row.id, expiresAt }
 }

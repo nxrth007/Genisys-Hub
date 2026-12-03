@@ -7,6 +7,7 @@
 
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
+import { QUEUE_WORKER_ROLE } from '@/lib/claude-access-plan'
 
 export type SessionUserShape = {
   id?: string
@@ -33,6 +34,25 @@ export async function requireStaff(): Promise<NextResponse | null> {
     return NextResponse.json({ error: 'forbidden' }, { status: 403 })
   }
   return null
+}
+
+/**
+ * The pending-builds queue's reading and posting-back routes: staff, or the
+ * queue-only sign-in of Claude's build worker (src/lib/claude-access-plan.ts),
+ * which reaches nothing else. `worker` says which, so a route can hold the
+ * worker to Claude's own fields. requireStaff and requireAdmin refuse it.
+ */
+export async function queueAccess(): Promise<{ denied: NextResponse | null; worker: boolean }> {
+  const session = await auth()
+  if (!session?.user?.id) {
+    return { denied: NextResponse.json({ error: 'unauthorized' }, { status: 401 }), worker: false }
+  }
+  const role = (session.user as SessionUserShape).role
+  if (role === QUEUE_WORKER_ROLE) return { denied: null, worker: true }
+  if (role !== 'admin' && role !== 'member') {
+    return { denied: NextResponse.json({ error: 'forbidden' }, { status: 403 }), worker: false }
+  }
+  return { denied: null, worker: false }
 }
 
 /**

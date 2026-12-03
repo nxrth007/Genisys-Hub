@@ -25,7 +25,7 @@ import { PrismaAdapter } from '@auth/prisma-adapter'
 import bcrypt from 'bcryptjs'
 import { prisma } from '@/lib/prisma'
 import { checkRateLimit, clientIp } from '@/lib/rate-limit'
-import { claudeAccessOpen } from '@/lib/claude-access-plan'
+import { QUEUE_ACCESS_SCOPE, QUEUE_WORKER_ROLE, claudeAccessOpen } from '@/lib/claude-access-plan'
 
 declare module 'next-auth' {
   interface Session {
@@ -238,10 +238,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       // Settings → API tokens for Claude Code on Alex's computer. Its row in
       // that list is read on every request, so Revoke (or its date passing)
       // ends it at once.
+      let queueOnly = false
       if (token.claudeAccess) {
         const id = String(token.claudeAccess)
         const row = await prisma.apiToken.findUnique({ where: { id }, select: { scope: true, revokedAt: true, expiresAt: true, lastUsedAt: true } })
         if (!claudeAccessOpen(row)) return null
+        queueOnly = row?.scope === QUEUE_ACCESS_SCOPE
         if (!row?.lastUsedAt || Date.now() - row.lastUsedAt.getTime() > 10 * 60_000) {
           void prisma.apiToken.update({ where: { id }, data: { lastUsedAt: new Date() } }).catch(() => {})
         }
@@ -272,6 +274,15 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.role = fresh.role
         token.clientId = fresh.clientId
         token.mustChangePassword = fresh.mustChangePassword
+      }
+      // A queue-only sign-in (Claude's build worker) is never staff, whatever
+      // its admin's role: every staff and admin check refuses it, and the
+      // middleware keeps it to /api/pending-builds. Set after the refresh
+      // above, on every request, so the admin's role never carries over.
+      if (queueOnly) {
+        token.role = QUEUE_WORKER_ROLE
+        token.clientId = null
+        token.mustChangePassword = false
       }
       return token
     },

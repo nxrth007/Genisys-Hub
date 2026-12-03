@@ -1,24 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { requireStaff } from '@/lib/auth-helpers'
+import { queueAccess, requireStaff } from '@/lib/auth-helpers'
 import { prisma } from '@/lib/prisma'
 import { BILLING_RULE, DELETABLE_STATUSES, deleteRefusal, entryView, formatTicket, parseTicketRef, parseUpdate } from '@/lib/pending-builds-plan'
 
 /**
  * One pending build (docs/pending-builds/README.md), by ticket number ("7", "007", or "%23007" for
- * "#007") or by id. Staff only: Genisys Hub Bot's and Claude's full-access sign-ins act as Alex.
- * Billing rule: Alex's Claude Max plan only; nothing here calls the Anthropic API.
+ * "#007") or by id. Genisys Hub Bot's full-access sign-in acts as Alex; Claude's build worker has a
+ * queue-only one. Billing rule: Alex's Claude Max plan only; nothing here calls the Anthropic API.
  *
- * GET — the entry.
+ * GET — the entry. Staff or the build worker.
  *
  * PATCH — Claude posts back: { status?, builtSummary?, prUrl?, merged?, mergedAt?, blockers? }.
  * Genisys Hub Bot corrects its own fields ({ clientName?, repoUrl?, request?, clientQuote?, priority?,
- * receivedAt? }), relays Alex's replies ({ answers }), cancels a request the client took back
- * ({ status: 'canceled', cancelReason? }) or reopens one ({ status: 'pending' }). merged: true sets
- * status merged (and needs the PR link); blocked needs blockers; a canceled request takes no more work
- * until it's reopened. Claude never merges unless Alex says so: merged only records what happened.
+ * receivedAt? }), relays Alex's replies with the entry back to pending ({ answers, status: 'pending' }),
+ * cancels a request the client took back ({ status: 'canceled', cancelReason? }) or reopens one
+ * ({ status: 'pending' }). merged: true sets status merged (and needs the PR link); blocked needs
+ * blockers; a canceled request takes no more work until it's reopened. Claude never merges: merged only
+ * records Alex's merge on GitHub. The build worker's sign-in may send only Claude's fields, and starts a
+ * request by claiming it (POST /api/pending-builds/claim), never here.
  *
- * DELETE — only an entry Claude never posted on, still pending or canceled (a test, or a mistake);
- * 409 otherwise. A request the client takes back is canceled instead, so there's a record.
+ * DELETE — staff only. Only an entry Claude never posted on, still pending or canceled (a test, or a
+ * mistake); 409 otherwise. A request the client takes back is canceled instead, so there's a record.
  */
 export const dynamic = 'force-dynamic'
 
@@ -39,7 +41,7 @@ async function findEntry(ref: string) {
 const NOT_FOUND = 'No pending build with that ticket number or id.'
 
 export async function GET(_req: NextRequest, ctx: Ctx) {
-  const denied = await requireStaff()
+  const { denied } = await queueAccess()
   if (denied) return denied
   const row = await findEntry((await ctx.params).id)
   if (!row) return NextResponse.json({ error: NOT_FOUND }, { status: 404 })
@@ -47,13 +49,13 @@ export async function GET(_req: NextRequest, ctx: Ctx) {
 }
 
 export async function PATCH(req: NextRequest, ctx: Ctx) {
-  const denied = await requireStaff()
+  const { denied, worker } = await queueAccess()
   if (denied) return denied
   const row = await findEntry((await ctx.params).id)
   if (!row) return NextResponse.json({ error: NOT_FOUND }, { status: 404 })
 
   const body = await req.json().catch(() => null)
-  const parsed = parseUpdate(body, row)
+  const parsed = parseUpdate(body, row, new Date(), { worker })
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 })
 
   const updated = await prisma.pendingBuild.update({ where: { id: row.id }, data: parsed.data })

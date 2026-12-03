@@ -6,14 +6,17 @@ import {
   AlertCircle,
   Check,
   Copy,
+  Eye,
+  EyeOff,
   KeyRound,
+  ListChecks,
   Loader2,
   Plus,
   Trash2,
   X,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { SAVE_COMMAND } from '@/lib/claude-access-plan'
+import { QUEUE_ENV_VAR, SAVE_COMMAND, accessKind } from '@/lib/claude-access-plan'
 
 type Token = {
   id: string
@@ -109,6 +112,44 @@ export function ApiTokensClient() {
       queryClient.invalidateQueries({ queryKey: ['api-tokens'] })
     },
     onError: (e) => setError(e instanceof Error ? e.message : 'Could not make Claude access'),
+  })
+
+  // Queue-only access (src/lib/claude-access-plan.ts) for Claude's build worker, a cloud task: copied as
+  // the whole environment line, with Show for browsers that won't let the page copy. Gone after Done.
+  const [queue, setQueue] = useState<{ line: string; cookieName: string } | null>(null)
+  const [queueName, setQueueName] = useState('')
+  const [queueCopied, setQueueCopied] = useState(false)
+  const [queueShown, setQueueShown] = useState(false)
+  const copyQueue = async (line: string) => {
+    try {
+      await navigator.clipboard.writeText(line)
+      setQueueCopied(true)
+    } catch {
+      setQueueCopied(false)
+    }
+  }
+  const makeQueue = useMutation({
+    mutationFn: async () => {
+      const res = await fetch('/api/admin/claude-access', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: queueName, kind: 'queue' }),
+      })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(d.error || 'Could not make queue-only access')
+      return d as { value: string; cookieName: string }
+    },
+    onSuccess: async (d) => {
+      const line = `${QUEUE_ENV_VAR}=${d.value}`
+      setQueue({ line, cookieName: d.cookieName })
+      setQueueShown(false)
+      setQueueCopied(false)
+      setQueueName('')
+      setError(null)
+      await copyQueue(line)
+      queryClient.invalidateQueries({ queryKey: ['api-tokens'] })
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : 'Could not make queue-only access'),
   })
 
   const revoke = useMutation({
@@ -265,6 +306,87 @@ export function ApiTokensClient() {
         )}
       </div>
 
+      {/* Queue-only access: Claude's build worker, nothing but the pending-builds queue */}
+      <div className="rounded-xl border border-border bg-card p-4 shadow-soft">
+        <p className="eyebrow text-muted-foreground">Pending builds only (Claude&apos;s build worker)</p>
+        <p className="mt-2 text-sm text-muted-foreground">
+          For the cloud task Genisys Hub Bot starts to build client requests. It reaches only the pending-builds
+          queue: it reads the requests, claims one, and posts back what it built. Nothing else in the Hub, and it
+          can&apos;t queue, cancel or delete a request or write your answers. It lasts a year, and Revoke in the list
+          below ends it at once.
+        </p>
+        {queue ? (
+          <div className="mt-3 flex flex-col gap-2">
+            <p className="flex items-center gap-2 text-sm font-semibold text-primary">
+              <Check className="h-4 w-4" />
+              {`${queueCopied ? 'Made and copied.' : 'Made.'} Add it to the task’s cloud environment as its own line:`}
+            </p>
+            <code className="self-start rounded-xl border border-border bg-surface-muted px-3 py-2 font-mono text-xs">
+              {QUEUE_ENV_VAR}=…
+            </code>
+            <p className="text-xs text-muted-foreground">
+              {queueCopied
+                ? 'The whole line is on your clipboard. '
+                : 'This browser won’t let the page copy (the Claude app’s own browser never does), so press Show and copy the line yourself. '}
+              The worker sends the value as the <span className="font-mono">{queue.cookieName}</span>{' '}
+              cookie. It can&apos;t be shown again after Done.
+            </p>
+            {queueShown && (
+              <textarea
+                readOnly
+                rows={4}
+                value={queue.line}
+                onFocus={(e) => e.currentTarget.select()}
+                className="w-full resize-none break-all rounded-xl border border-border bg-surface-muted p-3 font-mono text-[11px] leading-relaxed"
+              />
+            )}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => copyQueue(queue.line)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-foreground px-3 py-1.5 text-xs font-semibold text-primary-foreground transition hover:bg-foreground/90"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                Copy again
+              </button>
+              <button
+                type="button"
+                onClick={() => setQueueShown((s) => !s)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-foreground/85 transition hover:bg-muted"
+              >
+                {queueShown ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                {queueShown ? 'Hide' : 'Show'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setQueue(null)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-foreground/85 transition hover:bg-muted"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <input
+              className="min-w-[240px] flex-1 rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-primary focus:outline-none"
+              value={queueName}
+              onChange={(e) => setQueueName(e.target.value)}
+              placeholder="Name it (blank: Claude build worker)"
+            />
+            <button
+              type="button"
+              disabled={makeQueue.isPending}
+              onClick={() => makeQueue.mutate()}
+              className="inline-flex items-center gap-2 rounded-lg bg-foreground px-4 py-2 text-sm font-semibold text-primary-foreground shadow-soft transition hover:bg-foreground/90 disabled:opacity-50"
+            >
+              {makeQueue.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <ListChecks className="h-4 w-4" />}
+              Create queue-only access
+            </button>
+          </div>
+        )}
+      </div>
+
       {/* Create */}
       <div className="rounded-xl border border-border bg-card p-4 shadow-soft">
         <p className="eyebrow text-muted-foreground">
@@ -325,7 +447,7 @@ export function ApiTokensClient() {
                   )}
                 </p>
                 <p className="font-mono text-xs text-muted-foreground">
-                  {t.prefix}···· · last used {when(t.lastUsedAt)}
+                  {t.prefix}···· · {accessKind(t.scope)} · last used {when(t.lastUsedAt)}
                 </p>
               </div>
               {!t.revokedAt && (

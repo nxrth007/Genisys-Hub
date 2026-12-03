@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { requireStaff } from '@/lib/auth-helpers'
+import { queueAccess, requireStaff } from '@/lib/auth-helpers'
 import { prisma } from '@/lib/prisma'
 import { BILLING_RULE, DUPLICATE_MINUTES, FLOW, STATUS_MEANING, entryView, parseNewEntry, parseSince, parseStatusFilter, sortForWork } from '@/lib/pending-builds-plan'
 
 /**
  * Pending builds: the queue between Genisys Hub Bot (Grok) and Claude Code (docs/pending-builds/README.md,
- * rules in src/lib/pending-builds-plan.ts). Staff only. Genisys Hub Bot's and Claude's full-access
- * sign-ins (Settings → API tokens) act as Alex, so both reach it with their session cookie.
+ * rules in src/lib/pending-builds-plan.ts). Genisys Hub Bot's full-access sign-in (Settings → API
+ * tokens) acts as Alex. Claude's build worker uses a queue-only sign-in that reaches nothing but these
+ * routes, and here only reads, claims and posts back.
  *
  * Billing rule: Alex's Claude Max plan only. Nothing here calls the Anthropic API, and every answer
  * carries the rule, so neither bot can miss it.
@@ -14,8 +15,10 @@ import { BILLING_RULE, DUPLICATE_MINUTES, FLOW, STATUS_MEANING, entryView, parse
  * GET /api/pending-builds — every entry: open ones first (most urgent, then oldest), merged and
  * canceled ones last. ?status=pending,blocked narrows it. ?since=<time> keeps only the entries Claude
  * posted on since then (reportedAt), for the bot's "anything new?" look; "2026-12-02T09:00" is ET.
+ * Staff or the build worker.
  *
- * POST /api/pending-builds — Genisys Hub Bot queues a request too heavy for a quick edit:
+ * POST /api/pending-builds — staff only (the worker can't queue requests). Genisys Hub Bot queues a
+ * request too heavy for a quick edit:
  * { clientName, repoUrl, request, clientQuote?, priority?, receivedAt? } → 201 { entry } with its
  * ticket (#001…), status pending. The same request again within 10 minutes (a retry) answers the first
  * entry with duplicate: true instead of making a second ticket, unless that one was canceled.
@@ -23,7 +26,7 @@ import { BILLING_RULE, DUPLICATE_MINUTES, FLOW, STATUS_MEANING, entryView, parse
 export const dynamic = 'force-dynamic'
 
 export async function GET(req: NextRequest) {
-  const denied = await requireStaff()
+  const { denied } = await queueAccess()
   if (denied) return denied
 
   const raw = req.nextUrl.searchParams.get('status')
