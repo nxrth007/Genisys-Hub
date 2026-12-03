@@ -3036,9 +3036,48 @@ model HlFormSubmission {
   pageUrl   String?
   ip        String?
   createdAt DateTime   @default(now())
+  /// screening | held | delivered. Only a delivered one became a lead (a contact, an inbox line, the
+  /// automations); a held one is a sales pitch or spam nobody was told about (src/lib/hl/form-screen.ts).
+  status      String    @default("delivered")
+  /// Why it was held or let through: ScreenRecord in src/lib/hl/form-screen-plan.ts.
+  screen      Json?
+  /// Set while a worker screens it; a stale one is picked up again by the scheduler.
+  claimedAt   DateTime?
+  /// The sender's phone (E.164) and email (Gmail dots and +tags off): the same sender on other clients' forms.
+  senderPhone String?
+  senderEmail String?
 
   @@index([formId, createdAt])
   @@index([accountId, createdAt])
+  @@index([status, createdAt])
+  @@index([senderPhone])
+  @@index([senderEmail])
+}
+
+/// The website-form spam screen's block and allow list (src/lib/hl/form-screen.ts), across every client's
+/// forms: a phone, an email or an email domain. Block rules are learned from submissions held for sure, or
+/// added by the team; allow rules come from the team delivering a held one.
+model HlSenderRule {
+  id           String    @id @default(cuid())
+  /// email | phone | domain
+  kind         String
+  /// E.164, an email with Gmail's dots and any +tag taken off, or a registrable domain ("acme.com").
+  value        String
+  /// block | allow
+  action       String    @default("block")
+  reason       String?
+  /// learned | team
+  source       String    @default("learned")
+  /// The submission it was learned from (or delivered on).
+  submissionId String?
+  createdBy    String?
+  /// Submissions it has decided since.
+  hits         Int       @default(0)
+  lastHitAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([kind, value])
 }
 
 /// An automation: a trigger, and the steps each contact it fires for goes through.

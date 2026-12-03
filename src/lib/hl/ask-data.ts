@@ -431,9 +431,9 @@ export async function activityStats(s: Scope, f: Record<string, unknown>) {
   const acct = s.accountId
   const msg = (where: Prisma.HlMessageWhereInput) => prisma.hlMessage.count({ where: { accountId: acct, createdAt: range, ...where } })
   const [leads, sources, forms, formNames, textsOut, textsIn, textsFailed, emailsOut, emailsIn, callsAnswered, callsMissed, booked, won, lost, newDeals] = await Promise.all([
-    prisma.hlContact.findMany({ where: { accountId: acct, createdAt: range }, select: { id: true, createdAt: true }, take: 2000 }),
-    prisma.hlContact.groupBy({ by: ['source'], where: { accountId: acct, createdAt: range }, _count: { _all: true } }),
-    prisma.hlFormSubmission.groupBy({ by: ['formId'], where: { accountId: acct, createdAt: range }, _count: { _all: true } }),
+    prisma.hlContact.findMany({ where: { accountId: acct, createdAt: range, NOT: { tags: { has: 'spam' } } }, select: { id: true, createdAt: true }, take: 2000 }),
+    prisma.hlContact.groupBy({ by: ['source'], where: { accountId: acct, createdAt: range, NOT: { tags: { has: 'spam' } } }, _count: { _all: true } }),
+    prisma.hlFormSubmission.groupBy({ by: ['formId'], where: { accountId: acct, createdAt: range, status: 'delivered' }, _count: { _all: true } }),
     prisma.hlForm.findMany({ where: { accountId: acct }, select: { id: true, name: true } }),
     msg({ channel: 'sms', direction: 'outbound', status: { notIn: ['failed', 'undelivered'] } }),
     msg({ channel: 'sms', direction: 'inbound' }),

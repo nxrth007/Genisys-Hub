@@ -1,6 +1,7 @@
 import { NextResponse, after } from 'next/server'
 import { checkRateLimit, clientIp } from '@/lib/rate-limit'
-import { fireFormTriggers, publicForm, submitForm } from '@/lib/hl/forms'
+import { publicForm, submitForm } from '@/lib/hl/forms'
+import { screenSubmission } from '@/lib/hl/form-screen'
 
 type Ctx = { params: Promise<{ formId: string }> }
 
@@ -8,7 +9,9 @@ type Ctx = { params: Promise<{ formId: string }> }
  * The public side of a Genisys OS form. Open to any website (CORS *) so a
  * client's Lovable site can post its own form here as well as embed ours.
  *   GET:  the form's fields and wording.
- *   POST: a submission (JSON or form-encoded). Rate-limited per IP.
+ *   POST: a submission (JSON or form-encoded). Rate-limited per IP. Stored and
+ *         thanked at once; then screened for sales pitches (src/lib/hl/form-screen.ts)
+ *         before the owner hears of it or any automation runs.
  */
 
 const CORS = {
@@ -49,7 +52,10 @@ export async function POST(req: Request, { params }: Ctx) {
   try {
     const r = await submitForm(formId, raw, { ip: ip ?? null, pageUrl })
     if (!r.ok) return NextResponse.json({ error: r.error, field: r.field }, { status: 400, headers: CORS })
-    after(() => fireFormTriggers(formId, r).catch((err) => console.error('[genisys-os] form automations failed:', err)))
+    // A sales pitch is held here; a customer becomes a lead (contact, inbox line, automations). Any a restart
+    // drops are picked up by the scheduler's minute (sweepScreening).
+    after(() => screenSubmission(r.submissionId).catch((err) => console.error('[genisys-os] form screen failed:', err)))
+    // The same thanks either way: a scalper can't tell they were held.
     return NextResponse.json({ ok: true, thankYou: r.thankYou }, { headers: CORS })
   } catch (err) {
     console.error('[genisys-os] form submit failed:', err)

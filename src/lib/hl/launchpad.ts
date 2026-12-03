@@ -20,7 +20,7 @@ export async function launchpad(accountId: string): Promise<{ items: LaunchItem[
   const [account, numbers, submissions, calls, workflows] = await Promise.all([
     prisma.hlAccount.findUnique({ where: { id: accountId }, select: { profile: true } }),
     prisma.hlPhoneNumber.findMany({ where: { accountId, status: 'active' }, orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }] }),
-    prisma.hlFormSubmission.count({ where: { accountId } }),
+    prisma.hlFormSubmission.count({ where: { accountId, status: 'delivered' } }),
     prisma.hlMessage.count({ where: { accountId, channel: 'call' } }),
     prisma.hlWorkflow.findMany({ where: { accountId }, select: { template: true, status: true } }),
   ])

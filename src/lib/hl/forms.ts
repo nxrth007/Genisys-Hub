@@ -3,6 +3,7 @@ import type { Prisma } from '@/generated/prisma/client'
 import { readProfile } from './accounts'
 import { fireTrigger } from './automation'
 import { logActivity, upsertContact } from './contacts'
+import { senderOf } from './form-screen-plan'
 import { ownLegalLinks, type OwnLegalLinks } from './legal-links'
 import { toE164 } from './phone'
 import { CONSENT_TEXT } from './templates'
@@ -11,7 +12,8 @@ import type { HlConsentBox, HlField, HlFormSettings } from './types'
 /**
  * Website forms and the chat widget, as the public sees them: the Hub serves
  * the form (embedded on the client's Lovable site in an iframe or the chat
- * bubble), and a submission becomes a contact, a conversation entry and the
+ * bubble), and a submission, once the spam screen lets it through
+ * (./form-screen.ts), becomes a contact, a conversation entry and the
  * matching automation.
  */
 
@@ -83,9 +85,13 @@ export async function publicForm(formId: string, shownOn?: string | null): Promi
   }
 }
 
-export type SubmitOutcome = { ok: true; thankYou: string; contactId: string; created: boolean; formKind: 'form' | 'chat'; accountId: string; answers: Record<string, string> } | { ok: false; error: string; field?: string }
+export type SubmitOutcome = { ok: true; thankYou: string; submissionId: string } | { ok: false; error: string; field?: string }
 
-/** Check and store a submission. Automations are fired separately (fireFormTriggers) so the visitor isn't kept waiting. */
+/**
+ * Check and store a submission. It waits as "screening" until the spam screen (./form-screen.ts, run right
+ * after the visitor is thanked) holds it as a sales pitch or delivers it (deliverSubmission): only then does
+ * it become a contact, an inbox line and the automations. The visitor is thanked the same either way.
+ */
 export async function submitForm(formId: string, raw: Record<string, unknown>, meta: { ip: string | null; pageUrl: string | null }): Promise<SubmitOutcome> {
   const form = await publicForm(formId)
   if (!form) return { ok: false, error: 'This form is no longer available.' }
@@ -109,44 +115,84 @@ export async function submitForm(formId: string, raw: Record<string, unknown>, m
   const emailKey = form.fields.find((f) => f.type === 'email')?.key
   if (!(phoneKey && answers[phoneKey]) && !(emailKey && answers[emailKey])) return { ok: false, error: 'Please leave a phone number or email so we can reach you.' }
 
+  const consentData = {
+    sms_consent: consent,
+    ...(form.settings.consents.some((c) => c.kind === 'marketing') ? { marketing_consent: marketingConsent } : {}),
+  }
+  // Who sent it, kept apart so the same sender on other clients' forms can be found.
+  const sender = senderOf(answers, form.fields)
+  const sub = await prisma.hlFormSubmission.create({
+    data: {
+      formId: form.id,
+      accountId: form.accountId,
+      data: { ...answers, ...consentData } as Prisma.InputJsonValue,
+      pageUrl: meta.pageUrl,
+      ip: meta.ip,
+      status: 'screening',
+      senderPhone: sender.phone,
+      senderEmail: sender.emailKey,
+    },
+    select: { id: true },
+  })
+  return { ok: true, thankYou: form.settings.thankYou || 'Thanks! We’ll be in touch shortly.', submissionId: sub.id }
+}
+
+/** A submission's answers by field key, without its consent ticks. */
+export function answersOf(data: unknown): Record<string, string> {
+  const d = data && typeof data === 'object' && !Array.isArray(data) ? (data as Record<string, unknown>) : {}
+  return Object.fromEntries(Object.entries(d).filter((e): e is [string, string] => typeof e[1] === 'string' && !!e[1].trim()))
+}
+
+/**
+ * Make a screened submission a lead, as every submission was before the screen: the contact, the inbox line
+ * (which buzzes the owner's phone) and the automations. Only the worker holding the claim delivers, once;
+ * false when another got there first. `note` adds a line under the answers (one the team let through late).
+ */
+export async function deliverSubmission(id: string, o: { claimedAt: Date; screen: Prisma.InputJsonValue; note?: string }): Promise<boolean> {
+  const sub = await prisma.hlFormSubmission.findUnique({ where: { id }, include: { form: { select: { name: true, kind: true, fields: true } } } })
+  if (!sub || sub.status !== 'screening' || sub.claimedAt?.getTime() !== o.claimedAt.getTime()) return false
+  const fields = asFields(sub.form.fields)
+  const answers = answersOf(sub.data)
+  const data = (sub.data ?? {}) as Record<string, unknown>
+  const consent = data.sms_consent === true
+  const marketingConsent = data.marketing_consent === true
+  const formKind = sub.form.kind === 'chat' ? 'chat' : 'form'
+  const phoneKey = fields.find((f) => f.type === 'phone')?.key
+  const emailKey = fields.find((f) => f.type === 'email')?.key
   const known = new Set(['full_name', 'first_name', 'last_name', phoneKey, emailKey])
   const extra = Object.fromEntries(Object.entries(answers).filter(([k]) => !known.has(k)))
-  const { contact, created } = await upsertContact(form.accountId, {
+  const { contact, created } = await upsertContact(sub.accountId, {
     fullName: answers.full_name ?? null,
     firstName: answers.first_name ?? null,
     lastName: answers.last_name ?? null,
     phone: phoneKey ? answers[phoneKey] : null,
     email: emailKey ? answers[emailKey] : null,
-    source: form.kind,
+    source: formKind,
     consent,
     marketingConsent,
     fields: extra,
     update: true,
   })
-  const consentData = {
-    sms_consent: consent,
-    ...(form.settings.consents.some((c) => c.kind === 'marketing') ? { marketing_consent: marketingConsent } : {}),
-  }
-  await prisma.hlFormSubmission.create({
-    data: { formId: form.id, accountId: form.accountId, contactId: contact.id, data: { ...answers, ...consentData } as Prisma.InputJsonValue, pageUrl: meta.pageUrl, ip: meta.ip },
+  const won = await prisma.hlFormSubmission.updateMany({
+    where: { id, status: 'screening', claimedAt: o.claimedAt },
+    data: { status: 'delivered', contactId: contact.id, screen: o.screen, claimedAt: null },
   })
-  const summary = form.fields
+  if (!won.count) return false
+  const summary = fields
     .filter((f) => answers[f.key])
     .map((f) => `${f.label}: ${answers[f.key]}`)
     .join('\n')
-  await logActivity(form.accountId, contact.id, `${form.kind === 'chat' ? 'Chat widget' : form.name}\n${summary}`, { formId: form.id, consent, marketingConsent, pageUrl: meta.pageUrl })
-  return {
-    ok: true,
-    thankYou: form.settings.thankYou || 'Thanks! We’ll be in touch shortly.',
-    contactId: contact.id,
-    created,
-    formKind: form.kind,
-    accountId: form.accountId,
-    answers,
-  }
+  await logActivity(sub.accountId, contact.id, `${formKind === 'chat' ? 'Chat widget' : sub.form.name}\n${summary}${o.note ? `\n\n${o.note}` : ''}`, {
+    formId: sub.formId,
+    consent,
+    marketingConsent,
+    pageUrl: sub.pageUrl,
+  })
+  await fireFormTriggers(sub.formId, { accountId: sub.accountId, contactId: contact.id, created, formKind, answers })
+  return true
 }
 
-export async function fireFormTriggers(formId: string, o: Extract<SubmitOutcome, { ok: true }>): Promise<void> {
+export async function fireFormTriggers(formId: string, o: { accountId: string; contactId: string; created: boolean; formKind: 'form' | 'chat'; answers: Record<string, string> }): Promise<void> {
   if (o.created) await fireTrigger(o.accountId, o.contactId, { type: 'contact_created', context: { form: o.answers } })
   await fireTrigger(o.accountId, o.contactId, { type: o.formKind === 'chat' ? 'chat_submitted' : 'form_submitted', formId, context: { form: o.answers, formId } })
 }

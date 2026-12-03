@@ -8,13 +8,22 @@ import { ArrowDown, ArrowUp, Plus, RefreshCw, Trash2, TriangleAlert } from 'luci
 import { cn } from '@/lib/utils'
 import { MARKETING_CONSENT_TEXT, SMS_CONSENT_TEXT } from '@/lib/hl/templates'
 import type { HlConsentBox, HlField, HlFieldType, HlFormSettings } from '@/lib/hl/types'
-import { Button, Card, ErrorNote, Field, Input, Select, Spinner, Tabs, Textarea, Toggle, fmtDateTime, hlFetch } from '@/components/genisys-os/ui'
+import { Badge, Button, Card, ErrorNote, Field, Input, Select, Spinner, Tabs, Textarea, Toggle, fmtDateTime, hlFetch } from '@/components/genisys-os/ui'
 import { confirmAction } from '@/components/genisys-os/confirm'
 import { BackLink } from '@/components/genisys-os/back-link'
 
 type FormDetail = {
   form: { id: string; name: string; kind: string; fields: HlField[]; settings: HlFormSettings & { consents: HlConsentBox[] } }
-  submissions: { id: string; createdAt: string; data: Record<string, unknown>; pageUrl: string | null; contact: { id: string; firstName: string | null; lastName: string | null } | null }[]
+  submissions: {
+    id: string
+    createdAt: string
+    data: Record<string, unknown>
+    pageUrl: string | null
+    contact: { id: string; firstName: string | null; lastName: string | null } | null
+    /** screening | held | delivered: the spam filter's (src/lib/hl/form-screen.ts). */
+    status: string
+    screen: { reason?: string; by?: string; releasedBy?: string; markedBy?: string } | null
+  }[]
   /** What blank settings fall back to. */
   defaults: { business: string; privacy: string | null; terms: string | null; fromProfile: { privacy: boolean; terms: boolean }; logo: string | null }
 }
@@ -95,6 +104,16 @@ function FormEditor({ accountId, formId, data }: { accountId: string; formId: st
       router.push(listHref)
     },
   })
+  // The spam filter: deliver one it held by mistake, or hold one that slipped through.
+  const spam = useMutation({
+    mutationFn: (json: { action: 'deliver' | 'spam'; id: string }) => hlFetch('/api/hl/spam', { method: 'POST', json }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['hl', 'form', accountId, formId] })
+      qc.invalidateQueries({ queryKey: ['hl', 'forms', accountId] })
+      qc.invalidateQueries({ queryKey: ['hl', 'spam'] })
+    },
+  })
+  const held = data.submissions.filter((s) => s.status === 'held').length
 
   const setField = (i: number, patch: Partial<HlField>) => setFields((fs) => fs.map((f, j) => (j === i ? { ...f, ...patch } : f)))
   const moveField = (i: number, d: -1 | 1) =>
@@ -122,8 +141,12 @@ function FormEditor({ accountId, formId, data }: { accountId: string; formId: st
           )}
         </div>
       </div>
-      <ErrorNote error={save.error || archive.error} />
-      <Tabs tabs={[...(imported ? [] : [{ key: 'build' as const, label: 'Build' }]), { key: 'submissions' as const, label: `Submissions (${data.submissions.length})` }]} value={tab} onChange={setTab} />
+      <ErrorNote error={save.error || archive.error || spam.error} />
+      <Tabs
+        tabs={[...(imported ? [] : [{ key: 'build' as const, label: 'Build' }]), { key: 'submissions' as const, label: `Submissions (${data.submissions.length - held}${held ? `, ${held} held` : ''})` }]}
+        value={tab}
+        onChange={setTab}
+      />
 
       {tab === 'build' ? (
         <div className="grid gap-5 lg:grid-cols-[1fr_420px]">
@@ -342,16 +365,56 @@ function FormEditor({ accountId, formId, data }: { accountId: string; formId: st
           ) : (
             <ul>
               {data.submissions.map((s) => (
-                <li key={s.id} className="border-b border-border px-5 py-3 last:border-0">
+                <li key={s.id} className={cn('border-b border-border px-5 py-3 last:border-0', s.status === 'held' && 'bg-muted/40')}>
                   <div className="flex items-center justify-between gap-3">
-                    {s.contact ? (
+                    {s.status === 'held' ? (
+                      <span className="flex min-w-0 items-center gap-2">
+                        <Badge color="amber">Held</Badge>
+                        <span className="truncate text-[13px] text-foreground/90">{s.screen?.reason ?? 'Held by the spam filter'}</span>
+                      </span>
+                    ) : s.status === 'screening' ? (
+                      <span className="flex items-center gap-2 text-[13px] text-muted-foreground">
+                        <Badge>Screening</Badge> Checking it for spam…
+                      </span>
+                    ) : s.contact ? (
                       <Link href={`/genisys-os/${accountId}/conversations?contact=${s.contact.id}`} className="text-[14px] font-semibold text-primary hover:underline">
                         {[s.contact.firstName, s.contact.lastName].filter(Boolean).join(' ') || 'Contact'}
                       </Link>
                     ) : (
                       <span className="text-[14px] font-semibold text-foreground">Deleted contact</span>
                     )}
-                    <span className="text-[12px] text-muted-foreground">{fmtDateTime(s.createdAt)}</span>
+                    <span className="flex shrink-0 items-center gap-2">
+                      <span className="text-[12px] text-muted-foreground">{fmtDateTime(s.createdAt)}</span>
+                      {s.status === 'held' ? (
+                        <Button
+                          size="sm"
+                          loading={spam.isPending && spam.variables?.id === s.id}
+                          onClick={() =>
+                            void confirmAction('Deliver this one? It becomes a lead: the owner is told, the automations run, and this sender isn’t held again on any client’s form.', 'Deliver').then(
+                              (ok) => ok && spam.mutate({ action: 'deliver', id: s.id }),
+                            )
+                          }
+                        >
+                          Deliver
+                        </Button>
+                      ) : s.status === 'delivered' ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          loading={spam.isPending && spam.variables?.id === s.id}
+                          title="A sales pitch or spam: hold it and block the sender"
+                          onClick={() =>
+                            void confirmAction(
+                              'Mark this as spam? Its automations stop, texts and email to the sender are switched off, it’s taken out of the counts, and the sender is held on every client’s form from now on.',
+                              'Mark as spam',
+                              { danger: true },
+                            ).then((ok) => ok && spam.mutate({ action: 'spam', id: s.id }))
+                          }
+                        >
+                          Spam
+                        </Button>
+                      ) : null}
+                    </span>
                   </div>
                   <dl className="mt-1.5 grid gap-x-4 gap-y-0.5 text-[13px] sm:grid-cols-[160px_1fr]">
                     {Object.entries(s.data).map(([k, v]) => (

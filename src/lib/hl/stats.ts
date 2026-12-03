@@ -10,8 +10,8 @@ async function resultCounts(accountId: string, from: Date, to: Date) {
   const range = { gte: from, lt: to }
   const reviewFlows = (await prisma.hlWorkflow.findMany({ where: { accountId, template: 'review_request' }, select: { id: true } })).map((w) => w.id)
   const [leads, forms, booked, reviewRequests] = await Promise.all([
-    prisma.hlContact.count({ where: { accountId, createdAt: range } }),
-    prisma.hlFormSubmission.count({ where: { accountId, createdAt: range } }),
+    prisma.hlContact.count({ where: { accountId, createdAt: range, NOT: { tags: { has: 'spam' } } } }),
+    prisma.hlFormSubmission.count({ where: { accountId, createdAt: range, status: 'delivered' } }),
     prisma.hlAppointment.count({ where: { accountId, createdAt: range, status: { notIn: ['cancelled', 'invalid'] } } }),
     reviewFlows.length ? prisma.hlWorkflowRun.count({ where: { accountId, workflowId: { in: reviewFlows }, createdAt: range } }) : Promise.resolve(0),
   ])
@@ -50,8 +50,8 @@ async function searchLast28(clientId: string | null): Promise<{ clicks: number; 
 export async function dashboardStats(accountId: string, days = 30) {
   const since = new Date(Date.now() - days * 86_400_000)
   const [contacts, forms, missed, answered, sent, received, failed, pipelines, opps, recent, sources, tasks, appointments] = await Promise.all([
-    prisma.hlContact.count({ where: { accountId, createdAt: { gte: since } } }),
-    prisma.hlFormSubmission.count({ where: { accountId, createdAt: { gte: since } } }),
+    prisma.hlContact.count({ where: { accountId, createdAt: { gte: since }, NOT: { tags: { has: 'spam' } } } }),
+    prisma.hlFormSubmission.count({ where: { accountId, createdAt: { gte: since }, status: 'delivered' } }),
     prisma.hlMessage.count({ where: { accountId, channel: 'call', status: 'missed', createdAt: { gte: since } } }),
     prisma.hlMessage.count({ where: { accountId, channel: 'call', status: 'answered', createdAt: { gte: since } } }),
     prisma.hlMessage.count({ where: { accountId, channel: 'sms', direction: 'outbound', status: { in: ['queued', 'sent', 'delivered'] }, createdAt: { gte: since } } }),

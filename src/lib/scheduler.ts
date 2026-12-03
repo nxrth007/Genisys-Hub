@@ -55,6 +55,7 @@ import { maybeRunRenderMonitor } from './render-monitor-run'
 import { maybeHealLovableSync } from './seo/lovable-sync-heal'
 import { maybeRunDomainGuard } from './seo/domain-guard'
 import { recoverStuckRuns, resumeDueRuns } from './hl/automation'
+import { sweepScreening } from './hl/form-screen'
 import { maybeRefreshVerifications } from './hl/verification'
 import { maybeSweepNumberRequests } from './hl/number-request'
 import { maybeSweepDomainRequests } from './hl/domain-request'
@@ -583,6 +584,12 @@ export function initScheduler() {
         if (n) console.log(`[scheduler] genisys-os: ${n} automation run(s) resumed`)
       })
       .catch((err) => console.error('[scheduler] genisys-os runs failed:', err))
+    // Website form submissions still waiting for the spam screen (a restart dropped them, or Claude was down).
+    void sweepScreening()
+      .then((n) => {
+        if (n) console.log(`[scheduler] genisys-os: ${n} form submission(s) screened`)
+      })
+      .catch((err) => console.error('[scheduler] genisys-os form screen failed:', err))
     void maybeResumeImports()
       .then((n) => {
         if (n) console.log(`[scheduler] genisys-os: resumed ${n} GoHighLevel import(s)`)

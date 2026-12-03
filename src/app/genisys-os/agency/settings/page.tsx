@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { CheckCircle2, Globe, Phone, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { ImportPanel } from '@/components/genisys-os/import-panel'
 import { SetupSummary } from '@/components/genisys-os/agency'
+import { SpamFilterCard } from '@/components/genisys-os/spam-filter'
 import { Card, PageHeader, Spinner, hlFetch } from '@/components/genisys-os/ui'
 
 type Twilio = { ok: boolean; error: string | null; accountName: string | null; accountType: string | null; profiles: { status: string; kind: string }[]; hubNumber: string | null }
@@ -22,7 +23,7 @@ function Row({ icon, title, ok, detail }: { icon: React.ReactNode; title: string
   )
 }
 
-/** Agency view → Settings: the agency-wide connections (Twilio, Porkbun), who can get in, the setup guide (the old agency Launchpad) and the GoHighLevel import. */
+/** Agency view → Settings: the agency-wide connections (Twilio, Porkbun), the website-form spam filter, who can get in, the setup guide (the old agency Launchpad) and the GoHighLevel import. */
 export default function AgencySettingsPage() {
   const twilio = useQuery<Twilio>({ queryKey: ['hl', 'twilio'], queryFn: () => hlFetch('/api/hl/settings/twilio') })
   const porkbun = useQuery<Porkbun>({ queryKey: ['hl', 'porkbun'], queryFn: () => hlFetch('/api/hl/settings/porkbun') })
@@ -60,6 +61,7 @@ export default function AgencySettingsPage() {
           }
         />
       </Card>
+      <SpamFilterCard />
       <Card className="px-5 py-4">
         <p className="text-[14px] font-semibold text-foreground">Who can open Genisys OS</p>
         <p className="text-[12.5px] text-muted-foreground">

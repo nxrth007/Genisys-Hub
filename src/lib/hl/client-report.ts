@@ -116,8 +116,8 @@ async function numbersFor(accountId: string): Promise<ReportNumbers> {
   const since = new Date(Date.now() - DAYS * 86_400_000)
   const reviewFlows = (await prisma.hlWorkflow.findMany({ where: { accountId, template: 'review_request' }, select: { id: true } })).map((w) => w.id)
   const [leads, forms, answered, missed, sent, received, appointments, reviewRequests] = await Promise.all([
-    prisma.hlContact.count({ where: { accountId, createdAt: { gte: since } } }),
-    prisma.hlFormSubmission.count({ where: { accountId, createdAt: { gte: since } } }),
+    prisma.hlContact.count({ where: { accountId, createdAt: { gte: since }, NOT: { tags: { has: 'spam' } } } }),
+    prisma.hlFormSubmission.count({ where: { accountId, createdAt: { gte: since }, status: 'delivered' } }),
     prisma.hlMessage.count({ where: { accountId, channel: 'call', status: 'answered', createdAt: { gte: since } } }),
     prisma.hlMessage.count({ where: { accountId, channel: 'call', status: 'missed', createdAt: { gte: since } } }),
     prisma.hlMessage.count({ where: { accountId, channel: 'sms', direction: 'outbound', status: { in: ['queued', 'sent', 'delivered'] }, createdAt: { gte: since } } }),

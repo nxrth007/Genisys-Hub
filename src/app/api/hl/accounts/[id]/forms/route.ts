@@ -16,8 +16,8 @@ export async function GET(_req: Request, { params }: Ctx) {
   if (account instanceof NextResponse) return account
   const [forms, counts, last] = await Promise.all([
     prisma.hlForm.findMany({ where: { accountId: id, archivedAt: null }, orderBy: { createdAt: 'asc' } }),
-    prisma.hlFormSubmission.groupBy({ by: ['formId'], where: { accountId: id }, _count: { _all: true } }),
-    prisma.hlFormSubmission.groupBy({ by: ['formId'], where: { accountId: id }, _max: { createdAt: true } }),
+    prisma.hlFormSubmission.groupBy({ by: ['formId'], where: { accountId: id, status: 'delivered' }, _count: { _all: true } }),
+    prisma.hlFormSubmission.groupBy({ by: ['formId'], where: { accountId: id, status: 'delivered' }, _max: { createdAt: true } }),
   ])
   return NextResponse.json({
     forms: forms.map((f) => ({
