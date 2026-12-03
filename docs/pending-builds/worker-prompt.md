@@ -20,7 +20,7 @@ never starts it. The task has two prompts: the **first-run billing check**, used
    - Network access: Limited, with `genisys-hub.onrender.com` under Allowed domains (GitHub is allowed already).
 3. **The task**: the client site repos it may build in (a request for any other repo comes back
    blocked), that environment, no schedule, and the **first-run billing check** below as its prompt.
-   Leave unrestricted branch pushes off, so a run can push only `claude/` branches.
+   Runs push to `claude/` branches by default, and the worker prompt never pushes to a default branch.
 4. **The HTTP trigger**: add it, then give its address and token (shown once) to Genisys Hub Bot. They
    never go in the Hub.
 5. **Extra usage stays off**, so a run that reaches the plan's limit stops instead of billing.
