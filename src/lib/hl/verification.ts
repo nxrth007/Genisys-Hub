@@ -144,9 +144,10 @@ function firstPerson(raw: string | null | undefined): string {
 export async function tollFreeFiling(accountId: string) {
   const account = await prisma.hlAccount.findUnique({ where: { id: accountId }, include: { forms: { where: { archivedAt: null } } } })
   if (!account) throw new HlInputError('The client’s Genisys OS sub-account is gone.')
-  // A client's own privacy and terms pages (found in the site's repo, hooked up under Clients) fill blank links.
+  // A client's own privacy and terms pages (the site's repo, else the live site) fill blank links, looked for now: an
+  // earlier look may have come before the site was up (Jcore, 2026-12-03; see legalLookDue).
   const clientId = account.clientId
-  if (clientId) await fillLegalLinksFromSite(accountId)
+  if (clientId) await fillLegalLinksFromSite(accountId, { fresh: true })
   const p = readProfile((await prisma.hlAccount.findUniqueOrThrow({ where: { id: accountId }, select: { profile: true } })).profile)
   // The site the filing names is the one its opt-in form and policy pages are on: the site link in
   // Clients (the site we built), else the profile's website. A website typed at onboarding can be

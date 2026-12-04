@@ -2,7 +2,7 @@ import { prisma } from '@/lib/prisma'
 import type { Prisma } from '@/generated/prisma/client'
 import { getTree, readFile } from '@/lib/seo/github'
 import { readProfile } from './accounts'
-import { bareHost, builtSiteLegal, firstOwnLinks, type OwnLegalLinks } from './site-plan'
+import { bareHost, builtSiteLegal, firstOwnLinks, legalLookDue, type OwnLegalLinks } from './site-plan'
 import { publicBase } from './twilio'
 import type { HlFormSettings, HlProfile } from './types'
 
@@ -215,11 +215,17 @@ const lastLook = new Map<string, number>()
 
 /**
  * Fill the sub-account's blank privacy/terms links from its website. At most
- * hourly per sub-account unless forced; never throws (the Hub's own pages
- * stay the fallback).
+ * hourly per sub-account, unless `force` (a new site link: the site's pages
+ * replace the links there) or `fresh` (a texting filing: blank links are
+ * looked for now, see legalLookDue). Never throws (the Hub's own pages stay
+ * the fallback).
  */
-export async function fillLegalLinksFromSite(accountId: string, force = false): Promise<{ privacyUrl: string | null; termsUrl: string | null } | null> {
-  if (!force && Date.now() - (lastLook.get(accountId) ?? 0) < 3600_000) return null
+export async function fillLegalLinksFromSite(
+  accountId: string,
+  o: { force?: boolean; fresh?: boolean } = {},
+): Promise<{ privacyUrl: string | null; termsUrl: string | null } | null> {
+  const force = !!o.force
+  if (!legalLookDue({ force, fresh: o.fresh, lastLookAt: lastLook.get(accountId), now: Date.now() })) return null
   lastLook.set(accountId, Date.now())
   try {
     const account = await prisma.hlAccount.findUnique({ where: { id: accountId }, select: { clientId: true, profile: true } })
@@ -261,7 +267,7 @@ export async function maybeSyncLegalLinks(now = Date.now()): Promise<number> {
   for (const a of accounts) {
     const p = readProfile(a.profile)
     if (!siteHost(a.client?.siteUrl) || legalLinksOnSite(p, a.client?.siteUrl)) continue
-    const after = await fillLegalLinksFromSite(a.id, true)
+    const after = await fillLegalLinksFromSite(a.id, { force: true })
     if (after && (after.privacyUrl !== (p.privacyUrl || null) || after.termsUrl !== (p.termsUrl || null))) changed++
   }
   return changed

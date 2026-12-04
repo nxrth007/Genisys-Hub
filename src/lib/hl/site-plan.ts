@@ -551,6 +551,21 @@ export function publishSlug(business: string): string | null {
 /** The policy pages every site Forge builds has: the template's /privacy and /terms. */
 export const BUILT_SITE_PAGES = { privacy: '/privacy', terms: '/terms' } as const
 
+/** A form or page load looks at a client's site for its privacy and terms pages at most this often. */
+export const LEGAL_LOOK_EVERY_MS = 3600_000
+
+/**
+ * Whether to look at the client's site for its privacy and terms pages now. Form and page loads look
+ * at most hourly. A new site link (`force`) and a texting filing (`fresh`) always look: a filing can't
+ * use an earlier look, which may have come before the site was up. Jcore, 2026-12-03: its link went in
+ * at 00:49 UTC, before its domain showed the site, so that look found nothing. The number bought at
+ * 00:54 then skipped looking (one had been made within the hour) and its filing stopped on "the Hub's
+ * pages". It went in at 00:56, once the site check found the site live and looked again.
+ */
+export function legalLookDue(o: { force?: boolean; fresh?: boolean; lastLookAt?: number | null; now: number }): boolean {
+  return !!(o.force || o.fresh) || o.now - (o.lastLookAt ?? 0) >= LEGAL_LOOK_EVERY_MS
+}
+
 /** Lovable serves it: a copy's preview, or a site published at lovable.app. */
 export const isLovableHost = (host: string) => /(^|\.)(lovable\.app|lovableproject\.com)$/i.test(host)
 

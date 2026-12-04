@@ -97,7 +97,7 @@ export async function GET(req: Request, { params }: Ctx) {
   const form = await load(id, formId)
   if (!form) return NextResponse.json({ error: 'Form not found' }, { status: 404 })
   // The client's own /privacy and /terms, the first time (or when asked again).
-  await fillLegalLinksFromSite(id, new URL(req.url).searchParams.get('lookLegal') === '1')
+  await fillLegalLinksFromSite(id, { force: new URL(req.url).searchParams.get('lookLegal') === '1' })
   const [submissions, account] = await Promise.all([
     prisma.hlFormSubmission.findMany({
       where: { formId },

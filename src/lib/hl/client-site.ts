@@ -32,7 +32,7 @@ export async function syncClientSite(clientId: string, siteUrl: string, priorSit
   if (!current || current === host(priorSiteUrl) || current === host(siteUrl)) {
     await prisma.hlAccount.update({ where: { id: account.id }, data: { profile: { ...p, website: siteUrl } as Prisma.InputJsonValue } })
   }
-  await fillLegalLinksFromSite(account.id, true)
+  await fillLegalLinksFromSite(account.id, { force: true })
   // A logo the old site gave way to the new site's; one set by hand (from elsewhere) stays.
   const logoFromOldSite = !!p.logoUrl && !!priorSiteUrl && host(p.logoUrl) === host(priorSiteUrl)
   await fillBrandFromSite(account.id, logoFromOldSite)

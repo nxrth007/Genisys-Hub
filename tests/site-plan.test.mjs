@@ -618,3 +618,13 @@ test('where to look for it: their domain and the Clients link, never lovable.app
   assert.deepEqual(plan.outsideHosts({ domains: [], siteUrl: 'https://genisys-hub.onrender.com/hl/x', isHub }), [])
   assert.deepEqual(plan.outsideHosts({ domains: [undefined], siteUrl: null, isHub }), [])
 })
+
+test('a texting filing looks at the site for its policy pages even right after another look (Jcore, 2026-12-03)', () => {
+  const now = Date.parse('2026-12-04T00:54:15Z')
+  const lastLookAt = Date.parse('2026-12-04T00:49:11Z')
+  assert.equal(plan.legalLookDue({ lastLookAt, now }), false, 'a form or page load waits the hour')
+  assert.equal(plan.legalLookDue({ fresh: true, lastLookAt, now }), true, 'a filing never uses an earlier look')
+  assert.equal(plan.legalLookDue({ force: true, lastLookAt, now }), true, 'a new site link always looks')
+  assert.equal(plan.legalLookDue({ lastLookAt: now - plan.LEGAL_LOOK_EVERY_MS, now }), true)
+  assert.equal(plan.legalLookDue({ lastLookAt: undefined, now }), true, 'never looked yet')
+})
