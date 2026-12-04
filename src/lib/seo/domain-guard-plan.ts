@@ -100,7 +100,8 @@ export type DomainProblem = 'wrong_domain' | 'sitemap_wrong_host' | 'sitemap_pen
 export type LookVerdict =
   | { kind: 'ok'; servedOrigin: string; pages: number; summary: string }
   | { kind: 'fix'; servedOrigin: string; problem: DomainProblem; wrongHosts: string[]; summary: string }
-  | { kind: 'person'; summary: string }
+  /** down: the homepage didn't load at all (an error or a status other than 200); see afterLook. */
+  | { kind: 'person'; summary: string; down?: boolean }
 
 const PENDING_RE = /pending confirmation/i
 
@@ -129,7 +130,7 @@ export function readLook(look: LiveLook): LookVerdict {
   const site = urlOf(look.siteUrl)
   if (!site || !/^https?:$/.test(site.protocol)) return { kind: 'person', summary: 'The Site link in the Hub isn’t a web address.' }
   if (look.status !== 200 || look.error) {
-    return { kind: 'person', summary: `${site.origin} doesn’t load (${look.error ?? `HTTP ${look.status}`}), so the Hub can’t check what it tells Google.` }
+    return { kind: 'person', down: true, summary: `${site.origin} doesn’t load (${look.error ?? `HTTP ${look.status}`}), so the Hub can’t check what it tells Google.` }
   }
   const served = urlOf(look.finalUrl) ?? site
   const host = bareHost(served.hostname)
@@ -191,6 +192,24 @@ export function readLook(look: LiveLook): LookVerdict {
     pages: sm.count,
     summary: `Canonical links and all ${sm.count} sitemap page${sm.count === 1 ? '' : 's'} name ${host}.`,
   }
+}
+
+/** Looks in a row the homepage may fail to load before the guard calls the site down and waits for a person. */
+export const DOWN_LOOKS = 3
+/** How soon the guard looks again after the homepage didn't load. */
+export const DOWN_RELOOK_MS = 3 * 60_000
+
+/**
+ * After a look: how many looks in a row the homepage has failed to load, and whether to just look again
+ * soon, leaving the guard as it was (its fix included). One miss is more often a blip than an outage
+ * (Luxury Solutions, 2026-12-04: a single HTTP 500 minutes after the guard's own publish, fine seconds
+ * later, sent the fix it was finishing to a person for six hours). Only a site that keeps failing goes
+ * to a person. Any look that loads, whatever it finds, starts the count again.
+ */
+export function afterLook(verdict: LookVerdict, misses: number | null | undefined): { misses: number; relook: boolean } {
+  if (verdict.kind !== 'person' || !verdict.down) return { misses: 0, relook: false }
+  const n = Math.max(0, misses ?? 0) + 1
+  return { misses: n, relook: n < DOWN_LOOKS }
 }
 
 // ---------------------------------------------------------------------------

@@ -11,8 +11,11 @@ import { lovableHasMerge } from './pipeline'
 import { detectLovableProjectId } from './repo'
 import {
   bareHost,
+  afterLook,
   CORE_FILES,
   DOMAIN_GUARD_KEY_PREFIX,
+  DOWN_LOOKS,
+  DOWN_RELOOK_MS,
   identityProblem,
   planDomainFix,
   readLook,
@@ -59,8 +62,11 @@ import {
  * It never touches a repo Lovable or a person changed in the last half
  * hour, a Site link that redirects elsewhere or isn't Lovable, or a repo
  * that isn't plainly this client's live site. Those say why in the
- * client's Sites folder ("On Google") and wait for a person. Production
- * only; SEO_DOMAIN_GUARD=off in the environment stops it.
+ * client's Sites folder ("On Google") and wait for a person. A homepage
+ * that doesn't load is looked at again a few minutes later, with nothing
+ * changed; only after three failed looks in a row does it wait for a
+ * person (afterLook). Production only; SEO_DOMAIN_GUARD=off in the
+ * environment stops it.
  */
 
 const KEY_PREFIX = DOMAIN_GUARD_KEY_PREFIX
@@ -112,6 +118,8 @@ export type DomainGuardState = {
   /** Sitemap pages naming the right domain at the last good look. */
   pages?: number | null
   failures?: number
+  /** Looks in a row the homepage didn't load: below DOWN_LOOKS the guard just looks again soon (afterLook). */
+  misses?: number
   /** The last look at the live site. */
   checkedAt: string
   /** When it last went from wrong to right (by the Hub or a person). */
@@ -335,16 +343,25 @@ async function step(site: GuardSite, st: DomainGuardState | undefined, now: numb
   const look = await lookAt(origin)
   const verdict = readLook(look)
 
-  if (verdict.kind === 'ok') return wentRight(site, base, verdict, now, opts)
+  // The homepage didn't load: a blip until it fails DOWN_LOOKS looks in a row. Look again soon with
+  // everything as it was, a fix under way included. A person's "Check now" (force) sees the answer as is.
+  const miss = afterLook(verdict, st?.misses)
+  if (st && miss.relook && !opts.force) {
+    console.log(`[domain-guard] ${site.name}: ${verdict.summary} Looking again in ${DOWN_RELOOK_MS / MINUTE} minutes (miss ${miss.misses} of ${DOWN_LOOKS}).`)
+    return { ...st, checkedAt: base.checkedAt, repo: base.repo, misses: miss.misses, nextAt: now + DOWN_RELOOK_MS }
+  }
+  const seen = { ...base, misses: miss.misses }
+
+  if (verdict.kind === 'ok') return wentRight(site, seen, verdict, now, opts)
   if (verdict.kind === 'person') {
     // servedOrigin = the address looked at, so a new Site link is looked at straight away.
-    return { ...base, status: 'needs_person', detail: verdict.summary, problem: null, step: null, servedOrigin: origin, nextAt: now + PERSON_RECHECK_MS }
+    return { ...seen, status: 'needs_person', detail: verdict.summary, problem: null, step: null, servedOrigin: origin, nextAt: now + PERSON_RECHECK_MS }
   }
 
   // Published but not live yet: publish again after a while, then hand it to a person.
-  if (!opts.lookOnly && st?.status === 'fixing' && st.step === 'published') return notLiveYet(site, { ...st, checkedAt: base.checkedAt, problem: verdict.problem }, verdict, now)
+  if (!opts.lookOnly && st?.status === 'fixing' && st.step === 'published') return notLiveYet(site, { ...st, checkedAt: seen.checkedAt, problem: verdict.problem, misses: 0 }, verdict, now)
 
-  const told = { ...base, problem: verdict.problem, servedOrigin: verdict.servedOrigin, wrongHosts: verdict.wrongHosts }
+  const told = { ...seen, problem: verdict.problem, servedOrigin: verdict.servedOrigin, wrongHosts: verdict.wrongHosts }
   if (opts.lookOnly) {
     return { ...told, status: st?.status === 'needs_person' ? 'needs_person' : 'fixing', detail: `${verdict.summary} The Hub fixes it on its next pass.`, nextAt: now }
   }

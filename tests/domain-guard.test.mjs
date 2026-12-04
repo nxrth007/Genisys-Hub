@@ -160,6 +160,31 @@ test('the Hub never touches a site that is down, redirects elsewhere, or is not 
   assert.equal(g.readLook(look({ siteUrl: 'not a url' })).kind, 'person')
 })
 
+test('Luxury Solutions: one homepage that fails to load is a blip; the guard looks again before it calls the site down', () => {
+  // 2026-12-04: one HTTP 500 a few minutes after the guard's own publish, fine seconds later.
+  const blip = g.readLook(look({ status: 500 }))
+  assert.equal(blip.kind, 'person')
+  assert.equal(blip.down, true)
+  assert.equal(g.readLook(look({ status: 0, error: 'fetch failed' })).down, true)
+  assert.deepEqual(g.afterLook(blip, undefined), { misses: 1, relook: true })
+  assert.deepEqual(g.afterLook(blip, 1), { misses: 2, relook: true })
+  // DOWN_LOOKS in a row: down for real, a person's turn.
+  assert.equal(g.DOWN_LOOKS, 3)
+  assert.deepEqual(g.afterLook(blip, 2), { misses: 3, relook: false })
+  assert.deepEqual(g.afterLook(blip, 7), { misses: 8, relook: false })
+  assert.ok(g.DOWN_RELOOK_MS > 0 && g.DOWN_RELOOK_MS <= 10 * 60_000)
+  // Any look that loads starts the count again, whatever it finds.
+  assert.deepEqual(g.afterLook(g.readLook(look()), 2), { misses: 0, relook: false })
+  const old = g.readLook(look({ canonical: 'https://raalimitless.org/', ogUrl: 'https://raalimitless.org/' }))
+  assert.equal(old.kind, 'fix')
+  assert.deepEqual(g.afterLook(old, 1), { misses: 0, relook: false })
+  // Not a blip: a Site link that redirects elsewhere or isn't our build never gets the second look.
+  const moved = g.readLook(look({ finalUrl: 'https://someoneelse.com/' }))
+  assert.equal(moved.down, undefined)
+  assert.deepEqual(g.afterLook(moved, 0), { misses: 0, relook: false })
+  assert.deepEqual(g.afterLook(g.readLook(look({ hosting: 'wix' })), 0), { misses: 0, relook: false })
+})
+
 // ---------------------------------------------------------------------------
 // Whose site
 // ---------------------------------------------------------------------------
