@@ -58,10 +58,14 @@ const PROVIDERS: [RegExp, string][] = [
   [/leadconnectorhq\.com$|msgsndr\.com$/, 'GoHighLevel'],
 ]
 
+/** Who runs these nameservers, as people know them ("GoDaddy"), else the nameservers' own domain. */
+export function providerFor(nameservers: string[]): string | null {
+  return PROVIDERS.find(([re]) => nameservers.some((n) => re.test(n)))?.[1] ?? (nameservers.length ? nameservers[0].split('.').slice(-2).join('.') : null)
+}
+
 export async function dnsProvider(domain: string): Promise<{ provider: string | null; nameservers: string[] }> {
   const nameservers = await resolve(domain, 'NS')
-  const provider = PROVIDERS.find(([re]) => nameservers.some((n) => re.test(n)))?.[1] ?? (nameservers.length ? nameservers[0].split('.').slice(-2).join('.') : null)
-  return { provider, nameservers }
+  return { provider: providerFor(nameservers), nameservers }
 }
 
 /** The names a site and email live on, and what to ask each for (a CNAME first: a name with one has no other records of its own). */

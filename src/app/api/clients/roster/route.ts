@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { prisma } from '@/lib/prisma'
 import { listSubAccounts, friendlyNameFromVaultName, type SubAccount } from '@/lib/ghl'
+import { churnSummary, runView } from '@/lib/churn-plan'
 
 /**
  * GET /api/clients/roster
@@ -78,6 +79,26 @@ export async function GET() {
       disputeCount: true,
       lastDisputeAt: true,
       seoSite: { select: { id: true, repoFullName: true, archivedAt: true } },
+      // Their latest Churn / Un-churn presses, for the row's Churn button (src/lib/churn.ts).
+      churnLogs: {
+        orderBy: { startedAt: 'desc' },
+        take: 4,
+        select: {
+          id: true,
+          kind: true,
+          status: true,
+          by: true,
+          domain: true,
+          undoesId: true,
+          fromLifecycle: true,
+          toLifecycle: true,
+          error: true,
+          startedAt: true,
+          finishedAt: true,
+          leaseUntil: true,
+          log: true,
+        },
+      },
       intakes: {
         orderBy: { receivedAt: 'desc' },
         take: 1,
@@ -122,12 +143,15 @@ export async function GET() {
     console.warn('[clients/roster] client sub-account lookup failed:', err)
   }
 
+  const now = new Date()
   return NextResponse.json({
-    clients: clients.map(({ intakes, seoSite, ...c }) => {
+    clients: clients.map(({ intakes, seoSite, churnLogs, ...c }) => {
       const i = intakes[0]
       const sub = subAccountFor(c.name, clientSubs)
       return {
         ...c,
+        // Their churn not yet undone (done, stopped partway, or running), for the row.
+        churn: churnLogs.length ? churnSummary(churnLogs.map((r) => runView(r, now))) : null,
         // The GitHub repo the client's site lives in (held by their SEO site).
         seo: seoSite && !seoSite.archivedAt ? { siteId: seoSite.id, repoFullName: seoSite.repoFullName } : null,
         createdAt: c.createdAt.toISOString(),

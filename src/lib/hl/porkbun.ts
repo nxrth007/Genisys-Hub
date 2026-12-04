@@ -332,7 +332,7 @@ export async function dnsRecords(domain: string): Promise<DnsRecord[]> {
   })
 }
 
-export type RecordInput = { host: string; type: string; content: string; ttl?: number | null; prio?: number | null }
+export type RecordInput = { host: string; type: string; content: string; ttl?: number | null; prio?: number | null; notes?: string | null }
 
 const recordBody = (r: RecordInput) => ({
   name: r.host,
@@ -340,19 +340,39 @@ const recordBody = (r: RecordInput) => ({
   content: r.content,
   ...(r.ttl ? { ttl: String(r.ttl) } : {}),
   ...(r.prio !== undefined && r.prio !== null ? { prio: String(r.prio) } : {}),
+  ...(r.notes ? { notes: r.notes } : {}),
 })
 
-export async function createRecord(domain: string, r: RecordInput): Promise<string | null> {
-  const res = await call(`/dns/create/${domain}`, recordBody(r))
-  return str(res.id)
+/**
+ * For a write: an Idempotency-Key, so the same write sent twice (a double
+ * click, a retry after no answer) is done once. Porkbun keeps a key for 24
+ * hours and answers a repeat with the first answer.
+ */
+export type WriteOpts = { idempotencyKey?: string }
+
+/** Porkbun's `warnings` on an answer, word for word (present only when it has something to say). */
+export function warningsOf(r: Rec): string[] {
+  const w = r.warnings
+  const list = Array.isArray(w) ? w : typeof w === 'string' && w.trim() ? [w] : []
+  return list.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).filter((x) => x && x.trim())
+}
+
+/** Add a record; its new id and Porkbun's warnings. */
+export async function addRecord(domain: string, r: RecordInput, opts: WriteOpts = {}): Promise<{ id: string | null; warnings: string[] }> {
+  const res = await call(`/dns/create/${domain}`, recordBody(r), opts)
+  return { id: str(res.id), warnings: warningsOf(res) }
+}
+
+export async function createRecord(domain: string, r: RecordInput, opts: WriteOpts = {}): Promise<string | null> {
+  return (await addRecord(domain, r, opts)).id
 }
 
 export async function editRecord(domain: string, id: string, r: RecordInput): Promise<void> {
   await call(`/dns/edit/${domain}/${encodeURIComponent(id)}`, recordBody(r))
 }
 
-export async function deleteRecord(domain: string, id: string): Promise<void> {
-  await call(`/dns/delete/${domain}/${encodeURIComponent(id)}`)
+export async function deleteRecord(domain: string, id: string, opts: WriteOpts = {}): Promise<{ warnings: string[] }> {
+  return { warnings: warningsOf(await call(`/dns/delete/${domain}/${encodeURIComponent(id)}`, {}, opts)) }
 }
 
 export async function getNameservers(domain: string): Promise<string[]> {
@@ -449,25 +469,39 @@ export async function deleteEmailForward(domain: string, address: string): Promi
 
 export type UrlForward = { id: string; host: string; location: string; permanent: boolean; includePath: boolean; wildcard: boolean }
 
-export async function urlForwards(domain: string): Promise<UrlForward[]> {
+/** The domain's redirects, with Porkbun's warnings on the answer. */
+export async function urlForwardsWithWarnings(domain: string): Promise<{ forwards: UrlForward[]; warnings: string[] }> {
   const r = await call(`/domain/getUrlForwarding/${domain}`)
-  return (Array.isArray(r.forwards) ? r.forwards : []).map((x) => {
+  const forwards = (Array.isArray(r.forwards) ? r.forwards : []).map((x) => {
     const d = rec(x)
     const type = String(d.redirectType ?? d.type ?? '')
-    return { id: String(d.id ?? ''), host: String(d.subdomain ?? ''), location: String(d.location ?? ''), permanent: type === 'permanent' || type === '301', includePath: flag(d.includePath) ?? false, wildcard: flag(d.wildcard) ?? false }
+    // "www", or the full "www.acme.com"; "" or "@" for the domain itself.
+    const host = hostOf(String(d.subdomain ?? '').replace(/^@$/, ''), domain)
+    return { id: String(d.id ?? ''), host, location: String(d.location ?? ''), permanent: type === 'permanent' || type === '301', includePath: flag(d.includePath) ?? false, wildcard: flag(d.wildcard) ?? false }
   })
+  return { forwards, warnings: warningsOf(r) }
 }
 
-export async function addUrlForward(domain: string, f: Omit<UrlForward, 'id'>): Promise<void> {
-  await call(`/domain/addUrlForward/${domain}`, {
-    subdomain: f.host,
-    location: f.location,
-    type: f.permanent ? 'permanent' : 'temporary',
-    includePath: f.includePath ? 'yes' : 'no',
-    wildcard: f.wildcard ? 'yes' : 'no',
-  })
+export async function urlForwards(domain: string): Promise<UrlForward[]> {
+  return (await urlForwardsWithWarnings(domain)).forwards
 }
 
-export async function deleteUrlForward(domain: string, id: string): Promise<void> {
-  await call(`/domain/deleteUrlForward/${domain}/${encodeURIComponent(id)}`)
+/** Porkbun's answer to an added redirect carries no id: read urlForwards for it. */
+export async function addUrlForward(domain: string, f: Omit<UrlForward, 'id'>, opts: WriteOpts = {}): Promise<{ warnings: string[] }> {
+  const r = await call(
+    `/domain/addUrlForward/${domain}`,
+    {
+      subdomain: f.host,
+      location: f.location,
+      type: f.permanent ? 'permanent' : 'temporary',
+      includePath: f.includePath ? 'yes' : 'no',
+      wildcard: f.wildcard ? 'yes' : 'no',
+    },
+    opts,
+  )
+  return { warnings: warningsOf(r) }
+}
+
+export async function deleteUrlForward(domain: string, id: string, opts: WriteOpts = {}): Promise<{ warnings: string[] }> {
+  return { warnings: warningsOf(await call(`/domain/deleteUrlForward/${domain}/${encodeURIComponent(id)}`, {}, opts)) }
 }

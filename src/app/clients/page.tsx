@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useEffect, useMemo, useState } from 'react'
+import { Suspense, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -21,9 +21,13 @@ import {
   Phone,
   Search,
   Trash2,
+  UserMinus,
   X,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { canAccessHellLevel } from '@/lib/hl/access'
+import type { ChurnSummary } from '@/lib/churn-plan'
+import { ChurnButton, ChurnDialog } from '@/components/clients/churn-dialog'
 import { PageHeader } from '@/components/ui/page-header'
 import { OnboardingHealth } from '@/components/clients/onboarding-health'
 import { BillingChip, BillingSection, SubscriptionsPanel, useClientSubscriptions } from '@/components/clients/subscriptions-panel'
@@ -114,6 +118,37 @@ type RosterClient = {
   ghlSubAccount: { vaultName: string; locationId: string; locationName: string } | null
   /** The GitHub repo the client's site lives in, via their SEO site. */
   seo: { siteId: string; repoFullName: string | null } | null
+  /** Their churn not yet undone (src/lib/churn.ts): the row's button shows Un-churn, or that it stopped partway. */
+  churn: ChurnSummary | null
+}
+
+/** Whether the Churned section is open; collapsed until someone opens it. Remembered in this browser. */
+const CHURNED_OPEN_KEY = 'clients.churnedOpen'
+const churnedOpenListeners = new Set<() => void>()
+let churnedOpenFallback = false
+function subscribeChurnedOpen(cb: () => void) {
+  churnedOpenListeners.add(cb)
+  window.addEventListener('storage', cb)
+  return () => {
+    churnedOpenListeners.delete(cb)
+    window.removeEventListener('storage', cb)
+  }
+}
+function readChurnedOpen(): boolean {
+  try {
+    return localStorage.getItem(CHURNED_OPEN_KEY) === '1'
+  } catch {
+    return churnedOpenFallback
+  }
+}
+function setChurnedOpenSaved(v: boolean) {
+  churnedOpenFallback = v
+  try {
+    localStorage.setItem(CHURNED_OPEN_KEY, v ? '1' : '0')
+  } catch {
+    // private window or storage blocked: open for this visit only
+  }
+  churnedOpenListeners.forEach((l) => l())
 }
 
 type StatusFilter = 'all' | 'onboarding' | 'active' | 'paused' | 'churned'
@@ -253,7 +288,11 @@ function ClientsPage() {
   const [active, setActive] = useState<RosterClient | null>(null)
   const [editing, setEditing] = useState<ClientEditValues | null>(null)
   const [deleting, setDeleting] = useState<RosterClient | null>(null)
+  const [churning, setChurning] = useState<RosterClient | null>(null)
   const [archivedOpen, setArchivedOpen] = useState(false)
+  // The Churned section stays as it was left (collapsed by default).
+  const churnedOpen = useSyncExternalStore(subscribeChurnedOpen, readChurnedOpen, () => false)
+  const toggleChurned = () => setChurnedOpenSaved(!churnedOpen)
   const searchParams = useSearchParams()
   const router = useRouter()
 
@@ -268,6 +307,8 @@ function ClientsPage() {
   const canDelete =
     (sessionQuery.data?.user?.email ?? '').toLowerCase() ===
     CLIENT_DELETE_AUTHORIZED_EMAIL
+  // Churn changes a client's live DNS: Alex and Ethan (the server holds the same line).
+  const canChurn = canAccessHellLevel(sessionQuery.data?.user?.email)
 
   const query = useQuery<{ clients: RosterClient[] }>({
     queryKey: ['clients-roster'],
@@ -331,8 +372,13 @@ function ClientsPage() {
     return [...list].sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base', numeric: true }))
   }, [clients, statusFilter, search])
 
-  const roster = useMemo(() => filtered.filter((c) => !c.archivedAt), [filtered])
+  // Clients who canceled sit in their own section under the roster; archived ones under that.
+  const roster = useMemo(() => filtered.filter((c) => !c.archivedAt && c.lifecycle !== 'churned'), [filtered])
+  const churned = useMemo(() => filtered.filter((c) => !c.archivedAt && c.lifecycle === 'churned'), [filtered])
   const archived = useMemo(() => filtered.filter((c) => c.archivedAt), [filtered])
+  // Filtering by Churned, or a search that only finds churned clients, opens the section.
+  const churnedShown = churnedOpen || statusFilter === 'churned' || (!!search.trim() && roster.length === 0)
+  const onChurn = canChurn ? setChurning : undefined
 
   // Stats describe the roster (archived excluded), unaffected by filters.
   const live = useMemo(() => clients.filter((c) => !c.archivedAt), [clients])
@@ -457,24 +503,62 @@ function ClientsPage() {
                   <th className="px-4 py-2.5">Repo</th>
                   <th className="px-4 py-2.5">Status</th>
                   <th className="px-4 py-2.5">Billing</th>
-                  <th className="px-5 py-2.5 text-right">Onboarded</th>
+                  <th className="px-4 py-2.5 text-right">Onboarded</th>
+                  {/* Pinned to the right edge, so the Churn button shows even when the table scrolls sideways. */}
+                  <th className="sticky right-0 z-10 w-px bg-surface-muted py-2.5 pl-1 pr-4">
+                    <span className="sr-only">Churn</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {roster.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="px-4 py-8 text-center text-muted-foreground">
-                      Everything matching is archived.
+                    <td colSpan={9} className="px-4 py-8 text-center text-muted-foreground">
+                      {churned.length && archived.length
+                        ? 'Everything matching is churned or archived.'
+                        : churned.length
+                          ? 'Everything matching is churned.'
+                          : 'Everything matching is archived.'}
                     </td>
                   </tr>
                 ) : (
                   roster.map((c) => (
-                    <ClientRow key={c.id} client={c} onOpen={setActive} repoOwners={repoOwners} suggestion={repoSuggestions.get(c.id)} billing={billingByClient?.[c.id]} billingLoading={billing.isLoading} />
+                    <ClientRow key={c.id} client={c} onOpen={setActive} onChurn={onChurn} repoOwners={repoOwners} suggestion={repoSuggestions.get(c.id)} billing={billingByClient?.[c.id]} billingLoading={billing.isLoading} />
                   ))
                 )}
               </tbody>
             </table>
           </div>
+
+          {churned.length > 0 && (
+            <div>
+              <button
+                type="button"
+                onClick={toggleChurned}
+                aria-expanded={churnedShown}
+                className="mb-3 flex w-full items-center gap-2 text-left"
+              >
+                {churnedShown ? (
+                  <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                ) : (
+                  <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                )}
+                <UserMinus className="h-3.5 w-3.5 text-muted-foreground/70" />
+                <h3 className="eyebrow text-muted-foreground">Churned ({churned.length})</h3>
+              </button>
+              {churnedShown && (
+                <div className="overflow-x-auto rounded-xl border border-border">
+                  <table className="w-full min-w-[60rem] text-[13px]">
+                    <tbody>
+                      {churned.map((c) => (
+                        <ClientRow key={c.id} client={c} onOpen={setActive} onChurn={onChurn} repoOwners={repoOwners} suggestion={repoSuggestions.get(c.id)} billing={billingByClient?.[c.id]} billingLoading={billing.isLoading} />
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
 
           {archived.length > 0 && (
             <div>
@@ -496,7 +580,7 @@ function ClientsPage() {
                   <table className="w-full min-w-[60rem] text-[13px]">
                     <tbody>
                       {archived.map((c) => (
-                        <ClientRow key={c.id} client={c} onOpen={setActive} repoOwners={repoOwners} suggestion={repoSuggestions.get(c.id)} billing={billingByClient?.[c.id]} billingLoading={billing.isLoading} />
+                        <ClientRow key={c.id} client={c} onOpen={setActive} onChurn={onChurn} repoOwners={repoOwners} suggestion={repoSuggestions.get(c.id)} billing={billingByClient?.[c.id]} billingLoading={billing.isLoading} />
                       ))}
                     </tbody>
                   </table>
@@ -533,14 +617,19 @@ function ClientsPage() {
         }}
       />
       <ClientEditDialog
-        key={editing?.id ?? 'none'}
+        key={editing?.id ?? 'edit-none'}
         initial={editing}
         onClose={() => setEditing(null)}
       />
       <DeleteClientDialog
-        key={deleting?.id ?? 'none'}
+        key={deleting?.id ?? 'delete-none'}
         client={deleting}
         onClose={() => setDeleting(null)}
+      />
+      <ChurnDialog
+        key={churning?.id ?? 'churn-none'}
+        client={churning}
+        onClose={() => setChurning(null)}
       />
     </div>
   )
@@ -563,6 +652,7 @@ function Stat({ label, value, sub }: { label: string; value: number; sub: string
 function ClientRow({
   client,
   onOpen,
+  onChurn,
   repoOwners,
   suggestion,
   billing,
@@ -570,6 +660,8 @@ function ClientRow({
 }: {
   client: RosterClient
   onOpen: (c: RosterClient) => void
+  /** Opens the Churn dialog; absent for anyone but Alex and Ethan. */
+  onChurn?: (c: RosterClient) => void
   repoOwners: Map<string, string>
   suggestion?: RepoSuggestion
   /** The client's Stripe subscription; undefined while it loads. */
@@ -580,7 +672,7 @@ function ClientRow({
   return (
     <tr
       onClick={() => onOpen(client)}
-      className="cursor-pointer border-t border-border-soft transition hover:bg-surface-muted"
+      className="group cursor-pointer border-t border-border-soft transition hover:bg-surface-muted"
     >
       <td className="px-5 py-3">
         <div className="flex items-center gap-3">
@@ -626,8 +718,14 @@ function ClientRow({
       <td className="whitespace-nowrap px-4 py-3">
         <BillingChip billing={billing} loading={billingLoading} />
       </td>
-      <td className="whitespace-nowrap px-5 py-3 text-right font-mono text-[12px] text-muted-foreground">
+      <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-[12px] text-muted-foreground">
         {dateFmt.format(new Date(client.intake?.receivedAt ?? client.createdAt))}
+      </td>
+      <td
+        className="sticky right-0 z-10 w-px whitespace-nowrap bg-background py-3 pl-1 pr-4 text-right transition group-hover:bg-surface-muted"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {onChurn && <ChurnButton churn={client.churn} onOpen={() => onChurn(client)} />}
       </td>
     </tr>
   )

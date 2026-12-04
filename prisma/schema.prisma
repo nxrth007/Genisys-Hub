@@ -787,6 +787,48 @@ model Client {
   deliveryReceipts        DeliveryReceipt[]
   earlyFraudWarnings      EarlyFraudWarning[]
   checkoutContexts        CheckoutContext[]
+
+  /// Each press of Churn and Un-churn on the Clients page, newest last (src/lib/churn.ts).
+  churnLogs               ClientChurnLog[]
+}
+
+/// One press of Churn or Un-churn on the Clients page (src/lib/churn.ts, rules in churn-plan.ts):
+/// who pressed it and when, the client's domain, the nameserver check, every DNS record removed or
+/// put back (in full), the redirects added or removed with Porkbun's ids, Porkbun's warnings word for
+/// word, and the status before and after. Un-churn reads a churn's row to undo it, so rows are never
+/// deleted; a run that stopped partway keeps what it did, for Try again or Undo.
+model ClientChurnLog {
+  id            String    @id @default(cuid())
+  clientId      String
+  client        Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  /// churn | unchurn
+  kind          String
+  /// The dialog's id for the press, so a double click finds this row instead of starting a second run.
+  attemptId     String    @unique
+  /// running | done | dns_skipped (the domain's DNS isn't at Porkbun, or there's no domain: only the
+  /// status changed) | failed (stopped partway; the log says what was and wasn't done) | undone
+  /// (a churn an un-churn reversed)
+  status        String    @default("running")
+  /// "running" while a run holds the client; null otherwise. Unique per client: one run at a time.
+  lock          String?
+  /// Who pressed it (their Hub email).
+  by            String
+  domain        String?
+  /// For an un-churn: the churn it reverses.
+  undoesId      String?
+  fromLifecycle String?
+  toLifecycle   String?
+  /// Everything the run looked at and did: ChurnLog / UnchurnLog in src/lib/churn-plan.ts.
+  log           Json      @default("{}")
+  error         String?   @db.Text
+  /// A run holds the client until this time; a run past it was cut off (a deploy, a crash).
+  leaseUntil    DateTime?
+  startedAt     DateTime  @default(now())
+  finishedAt    DateTime?
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([clientId, lock])
+  @@index([clientId, startedAt])
 }
 
 /// A new client's website, built in Lovable after a Yes in the Office (src/lib/hl/site-request.ts):

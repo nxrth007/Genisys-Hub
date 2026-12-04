@@ -9,6 +9,7 @@ import { backfillClientAlerts } from '@/lib/client-alert'
 import { installLeadAlertWorkflow } from '@/lib/lead-alert-install'
 import { getSecretByName } from '@/lib/vault-service'
 import { afterSiteLinkChange } from '@/lib/site-link'
+import { syncLinkedUserRoles } from '@/lib/client-lifecycle'
 
 /**
  * Email allowed to perform destructive operations on the Client
@@ -180,48 +181,16 @@ export async function PATCH(
     // self-onboarded client whose lifecycle gets edited from `pending`
     // (or any state) leaves the linked User permanently stuck in
     // `client_onboarding` — middleware traps them at /signin/client/
-    // pending and they can never reach /client.
-    //
-    // Mapping:
-    //   active            → client_active   (full /client access)
-    //   onboarding        → client_onboarding (still in setup, blocked
-    //                       at the "we're reviewing" screen)
-    //   paused            → client_active   (paused on the agency side
-    //                       doesn't necessarily mean "lock them out" —
-    //                       they should still be able to view their
-    //                       past appointments)
-    //   churned / denied  → client_denied   (relationship over, lock
-    //                       login)
-    //
-    // Best-effort updateMany so multiple linked logins (an edge case
-    // covered by the credentials endpoint guard) all transition
-    // together.
+    // pending and they can never reach /client. The mapping lives in
+    // src/lib/client-lifecycle.ts (Churn uses it too). Best effort, and
+    // every linked login (an edge case covered by the credentials
+    // endpoint guard) transitions together.
     if (
       'lifecycle' in parsed.data &&
       parsed.data.lifecycle &&
       parsed.data.lifecycle !== priorLifecycle
     ) {
-      const newRole =
-        parsed.data.lifecycle === 'active' ||
-        parsed.data.lifecycle === 'paused'
-          ? 'client_active'
-          : parsed.data.lifecycle === 'churned'
-            ? 'client_denied'
-            : 'client_onboarding'
-      try {
-        await prisma.user.updateMany({
-          where: {
-            clientId: client.id,
-            role: { startsWith: 'client_' },
-          },
-          data: { role: newRole },
-        })
-      } catch (err) {
-        console.error(
-          '[clients] linked-user role sync failed:',
-          err,
-        )
-      }
+      await syncLinkedUserRoles(client.id, parsed.data.lifecycle)
     }
 
     // Backfill runs synchronously: when an admin first sets (or
