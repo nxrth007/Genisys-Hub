@@ -6,6 +6,7 @@ import { useParams, useSearchParams } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, EyeOff, Phone, Plus, RefreshCw, ShieldCheck, Sparkles, Trash2, Upload } from 'lucide-react'
 import { prettyPhone } from '@/lib/hl/merge'
+import { canWithdrawFiling } from '@/lib/hl/number-plan'
 import { cn } from '@/lib/utils'
 import { PROFILE_FIELDS, type HlProfile } from '@/lib/hl/types'
 import { textingBadge, useAccount, type PhoneNumberRow } from '@/components/genisys-os/bits'
@@ -463,7 +464,7 @@ function NumberCard({ accountId, n, multiple }: { accountId: string; n: PhoneNum
   const qc = useQueryClient()
   const [forward, setForward] = useState(n.forwardTo ?? '')
   const [textsTo, setTextsTo] = useState(n.forwardTextsTo ?? '')
-  const [reviewing, setReviewing] = useState(false)
+  const [reviewing, setReviewing] = useState<null | 'file' | 'withdraw'>(null)
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['hl', 'account', accountId] })
     qc.invalidateQueries({ queryKey: ['hl', 'accounts'] })
@@ -536,13 +537,18 @@ function NumberCard({ accountId, n, multiple }: { accountId: string; n: PhoneNum
               </p>
               <div className="flex flex-wrap gap-2">
                 {(!n.verificationSid || n.verificationStatus === 'rejected') && (
-                  <Button variant="primary" size="sm" onClick={() => setReviewing(true)}>
+                  <Button variant="primary" size="sm" onClick={() => setReviewing('file')}>
                     {n.verificationStatus === 'rejected' ? 'Review and file again' : 'Review and file verification'}
                   </Button>
                 )}
                 {n.verificationSid && (
                   <Button size="sm" loading={check.isPending} icon={<RefreshCw className="h-3.5 w-3.5" />} onClick={() => check.mutate()}>
                     Check status
+                  </Button>
+                )}
+                {canWithdrawFiling(n).ok && (
+                  <Button size="sm" variant="ghost" onClick={() => setReviewing('withdraw')} title="The business name, website or policy pages changed after filing: Twilio can’t edit a filing it’s reviewing, so this withdraws it and files the profile as it is now">
+                    Withdraw and file again
                   </Button>
                 )}
               </div>
@@ -562,19 +568,19 @@ function NumberCard({ accountId, n, multiple }: { accountId: string; n: PhoneNum
           <Trash2 className="h-3.5 w-3.5" /> Release number
         </button>
       </div>
-      {reviewing && <VerificationModal accountId={accountId} numberId={n.id} onClose={() => setReviewing(false)} onFiled={refresh} />}
+      {reviewing && <VerificationModal accountId={accountId} numberId={n.id} withdraw={reviewing === 'withdraw'} onClose={() => setReviewing(null)} onFiled={refresh} />}
     </Card>
   )
 }
 
-function VerificationModal({ accountId, numberId, onClose, onFiled }: { accountId: string; numberId: string; onClose: () => void; onFiled: () => void }) {
+function VerificationModal({ accountId, numberId, withdraw = false, onClose, onFiled }: { accountId: string; numberId: string; withdraw?: boolean; onClose: () => void; onFiled: () => void }) {
   const draft = useQuery<{ request: Record<string, unknown> }>({
     queryKey: ['hl', 'verification', numberId],
     queryFn: () => hlFetch(`/api/hl/accounts/${accountId}/numbers/${numberId}/verification`),
     retry: false,
   })
   const file = useMutation({
-    mutationFn: () => hlFetch<{ status: string }>(`/api/hl/accounts/${accountId}/numbers/${numberId}/verification`, { method: 'POST' }),
+    mutationFn: () => hlFetch<{ status: string }>(`/api/hl/accounts/${accountId}/numbers/${numberId}/verification`, { method: 'POST', ...(withdraw ? { json: { withdraw: true } } : {}) }),
     onSuccess: () => {
       onFiled()
       onClose()
@@ -600,14 +606,18 @@ function VerificationModal({ accountId, numberId, onClose, onFiled }: { accountI
     <Modal
       open
       onClose={onClose}
-      title="Toll-free verification"
-      description="This is what goes to Twilio. Fix anything wrong in the business profile first; nothing is needed from the client."
+      title={withdraw ? 'Withdraw and file again' : 'Toll-free verification'}
+      description={
+        withdraw
+          ? 'Twilio can’t change a filing it is still reviewing. This withdraws it and files what’s below instead; the new one starts at the back of Twilio’s queue (a few business days). Fix anything wrong in the business profile first.'
+          : 'This is what goes to Twilio. Fix anything wrong in the business profile first; nothing is needed from the client.'
+      }
       width="max-w-2xl"
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
           <Button variant="primary" loading={file.isPending} disabled={!draft.data} onClick={() => file.mutate()}>
-            File with Twilio
+            {withdraw ? 'Withdraw and file again' : 'File with Twilio'}
           </Button>
         </>
       }

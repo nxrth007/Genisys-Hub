@@ -168,6 +168,19 @@ test('readyToFile: texting verification waits for the site link and files once',
   assert.equal(plan.FILE_RETRY_MS, 6 * 60 * 60_000)
 })
 
+test('canWithdrawFiling: only a filing Twilio is still reviewing is withdrawn and filed again', () => {
+  const sid = 'HH97205f8f40adbf0bedaa9418be69820e'
+  for (const v of ['pending', 'in_review']) assert.deepEqual(plan.canWithdrawFiling({ verificationStatus: v, verificationSid: sid }), { ok: true, reason: 'Twilio is still reviewing it' }, v)
+  // A rejected one is edited in place ("Review and file again"); an approved one stays.
+  assert.match(plan.canWithdrawFiling({ verificationStatus: 'rejected', verificationSid: sid }).reason, /Review and file again/)
+  assert.equal(plan.canWithdrawFiling({ verificationStatus: 'rejected', verificationSid: sid }).ok, false)
+  assert.equal(plan.canWithdrawFiling({ verificationStatus: 'approved', verificationSid: sid }).ok, false)
+  // Nothing filed yet: a plain filing, not a withdrawal.
+  assert.equal(plan.canWithdrawFiling({ verificationStatus: 'pending', verificationSid: null }).ok, false)
+  assert.equal(plan.canWithdrawFiling({ verificationStatus: 'none', verificationSid: null }).reason, 'nothing has been filed for this number yet')
+  assert.equal(plan.canWithdrawFiling({ verificationStatus: null, verificationSid: sid }).ok, false)
+})
+
 test('reconcileVerify: a rejection becomes the note once; a re-filing clears it; a blocked filing stays', () => {
   const rejected = plan.reconcileVerify({ verificationStatus: 'rejected', verificationNote: '30509: opt-in link not public', currentNote: null })
   assert.deepEqual(rejected, { note: plan.rejectionNote('30509: opt-in link not public'), text: true })

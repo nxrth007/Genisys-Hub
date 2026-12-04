@@ -148,6 +148,21 @@ export function readyToFile(c: FileCandidate): { file: boolean; reason: string }
   return { file: true, reason: 'the site is in' }
 }
 
+/**
+ * Whether a toll-free filing can be withdrawn and filed again from the profile as it is now, for a
+ * client who changed their name or site after it went in. Twilio edits only a rejected filing (that's
+ * "Review and file again"); one it is still reviewing can only be deleted and filed anew, which puts the
+ * new one at the back of its queue. An approved one stays.
+ */
+export function canWithdrawFiling(n: { verificationStatus: string | null; verificationSid: string | null }): { ok: boolean; reason: string } {
+  if (!n.verificationSid) return { ok: false, reason: 'nothing has been filed for this number yet' }
+  const status = n.verificationStatus ?? 'none'
+  if (status === 'pending' || status === 'in_review') return { ok: true, reason: 'Twilio is still reviewing it' }
+  if (status === 'rejected') return { ok: false, reason: 'Twilio rejected it, and “Review and file again” edits that one' }
+  if (status === 'approved') return { ok: false, reason: 'Twilio already approved it' }
+  return { ok: false, reason: `its verification is ${status}` }
+}
+
 /** A blocked filing is tried again at most this often (the site or profile may have been fixed meanwhile). */
 export const FILE_RETRY_MS = 6 * 60 * 60_000
 

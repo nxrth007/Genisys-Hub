@@ -7,7 +7,7 @@ import { einProblem, einRefused, filingNames, usableEin } from '@/lib/ein'
 import { readProfile } from './accounts'
 import { HlInputError } from './http'
 import { renderTemplate } from './merge'
-import { prettyPhone } from './number-plan'
+import { canWithdrawFiling, prettyPhone } from './number-plan'
 import { firstPhone, splitName } from './phone'
 import { asSettings, consentsOf } from './forms'
 import { fillLegalLinksFromSite, isHubUrl, resolveLegalLinks, siteFormPages } from './legal-links'
@@ -293,6 +293,41 @@ export async function submitVerification(numberId: string, o: { editReason?: str
     data: { verificationSid: v.sid, verificationStatus: status, verificationNote: null, verificationAt: new Date() },
   })
   return { status, sid: v.sid }
+}
+
+/**
+ * Withdraw a filing Twilio is still reviewing and file the profile as it is now, for a client who changed
+ * their name, website or policy pages after it went in (Luxury Solutions, 2026-12-04: filed on a domain
+ * dropped an hour later). Twilio edits only rejected filings; for one in review its own way is deleting it
+ * and filing again, and the new one starts at the back of the queue. Everything is checked before the old
+ * one goes, so a filing that can't be sent leaves it in place.
+ */
+export async function withdrawAndRefile(numberId: string): Promise<{ status: string; sid: string; withdrawn: string }> {
+  const { number, request } = await verificationDraft(numberId)
+  const can = canWithdrawFiling(number)
+  if (!can.ok || !number.verificationSid) throw new HlInputError(`There’s nothing to withdraw: ${can.reason}.`)
+  const withdrawn = number.verificationSid
+  checkLengths(request)
+  const client = await twilioClient()
+  await primaryProfileSid(client)
+  try {
+    await client.messaging.v1.tollfreeVerifications(withdrawn).remove()
+  } catch (err) {
+    // Already deleted at Twilio (in its Console): nothing left to withdraw.
+    if ((err as { status?: number } | null)?.status !== 404) throw err
+  }
+  // Until the new one is in, the number has no filing: if it fails, the page offers a plain filing.
+  await prisma.hlPhoneNumber.update({
+    where: { id: numberId },
+    data: { verificationSid: null, verificationStatus: 'none', verificationNote: `Withdrew ${withdrawn} to file again.`, verificationAt: null },
+  })
+  const v = await sendFiling(client, request, {})
+  const status = STATUS[v.status] ?? 'pending'
+  await prisma.hlPhoneNumber.update({
+    where: { id: numberId },
+    data: { verificationSid: v.sid, verificationStatus: status, verificationNote: null, verificationAt: new Date() },
+  })
+  return { status, sid: v.sid, withdrawn }
 }
 
 /** A filing to Twilio: a new one, or an edit of the rejected one (`editSid`) with the note its reviewer reads. */
