@@ -163,6 +163,15 @@ export function canWithdrawFiling(n: { verificationStatus: string | null; verifi
   return { ok: false, reason: `its verification is ${status}` }
 }
 
+/**
+ * Twilio deletes a filing in the background and refuses a new one until that's done (Luxury Solutions,
+ * 2026-12-04: "A verification delete is in progress and must complete before a new verification can be
+ * created. Try again in a few seconds."): that answer means wait and file again.
+ */
+export function deleteStillRunning(message: string | null | undefined): boolean {
+  return /delete is in progress/i.test(message ?? '')
+}
+
 /** A blocked filing is tried again at most this often (the site or profile may have been fixed meanwhile). */
 export const FILE_RETRY_MS = 6 * 60 * 60_000
 

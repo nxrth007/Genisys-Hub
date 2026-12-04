@@ -181,6 +181,12 @@ test('canWithdrawFiling: only a filing Twilio is still reviewing is withdrawn an
   assert.equal(plan.canWithdrawFiling({ verificationStatus: null, verificationSid: sid }).ok, false)
 })
 
+test('deleteStillRunning: Twilio’s answer right after a delete means wait and file again', () => {
+  assert.equal(plan.deleteStillRunning('A verification delete is in progress and must complete before a new verification can be created. Try again in a few seconds.'), true)
+  assert.equal(plan.deleteStillRunning('Business contact phone is required'), false)
+  assert.equal(plan.deleteStillRunning(null), false)
+})
+
 test('reconcileVerify: a rejection becomes the note once; a re-filing clears it; a blocked filing stays', () => {
   const rejected = plan.reconcileVerify({ verificationStatus: 'rejected', verificationNote: '30509: opt-in link not public', currentNote: null })
   assert.deepEqual(rejected, { note: plan.rejectionNote('30509: opt-in link not public'), text: true })

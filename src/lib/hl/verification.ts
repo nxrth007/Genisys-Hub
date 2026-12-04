@@ -7,7 +7,7 @@ import { einProblem, einRefused, filingNames, usableEin } from '@/lib/ein'
 import { readProfile } from './accounts'
 import { HlInputError } from './http'
 import { renderTemplate } from './merge'
-import { canWithdrawFiling, prettyPhone } from './number-plan'
+import { canWithdrawFiling, deleteStillRunning, prettyPhone } from './number-plan'
 import { firstPhone, splitName } from './phone'
 import { asSettings, consentsOf } from './forms'
 import { fillLegalLinksFromSite, isHubUrl, resolveLegalLinks, siteFormPages } from './legal-links'
@@ -321,13 +321,25 @@ export async function withdrawAndRefile(numberId: string): Promise<{ status: str
     where: { id: numberId },
     data: { verificationSid: null, verificationStatus: 'none', verificationNote: `Withdrew ${withdrawn} to file again.`, verificationAt: null },
   })
-  const v = await sendFiling(client, request, {})
+  const v = await fileAfterDelete(client, request)
   const status = STATUS[v.status] ?? 'pending'
   await prisma.hlPhoneNumber.update({
     where: { id: numberId },
     data: { verificationSid: v.sid, verificationStatus: status, verificationNote: null, verificationAt: new Date() },
   })
   return { status, sid: v.sid, withdrawn }
+}
+
+/** A new filing right after a delete: Twilio refuses it until the delete is done, so it's tried again a few times (about half a minute in all). */
+async function fileAfterDelete(client: TwilioClient, request: Parameters<typeof sendFiling>[1]) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await sendFiling(client, request, {})
+    } catch (err) {
+      if (attempt >= 6 || !deleteStillRunning(err instanceof Error ? err.message : String(err))) throw err
+      await new Promise((resolve) => setTimeout(resolve, 2000 * attempt))
+    }
+  }
 }
 
 /** A filing to Twilio: a new one, or an edit of the rejected one (`editSid`) with the note its reviewer reads. */
