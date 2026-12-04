@@ -106,6 +106,7 @@ import {
   listingWebsites,
   lovablePublicId,
   lovableVerifyCodes,
+  movedSiteHost,
   outsideHosts,
   phoneParts,
   pickPhotos,
@@ -1241,6 +1242,39 @@ async function reconcileOutside(): Promise<number> {
       moved += 1
       break
     }
+  }
+  return moved + (await followMovedSites())
+}
+
+/**
+ * A connected site a person then moved to another domain in Lovable, saving the new one as the link in
+ * Clients (Luxury Solutions, 2026-12-04: raalimitless.org → luxurysolutionsllc.org). The row kept the old
+ * domain, so Genisys OS → Website showed the client a dead address, and the Office and Sites folder did
+ * too. Once the Clients link's page carries the project's id, the row moves there. What follows a new site
+ * link already ran when Clients was changed. It only reads Lovable and the page.
+ */
+async function followMovedSites(): Promise<number> {
+  const rows = await prisma.hlSiteRequest.findMany({
+    where: { status: 'connected', projectId: { not: null }, client: { is: { archivedAt: null, siteUrl: { not: null } } } },
+    select: { id: true, projectId: true, domain: true, client: { select: { siteUrl: true } } },
+  })
+  const isHub = (h: string) => isHubUrl(`https://${h}`)
+  let moved = 0
+  for (const r of rows) {
+    const host = movedSiteHost({ domain: r.domain, siteUrl: r.client.siteUrl, isHub })
+    if (!host || !r.projectId) continue
+    const pub = await lovableProjectPublic(r.projectId).catch(() => null)
+    if (!pub?.isPublished || !pub.publicId) continue
+    const at = await page(`https://${host}/`)
+    if (!at || bareHost(at.url) !== host || at.lovableId !== pub.publicId.toLowerCase()) continue
+    const url = `https://${host}`
+    const done = await prisma.hlSiteRequest.updateMany({
+      where: { id: r.id, status: 'connected', domain: r.domain },
+      data: { domain: host, liveUrl: url, domainAt: new Date(), detail: `Live at ${url}: moved there${r.domain ? ` from ${r.domain}` : ''} in Lovable by hand, and the Hub found it there.` },
+    })
+    if (!done.count) continue
+    await note(r.id, `Their site moved to ${url}${r.domain ? ` (was ${r.domain})` : ''}: the link in Clients carries the project’s id ${pub.publicId}.`)
+    moved += 1
   }
   return moved
 }

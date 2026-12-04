@@ -619,6 +619,16 @@ test('where to look for it: their domain and the Clients link, never lovable.app
   assert.deepEqual(plan.outsideHosts({ domains: [undefined], siteUrl: null, isHub }), [])
 })
 
+test('a connected site follows the Clients link to its new domain (Luxury Solutions, 2026-12-04)', () => {
+  const isHub = (h) => h.endsWith('.onrender.com')
+  assert.equal(plan.movedSiteHost({ domain: 'raalimitless.org', siteUrl: 'https://luxurysolutionsllc.org', isHub }), 'luxurysolutionsllc.org')
+  assert.equal(plan.movedSiteHost({ domain: 'raalimitless.org', siteUrl: 'https://www.raalimitless.org/', isHub }), null, 'the same site, www or not')
+  assert.equal(plan.movedSiteHost({ domain: 'acme.org', siteUrl: 'https://acme-roofing.lovable.app', isHub }), null, 'never a Lovable address')
+  assert.equal(plan.movedSiteHost({ domain: 'acme.org', siteUrl: 'https://genisys-hub.onrender.com/hl/x', isHub }), null, 'never the Hub')
+  assert.equal(plan.movedSiteHost({ domain: 'acme.org', siteUrl: null, isHub }), null)
+  assert.equal(plan.movedSiteHost({ domain: null, siteUrl: 'acme.com', isHub }), 'acme.com')
+})
+
 test('a texting filing looks at the site for its policy pages even right after another look (Jcore, 2026-12-03)', () => {
   const now = Date.parse('2026-12-04T00:54:15Z')
   const lastLookAt = Date.parse('2026-12-04T00:49:11Z')

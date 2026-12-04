@@ -588,6 +588,18 @@ export function outsideHosts(o: { domains: (string | null | undefined)[]; siteUr
   return [...new Set(hosts)]
 }
 
+/**
+ * Where a connected site moved, when a person put it on another domain in Lovable and saved that one as
+ * the link in Clients (Luxury Solutions, 2026-12-04: raalimitless.org → luxurysolutionsllc.org): the
+ * Clients link's host when it differs from the row's domain. The caller still checks that page carries
+ * the project's id, so a client's other site (an old one in Clients) never moves the row.
+ */
+export function movedSiteHost(o: { domain: string | null | undefined; siteUrl: string | null | undefined; isHub: (host: string) => boolean }): string | null {
+  const host = bareHost(o.siteUrl)
+  if (!host || isLovableHost(host) || o.isHub(host)) return null
+  return host === bareHost(o.domain) ? null : host
+}
+
 /** A host as compared here: lowercase, no www. Accepts a bare domain or a full link. */
 export function bareHost(v: string | null | undefined): string | null {
   const s = v?.trim()
