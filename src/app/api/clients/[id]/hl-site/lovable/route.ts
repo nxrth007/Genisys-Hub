@@ -6,7 +6,7 @@ import { DEFAULT_TEMPLATE_PROJECT } from '@/lib/hl/site-plan'
 import { logSiteRequest } from '@/lib/hl/site-request'
 import { liveCode } from '@/lib/hl/widget-swap'
 import { type CodeHit, findInFiles } from '@/lib/hl/widget-swap-plan'
-import { LovableMcpError, lovableMcpAgentState, lovableMcpCall, lovableMcpDeploy, lovableMcpGrep, lovableMcpReadFiles, lovableMcpSend, lovableProjectPublic } from '@/lib/seo/lovable-mcp'
+import { LovableMcpError, lovableMcpAgentState, lovableMcpCall, lovableMcpDeploy, lovableMcpGrep, lovableMcpReadFiles, lovableMcpSend, lovableProjectPublic, lovableRestGet, lovableRestPublish } from '@/lib/seo/lovable-mcp'
 
 /**
  * GET /api/clients/:id/hl-site/lovable — admin only, read-only: what Lovable
@@ -24,6 +24,12 @@ import { LovableMcpError, lovableMcpAgentState, lovableMcpCall, lovableMcpDeploy
  * ?find=<text> — instead, every line of the site's code holding the text (any
  * case), blog posts included: Lovable's code search, or the project's files
  * read one by one where the Hub's account has no code search.
+ * ?status[&deployment=<id>] — instead, why a publish did or didn't land: the
+ * project as Lovable's REST API reports it (latest_commit_sha is what it has
+ * pulled from GitHub), get_project, the last edits, and with a deployment id
+ * (POST deploy returns it) that deployment's status and error. Read-only.
+ * (Batch 1 of the client SEO work, 2026-12-05: four publishes answered
+ * "pending" and the sites never changed.)
  *
  * POST { action: 'send', message } — admin only: send the project's agent an
  * edit to a site that's already live, in plain words, without waiting (Clinton
@@ -35,6 +41,11 @@ import { LovableMcpError, lovableMcpAgentState, lovableMcpCall, lovableMcpDeploy
  * to its live site, domain included: the same as Publish → Update in Lovable.
  * Only for a site that's already live; a first publish is Forge's question
  * (POST /api/clients/:id/hl-site { action: 'publish' }).
+ * { action: 'deploy', via: 'rest' } publishes through Lovable's REST API
+ * (POST /projects/{id}/publish) instead of the MCP server's deploy_project,
+ * and answers the deployment id to follow with ?status&deployment=. Client
+ * SEO work, 2026-12-05: every deploy_project since about Dec 4 answered
+ * "pending" and never went live, while Publish → Update in the editor did.
  *
  * Both POSTs are written on the build's log.
  *
@@ -134,6 +145,23 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       return { error: err instanceof Error ? err.message : String(err) }
     }
   }
+  if (q.has('status')) {
+    const deployment = q.get('deployment')?.trim() || undefined
+    const rest = async (dep?: string) => {
+      try {
+        return await lovableRestGet(projectId, dep)
+      } catch (err) {
+        return { error: err instanceof Error ? err.message : String(err) }
+      }
+    }
+    const [project, dep, details, edits] = await Promise.all([
+      rest(),
+      deployment ? rest(deployment) : Promise.resolve(null),
+      read('get_project', { project_id: projectId }),
+      read('list_edits', { project_id: projectId, limit: 5 }),
+    ])
+    return NextResponse.json({ projectId, project, deployment: dep, details, edits })
+  }
   const [message, recent] = await Promise.all([
     r.messageId
       ? read('get_message', { project_id: projectId, message_id: r.messageId, ...(r.threadId ? { thread_id: r.threadId } : {}), wait_seconds: 0 })
@@ -156,7 +184,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const denied = await requireAdmin()
   if (denied) return denied
   const { id } = await params
-  const body = (await req.json().catch(() => null)) as { action?: unknown; message?: unknown } | null
+  const body = (await req.json().catch(() => null)) as { action?: unknown; message?: unknown; via?: unknown } | null
   if (body?.action !== 'send' && body?.action !== 'deploy') return NextResponse.json({ error: 'send { "action": "send", "message": "…" } or { "action": "deploy" }' }, { status: 400 })
   const message = typeof body.message === 'string' ? body.message.trim() : ''
   if (body.action === 'send' && (message.length < 10 || message.length > 20_000)) return NextResponse.json({ ok: false, reason: 'message is the edit in plain words, 10 to 20,000 characters.' }, { status: 400 })
@@ -187,10 +215,24 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       return failed(err)
     }
   }
+  if (body.via === 'rest') {
+    try {
+      const dep = await lovableRestPublish(projectId)
+      const ok = dep.status >= 200 && dep.status < 300
+      await log(
+        ok
+          ? `${by} published the project’s latest version through Lovable’s API${dep.deploymentId ? `, deployment ${dep.deploymentId}` : ''}.`
+          : `${by} asked Lovable’s API to publish the project; it answered ${dep.status}.`,
+      )
+      return NextResponse.json({ ok, status: dep.status, deploymentId: dep.deploymentId, lovable: dep.body }, { status: ok ? 200 : 502 })
+    } catch (err) {
+      return failed(err)
+    }
+  }
   try {
     const dep = await lovableMcpDeploy(projectId)
-    await log(`${by} published the project’s latest version${dep.url ? ` (${dep.url})` : ''}.`)
-    return NextResponse.json({ ok: true, url: dep.url, detail: dep.detail })
+    await log(`${by} published the project’s latest version${dep.url ? ` (${dep.url})` : ''}${dep.deploymentId ? `, deployment ${dep.deploymentId}` : ''}.`)
+    return NextResponse.json({ ok: true, url: dep.url, deploymentId: dep.deploymentId, detail: dep.detail })
   } catch (err) {
     return failed(err)
   }

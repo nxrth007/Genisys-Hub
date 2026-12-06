@@ -497,6 +497,49 @@ export async function lovableProjectPublic(projectId: string): Promise<{ isPubli
   }
 }
 
+/**
+ * A project, or one of its deployments, as Lovable's REST API reports it to the Hub's sign-in —
+ * read-only, as sent. For working out why a publish didn't land: `latest_commit_sha` is what
+ * Lovable has pulled from GitHub, and a deployment says running, completed or error (with why).
+ */
+export async function lovableRestGet(projectId: string, deploymentId?: string): Promise<{ status: number; body: unknown }> {
+  if (deploymentId !== undefined && !/^[A-Za-z0-9_-]{1,200}$/.test(deploymentId)) throw new LovableMcpError(`"${deploymentId}" is not a Lovable deployment id.`)
+  return lovableRest('GET', projectId, deploymentId ? `/publish/${deploymentId}` : '')
+}
+
+/**
+ * Publish through Lovable's REST API with the Hub's sign-in (`POST /projects/{id}/publish`, body {}
+ * keeps the current address and audience): what the editor's Publish → Update does. Answers
+ * Lovable's reply as sent, with the deployment id to follow up with lovableRestGet. For when
+ * deploy_project answers "pending" and the site never changes (client SEO work, December 2026:
+ * every MCP publish since about Dec 4 was dropped, while Publish → Update in the editor worked).
+ */
+export async function lovableRestPublish(projectId: string): Promise<{ status: number; body: unknown; deploymentId: string | null }> {
+  const res = await lovableRest('POST', projectId, '/publish', {})
+  const b = res.body && typeof res.body === 'object' ? (res.body as Record<string, unknown>) : {}
+  const deploymentId = (['id', 'deployment_id'].map((k) => b[k]).find((v) => typeof v === 'string' && v) as string | undefined) ?? null
+  return { ...res, deploymentId }
+}
+
+async function lovableRest(method: 'GET' | 'POST', projectId: string, sub: string, body?: unknown): Promise<{ status: number; body: unknown }> {
+  if (!/^[A-Za-z0-9-]{8,64}$/.test(projectId)) throw new LovableMcpError(`"${projectId}" is not a Lovable project id.`)
+  const token = await accessToken()
+  const res = await fetch(`https://api.lovable.dev/v1/projects/${projectId}${sub}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/json',
+      'Lovable-Version': '2026-09-11',
+      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+    cache: 'no-store',
+    // A publish isn't retried: a second POST would start a second deployment.
+    signal: AbortSignal.timeout(method === 'POST' ? 60_000 : 20_000),
+  })
+  return { status: res.status, body: await res.json().catch(() => null) }
+}
+
 function accountFrom(me: McpToolResult): string | null {
   const s = me.structured ?? {}
   const user = (typeof s.user === 'object' && s.user ? s.user : s) as Record<string, unknown>
@@ -789,9 +832,10 @@ export async function lovableMcpAgentState(projectId: string, messageId: string,
  * Publish a project to production — the same as clicking Publish in Lovable.
  * `name` asks for that lovable.app address on a first publish (Lovable picks
  * one without it). Lovable answers "pending" with the intended address:
- * that it loads is the proof it's live.
+ * that it loads is the proof it's live. `deploymentId` is that deployment's
+ * id, for asking Lovable how it went (lovableRestGet).
  */
-export async function lovableMcpDeploy(projectId: string, name?: string): Promise<{ url: string | null; detail: string }> {
+export async function lovableMcpDeploy(projectId: string, name?: string): Promise<{ url: string | null; detail: string; deploymentId: string | null }> {
   // Kept under the publish poller's five-minute lease, with room for its live checks.
   const res = await lovableMcpCall('deploy_project', { project_id: projectId, ...(name ? { name } : {}) }, 150_000)
   const s = res.structured ?? {}
@@ -799,5 +843,6 @@ export async function lovableMcpDeploy(projectId: string, name?: string): Promis
     (['url', 'live_url', 'published_url', 'deployment_url'].map((k) => s[k]).find((v) => typeof v === 'string' && v) as string | undefined) ??
     res.text.match(/https?:\/\/[^\s)"']+/)?.[0] ??
     null
-  return { url, detail: res.text.slice(0, 300) }
+  const deploymentId = (['deployment_id', 'deploymentId', 'id'].map((k) => s[k]).find((v) => typeof v === 'string' && v) as string | undefined) ?? null
+  return { url, detail: res.text.slice(0, 300), deploymentId }
 }
