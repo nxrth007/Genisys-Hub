@@ -153,14 +153,14 @@ export function SeoDashboard({ gscNotice }: { gscNotice?: GscNotice }) {
   const config = data && (
     <div className="grid gap-4 lg:grid-cols-5">
       <EngineCard
-        className="lg:col-span-3"
+        className="min-w-0 lg:col-span-3"
         settings={data.settings}
         nextRunAt={data.nextRunAt}
         spend={data.spend}
         requiredOk={requiredOk}
         now={now}
       />
-      <SetupCard className="lg:col-span-2" integrations={data.integrations} gscNotice={gscNotice} />
+      <SetupCard className="min-w-0 lg:col-span-2" integrations={data.integrations} gscNotice={gscNotice} />
     </div>
   )
 
@@ -917,7 +917,7 @@ function SetupCard({
                     {r.extra}
                   </p>
                   {r.state?.detail && (
-                    <p className="mt-0.5 break-words text-[12px] leading-snug text-muted-foreground">{r.state.detail}</p>
+                    <p className="mt-0.5 wrap-anywhere text-[12px] leading-snug text-muted-foreground">{r.state.detail}</p>
                   )}
                 </div>
               </li>

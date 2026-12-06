@@ -182,11 +182,11 @@ function UnlinkedRow({
       <span className="font-medium">{p.name}</span>
       <span className="font-mono text-[11.5px] text-muted-foreground">{p.repoFullName}</span>
       {p.note && <span className="text-muted-foreground">{p.note}</span>}
-      <span className="ml-auto flex items-center gap-2">
+      <span className="ml-auto flex max-w-full items-center gap-2">
         <select
           value={clientId}
           onChange={(e) => setClientId(e.target.value)}
-          className="h-7 rounded-md border border-border bg-surface px-2 text-[12px] outline-none"
+          className="h-7 min-w-0 flex-1 rounded-md border border-border bg-surface px-2 text-[12px] outline-none"
         >
           <option value="">Pick a client…</option>
           {options.map((c) => (
@@ -199,7 +199,7 @@ function UnlinkedRow({
           type="button"
           disabled={!clientId || busy}
           onClick={() => onAttach(clientId)}
-          className="rounded-md border border-border px-2 py-1 text-[11.5px] font-medium hover:bg-muted disabled:opacity-50"
+          className="shrink-0 rounded-md border border-border px-2 py-1 text-[11.5px] font-medium hover:bg-muted disabled:opacity-50"
         >
           Link repo
         </button>

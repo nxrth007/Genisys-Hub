@@ -47,7 +47,7 @@ export function SearchConsoleConnect({ state, notice }: { state: State; notice?:
     `https://console.cloud.google.com/apis/library/${api}${project ? `?project=${encodeURIComponent(project)}` : ''}`
 
   return (
-    <div className="mt-4 rounded-lg border border-border-soft bg-surface p-3">
+    <div className="mt-4 wrap-anywhere rounded-lg border border-border-soft bg-surface p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="flex items-center gap-2 text-[13px] font-medium">
           <Search className="h-3.5 w-3.5 text-muted-foreground" />
