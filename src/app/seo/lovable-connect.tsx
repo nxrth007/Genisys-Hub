@@ -139,9 +139,10 @@ export function LovableConnect({ state }: { state: State }) {
 
       {refused && step === 'idle' && state.publishRefused && (
         <p className="mt-1.5 text-[12px] leading-snug text-amber-300/90">
-          On {new Date(state.publishRefused.at).toLocaleString()} Lovable refused a publish from the Hub&rsquo;s sign-in
-          {state.account ? ` (${state.account})` : ''}: &ldquo;{state.publishRefused.message}&rdquo; It still reads projects; it just won&rsquo;t
-          publish. Reconnect and sign in with the same Lovable account, then publish again.
+          {/* One string: JSX text with an entity after an expression lost its leading space ("PMLovable"). */}
+          {`On ${new Date(state.publishRefused.at).toLocaleString()} Lovable refused a publish from the Hub’s sign-in${
+            state.account ? ` (${state.account})` : ''
+          }: “${state.publishRefused.message}” It still reads projects; it just won’t publish. Reconnect and sign in with the same Lovable account, then publish again.`}
         </p>
       )}
 
