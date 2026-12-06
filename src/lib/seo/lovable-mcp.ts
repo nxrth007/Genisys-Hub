@@ -46,6 +46,15 @@ const PROTOCOL = '2025-06-18'
 const CONNECTION_KEY = 'seo.lovable.connection'
 const PENDING_KEY = 'seo.lovable.pending'
 const PENDING_TTL_MS = 30 * 60_000
+/**
+ * The last publish Lovable refused for the sign-in itself (see settleDeployment).
+ * Its own row, never part of the connection: the connection is rewritten when the
+ * refresh token rotates, and writing a copy of it from elsewhere could put back a
+ * refresh token Lovable already retired.
+ */
+const PUBLISH_REFUSED_KEY = 'seo.lovable.publishRefused'
+
+export type LovablePublishRefused = { at: string; message: string; deploymentId: string; projectId: string }
 
 export class LovableMcpError extends Error {
   constructor(
@@ -98,6 +107,26 @@ async function writeSecret(key: string, value: unknown): Promise<void> {
 
 async function deleteSecret(key: string): Promise<void> {
   await prisma.appSetting.deleteMany({ where: { key } })
+}
+
+async function readPublishRefused(): Promise<LovablePublishRefused | null> {
+  const row = await prisma.appSetting.findUnique({ where: { key: PUBLISH_REFUSED_KEY } })
+  if (!row) return null
+  try {
+    const v = JSON.parse(row.value) as Partial<LovablePublishRefused>
+    return typeof v.at === 'string' && typeof v.message === 'string' ? (v as LovablePublishRefused) : null
+  } catch {
+    return null
+  }
+}
+
+async function writePublishRefused(v: LovablePublishRefused): Promise<void> {
+  const value = JSON.stringify(v)
+  await prisma.appSetting.upsert({ where: { key: PUBLISH_REFUSED_KEY }, create: { key: PUBLISH_REFUSED_KEY, value }, update: { value } })
+}
+
+async function clearPublishRefused(): Promise<void> {
+  await prisma.appSetting.deleteMany({ where: { key: PUBLISH_REFUSED_KEY } })
 }
 
 // ---------------------------------------------------------------------------
@@ -215,6 +244,8 @@ export async function finishLovableConnect(pasted: string, by: string): Promise<
   }
   await writeSecret(CONNECTION_KEY, conn)
   await deleteSecret(PENDING_KEY)
+  // A new sign-in is a new grant: an earlier refusal was about the old one.
+  await clearPublishRefused()
 
   // Who did we connect as? Best-effort — the connection stands either way.
   try {
@@ -234,6 +265,7 @@ export async function disconnectLovable(): Promise<void> {
   }
   await deleteSecret(CONNECTION_KEY)
   await deleteSecret(PENDING_KEY)
+  await clearPublishRefused()
 }
 
 export type LovableMcpStatus = {
@@ -245,6 +277,8 @@ export type LovableMcpStatus = {
   broken: string | null
   /** Permissions the Hub needs that this sign-in doesn't carry — a reconnect grants them. */
   missingScopes: string[]
+  /** Lovable refused a publish for the sign-in itself (it still reads); a reconnect is the fix. */
+  publishRefused: LovablePublishRefused | null
 }
 
 /** The permissions a stored connection actually carries. */
@@ -254,7 +288,7 @@ function grantedScopes(conn: Connection): string[] {
 }
 
 export async function lovableMcpStatus(): Promise<LovableMcpStatus> {
-  const conn = await readSecret<Connection>(CONNECTION_KEY).catch(() => null)
+  const [conn, refused] = await Promise.all([readSecret<Connection>(CONNECTION_KEY).catch(() => null), readPublishRefused().catch(() => null)])
   const granted = conn ? grantedScopes(conn) : []
   return {
     connected: !!conn && !conn.broken,
@@ -263,6 +297,7 @@ export async function lovableMcpStatus(): Promise<LovableMcpStatus> {
     connectedBy: conn?.connectedBy ?? null,
     broken: conn?.broken ?? null,
     missingScopes: conn ? REQUIRED_SCOPES.filter((s) => !granted.includes(s)) : [],
+    publishRefused: conn ? refused : null,
   }
 }
 
@@ -831,11 +866,16 @@ export async function lovableMcpAgentState(projectId: string, messageId: string,
 /**
  * Publish a project to production — the same as clicking Publish in Lovable.
  * `name` asks for that lovable.app address on a first publish (Lovable picks
- * one without it). Lovable answers "pending" with the intended address:
- * that it loads is the proof it's live. `deploymentId` is that deployment's
- * id, for asking Lovable how it went (lovableRestGet).
+ * one without it). Lovable answers "pending" with the intended address and
+ * decides afterwards, so the answer is followed for its first seconds
+ * (settleDeployment): a publish Lovable won't do throws here instead of
+ * passing for "pending". `status` is how far it got in that time; that the
+ * address loads is still the proof it's live.
  */
-export async function lovableMcpDeploy(projectId: string, name?: string): Promise<{ url: string | null; detail: string; deploymentId: string | null }> {
+export async function lovableMcpDeploy(
+  projectId: string,
+  name?: string,
+): Promise<{ url: string | null; detail: string; deploymentId: string | null; status: DeployStatus }> {
   // Kept under the publish poller's five-minute lease, with room for its live checks.
   const res = await lovableMcpCall('deploy_project', { project_id: projectId, ...(name ? { name } : {}) }, 150_000)
   const s = res.structured ?? {}
@@ -844,5 +884,44 @@ export async function lovableMcpDeploy(projectId: string, name?: string): Promis
     res.text.match(/https?:\/\/[^\s)"']+/)?.[0] ??
     null
   const deploymentId = (['deployment_id', 'deploymentId', 'id'].map((k) => s[k]).find((v) => typeof v === 'string' && v) as string | undefined) ?? null
-  return { url, detail: res.text.slice(0, 300), deploymentId }
+  const status = deploymentId ? await settleDeployment(projectId, deploymentId) : 'unknown'
+  return { url, detail: res.text.slice(0, 300), deploymentId, status }
+}
+
+/** How far a publish got in its first seconds: still building, done, or no deployment id to ask about. */
+export type DeployStatus = 'running' | 'completed' | 'unknown'
+
+/** Lovable's words for a publish it won't do with the sign-in that asked (every Hub publish from about 2026-12-03). */
+const GRANT_REFUSED = /oauth grant/i
+
+/**
+ * Follow a deployment for its first ~20 seconds. A publish Lovable won't do
+ * fails at once ("The original OAuth grant no longer authorizes this
+ * publish." came back within 7 seconds), while a real build takes minutes —
+ * so this catches refusals without waiting for builds. A refusal of the
+ * sign-in is remembered for the SEO page's Setup card (cleared by a
+ * reconnect or the next publish that completes) and asks for a reconnect;
+ * any other failure says what Lovable said. Reading the status is
+ * best-effort: when it can't be read, the publish counts as under way.
+ */
+async function settleDeployment(projectId: string, deploymentId: string): Promise<DeployStatus> {
+  for (const wait of [2_500, 3_000, 4_000, 5_000, 6_000]) {
+    await new Promise((r) => setTimeout(r, wait))
+    const res = await lovableRestGet(projectId, deploymentId).catch(() => null)
+    const d = res?.status === 200 && res.body && typeof res.body === 'object' ? (res.body as Record<string, unknown>) : null
+    if (d?.status === 'completed') {
+      await clearPublishRefused().catch(() => undefined)
+      return 'completed'
+    }
+    if (d?.status === 'error') {
+      const said = typeof d.error_message === 'string' && d.error_message.trim() ? d.error_message.trim() : 'no reason given'
+      const kind = typeof d.error_class === 'string' && d.error_class ? d.error_class : null
+      if (GRANT_REFUSED.test(said)) {
+        await writePublishRefused({ at: new Date().toISOString(), message: said, deploymentId, projectId }).catch(() => undefined)
+        throw new LovableMcpError(`Lovable won’t publish with the Hub’s sign-in anymore (it said “${said}”, deployment ${deploymentId}). Reconnect Lovable`, true)
+      }
+      throw new LovableMcpError(`deploy_project failed: Lovable’s publish ended in an error${kind ? ` (${kind})` : ''}: ${said} (deployment ${deploymentId})`)
+    }
+  }
+  return 'running'
 }

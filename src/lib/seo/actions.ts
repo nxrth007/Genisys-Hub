@@ -6,7 +6,7 @@ import { fetchPage } from './crawl'
 import { enqueueManualRun } from './engine'
 import { deleteBranch, getBranchHead, getPullRequest, getRepo } from './github'
 import { lovableChannel, lovableProjectMatchesRepo, publishLovableProject } from './lovable'
-import { lovableMcpDeploy } from './lovable-mcp'
+import { LovableMcpError, lovableMcpDeploy } from './lovable-mcp'
 import { ciState, cleanupStoppedRun, deriveFacts, type Snapshot } from './pipeline'
 import { emptyMeta, markTeamEdits, readMeta, syncClientFacts } from './client-facts'
 import { FactsSchema } from './prompts'
@@ -429,7 +429,8 @@ export async function publishSiteNow(siteId: string, email: string): Promise<{ u
     if (channel === 'mcp') url = (await lovableMcpDeploy(projectId)).url
     else deploymentId = (await publishLovableProject(projectId)).deploymentId
   } catch (err) {
-    throw new SeoInputError(`Lovable didn’t publish: ${err instanceof Error ? err.message : 'unknown error'}`)
+    const why = err instanceof Error ? err.message : 'unknown error'
+    throw new SeoInputError(err instanceof LovableMcpError && err.reconnect ? `${why} (Setup card on this page), then Publish now again.` : `Lovable didn’t publish: ${why}`)
   }
 
   const now = new Date()

@@ -454,13 +454,19 @@ export async function integrations(): Promise<SeoIntegrations> {
           : 'Optional, and the best source of keyword data. Connect it below once \u2014 the Hub then connects every site by itself.',
     },
     lovable: {
-      ok: lovable.present || mcp.connected,
+      ok: lovable.present || (mcp.connected && !mcp.publishRefused),
       channel: lovable.present ? 'api' : mcp.connected ? 'mcp' : null,
       account: mcp.account,
       broken: lovable.present ? null : mcp.broken,
       missingScopes: lovable.present ? [] : mcp.missingScopes,
+      publishRefused:
+        !lovable.present && mcp.connected && mcp.publishRefused
+          ? { at: mcp.publishRefused.at, message: mcp.publishRefused.message, deploymentId: mcp.publishRefused.deploymentId }
+          : null,
       detail: lovable.present
         ? 'Publishing through the Lovable API key in the Vault.'
+        : mcp.connected && mcp.publishRefused
+          ? `Signed in to Lovable${mcp.account ? ` as ${mcp.account}` : ''}, but Lovable stopped accepting the Hub’s publishes from that sign-in (“${mcp.publishRefused.message}”). Reconnect below with the same Lovable account.`
         : mcp.connected && mcp.missingScopes.length
           ? `Signed in to Lovable${mcp.account ? ` as ${mcp.account}` : ''}. That sign-in predates workspace access, which the Lovable \u2192 GitHub watch on the Clients page needs \u2014 reconnect below. Publishing is unaffected.`
           : mcp.connected

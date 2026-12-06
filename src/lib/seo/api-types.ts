@@ -62,6 +62,8 @@ export type SeoIntegrations = {
     broken: string | null
     /** Permissions a reconnect would add (the sign-in predates a feature that needs them). */
     missingScopes: string[]
+    /** Lovable refused the Hub's last publish because of the sign-in itself (it still reads); a reconnect is the fix. */
+    publishRefused: { at: string; message: string; deploymentId: string } | null
   }
   /** Slack channel the weekly summary goes to. */
   slackChannel: string

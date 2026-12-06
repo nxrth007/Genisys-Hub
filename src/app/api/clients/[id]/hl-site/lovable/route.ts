@@ -231,9 +231,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
   try {
     const dep = await lovableMcpDeploy(projectId)
-    await log(`${by} published the project’s latest version${dep.url ? ` (${dep.url})` : ''}${dep.deploymentId ? `, deployment ${dep.deploymentId}` : ''}.`)
-    return NextResponse.json({ ok: true, url: dep.url, deploymentId: dep.deploymentId, detail: dep.detail })
+    const how = dep.status === 'completed' ? 'published' : 'asked Lovable to publish'
+    await log(
+      `${by} ${how} the project’s latest version${dep.url ? ` (${dep.url})` : ''}${dep.deploymentId ? `, deployment ${dep.deploymentId}` : ''}${dep.status === 'running' ? ', still building' : ''}.`,
+    )
+    return NextResponse.json({ ok: true, url: dep.url, deploymentId: dep.deploymentId, status: dep.status, detail: dep.detail })
   } catch (err) {
+    await log(`${by} asked Lovable to publish; it didn’t: ${err instanceof Error ? err.message : String(err)}`).catch(() => undefined)
     return failed(err)
   }
 }
