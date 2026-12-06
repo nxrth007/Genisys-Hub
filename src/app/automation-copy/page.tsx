@@ -139,7 +139,7 @@ export default function AutomationCopyPage() {
             className="h-9 w-full rounded-lg border border-border bg-card pl-9 pr-3 text-[13px] outline-none transition focus:border-foreground/30"
           />
         </label>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
           <button
             type="button"
             onClick={() => ghl.refetch()}

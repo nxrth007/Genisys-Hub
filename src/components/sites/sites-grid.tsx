@@ -84,7 +84,8 @@ export function SitesGrid({ folders }: { folders: SiteFolder[] }) {
             className="w-full rounded-lg border border-border bg-card py-2 pl-9 pr-3 text-[13px] text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
           />
         </label>
-        <div role="radiogroup" aria-label="Show" className="flex rounded-lg border border-border bg-card p-0.5">
+        {/* Swipes sideways on a phone, where the eight filters don't fit in one row. */}
+        <div role="radiogroup" aria-label="Show" className="no-scrollbar flex max-w-full overflow-x-auto rounded-lg border border-border bg-card p-0.5">
           {FILTERS.map((f) => (
             <button
               key={f.id}
@@ -94,7 +95,7 @@ export function SitesGrid({ folders }: { folders: SiteFolder[] }) {
               onClick={() => setFilter(f.id)}
               title={f.title}
               className={cn(
-                'rounded-md px-3 py-1.5 text-[12.5px] font-medium transition',
+                'shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-[12.5px] font-medium transition',
                 filter === f.id ? 'bg-foreground text-background' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
               )}
             >

@@ -194,7 +194,8 @@ export default function TrackerPage() {
               <summary className={cn(iconButton, 'cursor-pointer list-none [&::-webkit-details-marker]:hidden')} title="More" aria-label="More">
                 <Ellipsis className="h-4 w-4" />
               </summary>
-              <div className="absolute right-0 z-20 mt-1 w-72 rounded-lg border border-border bg-popover p-3 text-[12.5px] shadow-pop">
+              {/* The header's actions sit at the left on a phone (PageHeader stacks below lg), so the menu opens rightwards there. */}
+              <div className="absolute left-0 z-20 mt-1 w-72 max-w-[calc(100vw-2rem)] rounded-lg border border-border bg-popover p-3 text-[12.5px] shadow-pop lg:left-auto lg:right-0">
                 <label className="flex cursor-pointer items-center gap-2">
                   <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />
                   Include archived clients

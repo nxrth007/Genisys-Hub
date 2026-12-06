@@ -205,7 +205,7 @@ export default function CrmPage() {
 
   return (
     <div className="max-w-5xl space-y-6">
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex items-center gap-3">
           <div className="rounded-lg bg-primary-soft p-2.5 bg-primary-soft">
             <MessageSquare className="h-6 w-6 text-primary" />
@@ -219,7 +219,7 @@ export default function CrmPage() {
             </p>
           </div>
         </div>
-        <div className="flex flex-shrink-0 items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 sm:flex-shrink-0">
           {/* Client Messages — Genisys-sub-account threads filtered
               to registered clients only. Lets Alex / Ethan find
               admin↔client comms without scrolling past customer

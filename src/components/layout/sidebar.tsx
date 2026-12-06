@@ -128,6 +128,13 @@ const FULL_NAV: NavItem[] = [
 const COLLAPSED_KEY = 'sidebar-collapsed'
 const COLLAPSED_EVENT = 'sidebar-collapsed-change'
 
+// Opens the ⌘K search from anywhere (the phone's top bar, the drawer):
+// the one Sidebar that owns the dialog listens for it.
+const SEARCH_EVENT = 'hub-search-open'
+export function openSearch() {
+  window.dispatchEvent(new Event(SEARCH_EVENT))
+}
+
 function subscribeCollapsed(onChange: () => void) {
   window.addEventListener(COLLAPSED_EVENT, onChange)
   window.addEventListener('storage', onChange)
@@ -145,10 +152,27 @@ function readCollapsed() {
 }
 const serverCollapsed = () => false
 
-export function Sidebar() {
+export function Sidebar({
+  drawer,
+  onRequestClose,
+}: {
+  /** The phone's drawer: always expanded, roomier rows, no collapse
+   *  button, and the search opens through the shell's own dialog. */
+  drawer?: boolean
+  onRequestClose?: () => void
+} = {}) {
   const pathname = usePathname()
   const [searchOpen, setSearchOpen] = useState(false)
-  const collapsed = useSyncExternalStore(subscribeCollapsed, readCollapsed, serverCollapsed)
+  const storedCollapsed = useSyncExternalStore(subscribeCollapsed, readCollapsed, serverCollapsed)
+  const collapsed = !drawer && storedCollapsed
+  function openPalette() {
+    if (drawer) {
+      onRequestClose?.()
+      openSearch()
+    } else {
+      setSearchOpen(true)
+    }
+  }
   function toggleCollapsed() {
     try {
       localStorage.setItem(COLLAPSED_KEY, String(!readCollapsed()))
@@ -189,17 +213,25 @@ export function Sidebar() {
     ...(canAccessPayments(email) ? [{ href: '/payments', label: 'Payments', icon: Wallet }] : []),
   ]
 
-  // ⌘K (or Ctrl+K) toggles the global search anywhere in the Hub.
+  // ⌘K (or Ctrl+K) toggles the global search anywhere in the Hub. The
+  // drawer's copy of the sidebar leaves this to the main one, so the
+  // dialog never opens twice.
   useEffect(() => {
+    if (drawer) return
     function onKey(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         setSearchOpen((s) => !s)
       }
     }
+    const onOpen = () => setSearchOpen(true)
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
+    window.addEventListener(SEARCH_EVENT, onOpen)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener(SEARCH_EVENT, onOpen)
+    }
+  }, [drawer])
 
   const displayName = session?.user?.name || session?.user?.email || 'Signed in'
   const roleLabel =
@@ -211,8 +243,9 @@ export function Sidebar() {
     <>
       <aside
         className={cn(
-          'hidden shrink-0 flex-col border-r border-sidebar-border bg-sidebar py-4 transition-[width] duration-200 md:flex',
+          'hidden h-full shrink-0 flex-col border-r border-sidebar-border bg-sidebar py-4 transition-[width] duration-200 md:flex',
           collapsed ? 'w-[56px] px-1.5' : 'w-[216px] px-3',
+          drawer && 'border-r-0',
         )}
       >
         {/* ---- Brand + collapse ---- */}
@@ -232,19 +265,22 @@ export function Sidebar() {
               </span>
             )}
           </Link>
-          <button
-            type="button"
-            onClick={toggleCollapsed}
-            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground"
-          >
-            {collapsed ? (
-              <PanelLeftOpen className="h-3.5 w-3.5" />
-            ) : (
-              <PanelLeftClose className="h-3.5 w-3.5" />
-            )}
-          </button>
+          {/* The drawer has its own close button where this sits. */}
+          {!drawer && (
+            <button
+              type="button"
+              onClick={toggleCollapsed}
+              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground"
+            >
+              {collapsed ? (
+                <PanelLeftOpen className="h-3.5 w-3.5" />
+              ) : (
+                <PanelLeftClose className="h-3.5 w-3.5" />
+              )}
+            </button>
+          )}
         </div>
 
         {/* ---- Search ---- */}
@@ -252,7 +288,7 @@ export function Sidebar() {
           // Collapsed: icon-only square that opens the same palette.
           <button
             type="button"
-            onClick={() => setSearchOpen(true)}
+            onClick={openPalette}
             aria-label="Search"
             title={`Search · ${isMac ? '⌘K' : 'Ctrl+K'}`}
             className="grid h-8 w-full place-items-center rounded-md border border-border bg-surface text-muted-foreground transition hover:bg-muted hover:text-foreground"
@@ -262,14 +298,19 @@ export function Sidebar() {
         ) : (
           <button
             type="button"
-            onClick={() => setSearchOpen(true)}
-            className="flex h-8 w-full items-center gap-2 rounded-md border border-border bg-surface px-2.5 text-left font-mono text-[12px] text-muted-foreground transition hover:border-border hover:bg-muted hover:text-foreground"
+            onClick={openPalette}
+            className={cn(
+              'flex w-full items-center gap-2 rounded-md border border-border bg-surface px-2.5 text-left font-mono text-[12px] text-muted-foreground transition hover:border-border hover:bg-muted hover:text-foreground',
+              drawer ? 'h-10' : 'h-8',
+            )}
           >
             <Search className="h-3.5 w-3.5" />
             <span className="flex-1">Search</span>
-            <kbd className="rounded border border-border px-1 py-px text-[10px] text-muted-foreground">
-              {isMac ? '⌘K' : 'Ctrl K'}
-            </kbd>
+            {!drawer && (
+              <kbd className="rounded border border-border px-1 py-px text-[10px] text-muted-foreground">
+                {isMac ? '⌘K' : 'Ctrl K'}
+              </kbd>
+            )}
           </button>
         )}
 
@@ -284,6 +325,7 @@ export function Sidebar() {
               item={item}
               pathname={pathname}
               collapsed={collapsed}
+              roomy={drawer}
             />
           ))}
         </nav>
@@ -295,6 +337,7 @@ export function Sidebar() {
             item={{ href: '/settings', label: 'Settings', icon: Settings }}
             pathname={pathname}
             collapsed={collapsed}
+            roomy={drawer}
           />
           <a
             href="https://github.com/nxrth007/Genisys-Hub/issues/new"
@@ -302,7 +345,8 @@ export function Sidebar() {
             rel="noopener noreferrer"
             title="Help & Support"
             className={cn(
-              'flex h-8 items-center gap-2.5 rounded-md font-mono text-[12.5px] text-foreground/70 transition hover:bg-muted hover:text-foreground',
+              'flex items-center gap-2.5 rounded-md font-mono text-foreground/70 transition hover:bg-muted hover:text-foreground',
+              drawer ? 'h-10 text-[13.5px]' : 'h-8 text-[12.5px]',
               collapsed ? 'justify-center px-0' : 'px-2.5',
             )}
           >
@@ -356,7 +400,7 @@ export function Sidebar() {
         </div>
       </aside>
 
-      <SearchDialog open={searchOpen} onOpenChange={setSearchOpen} />
+      {!drawer && <SearchDialog open={searchOpen} onOpenChange={setSearchOpen} />}
     </>
   )
 }
@@ -365,10 +409,13 @@ function NavLink({
   item,
   pathname,
   collapsed,
+  roomy,
 }: {
   item: NavItem
   pathname: string
   collapsed?: boolean
+  /** The phone's drawer: a row a thumb can hit. */
+  roomy?: boolean
 }) {
   // Use item.match (when present) for the active-state prefix — lets
   // an item link to a deep route while still highlighting for any
@@ -385,7 +432,8 @@ function NavLink({
       title={collapsed ? item.label : undefined}
       aria-label={collapsed ? item.label : undefined}
       className={cn(
-        'relative flex h-8 items-center gap-2.5 rounded-md font-mono text-[12.5px] transition',
+        'relative flex items-center gap-2.5 rounded-md font-mono transition',
+        roomy ? 'h-10 text-[13.5px]' : 'h-8 text-[12.5px]',
         collapsed ? 'justify-center px-0' : 'px-2.5',
         active
           ? 'bg-foreground/[0.06] text-foreground before:absolute before:bottom-1.5 before:left-0 before:top-1.5 before:w-[2px] before:rounded-full before:bg-primary'

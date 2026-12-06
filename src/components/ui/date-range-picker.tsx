@@ -115,12 +115,14 @@ export function DateRangePicker({
       {open && (
         <div
           className={cn(
-            'absolute z-30 mt-1 flex w-[640px] flex-col gap-4 rounded-xl border border-border bg-popover p-4 shadow-pop',
-            align === 'end' ? 'right-0' : 'left-0'
+            // On a phone it's as wide as the screen allows, the two months stack, and it scrolls if the screen is short.
+            'absolute z-30 mt-1 flex w-[min(640px,calc(100vw-2rem))] max-h-[min(80dvh,720px)] flex-col gap-4 overflow-y-auto rounded-xl border border-border bg-popover p-4 shadow-pop',
+            // A right-anchored popup opens leftwards; on a phone the trigger is at the left edge, so it anchors left there.
+            align === 'end' ? 'left-0 sm:left-auto sm:right-0' : 'left-0'
           )}
         >
-          {/* Two-month grid */}
-          <div className="grid grid-cols-2 gap-6">
+          {/* Two-month grid (one column on a phone) */}
+          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
             {months.map((m, i) => (
               <Month
                 key={`${m.getFullYear()}-${m.getMonth()}`}

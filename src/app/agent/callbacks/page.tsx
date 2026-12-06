@@ -141,7 +141,7 @@ export default function CallbacksPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-col items-start gap-3 sm:flex-row sm:justify-between sm:gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Callbacks</h1>
           <p className="mt-1 text-sm text-muted-foreground">

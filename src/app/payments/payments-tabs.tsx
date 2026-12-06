@@ -176,7 +176,8 @@ export function PaymentsTabs() {
 
   return (
     <div className="space-y-5">
-      <div className="flex gap-1 border-b border-border">
+      {/* On a phone the strip bleeds to the screen edges and swipes sideways when it doesn't fit. */}
+      <div className="no-scrollbar -mx-4 flex gap-1 overflow-x-auto border-b border-border px-4 sm:mx-0 sm:px-0">
         {TABS.map((t) => {
           const Icon = t.icon
           const active = tab === t.key
@@ -186,7 +187,7 @@ export function PaymentsTabs() {
               type="button"
               onClick={() => setTab(t.key)}
               className={cn(
-                '-mb-px flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition',
+                '-mb-px flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition',
                 active
                   ? 'border-primary text-foreground'
                   : 'border-transparent text-muted-foreground hover:text-foreground',

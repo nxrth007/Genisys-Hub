@@ -91,7 +91,7 @@ export default function AgentAlertsPage() {
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-5 px-4 py-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <BellRing className="h-5 w-5 text-primary" />
           <h1 className="text-lg font-semibold">Alerts</h1>

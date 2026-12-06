@@ -185,23 +185,25 @@ function LiveContent({ stats }: { stats: Extract<StatsResponse, { ok: true }>['s
         <h2 className="border-b border-border bg-surface-muted px-4 py-2 eyebrow text-muted-foreground border-border bg-background text-foreground/85">
           System summary
         </h2>
-        <table className="w-full text-sm">
-          <thead className="border-b border-border-soft bg-surface-muted/50 text-[11px] uppercase tracking-wide text-muted-foreground border-border bg-background">
-            <tr>
-              <th className="px-4 py-2 text-left font-semibold">Records</th>
-              <th className="px-4 py-2 text-right font-semibold">Active</th>
-              <th className="px-4 py-2 text-right font-semibold">Inactive</th>
-              <th className="px-4 py-2 text-right font-semibold">Total</th>
-            </tr>
-          </thead>
-          <tbody>
-            <SummaryTableRow label="Users" row={stats.systemSummary.users} />
-            <SummaryTableRow label="Campaigns" row={stats.systemSummary.campaigns} />
-            <SummaryTableRow label="Lists" row={stats.systemSummary.lists} />
-            <SummaryTableRow label="In-Groups" row={stats.systemSummary.inGroups} />
-            <SummaryTableRow label="DIDs" row={stats.systemSummary.dids} />
-          </tbody>
-        </table>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="border-b border-border-soft bg-surface-muted/50 text-[11px] uppercase tracking-wide text-muted-foreground border-border bg-background">
+              <tr>
+                <th className="px-4 py-2 text-left font-semibold">Records</th>
+                <th className="px-4 py-2 text-right font-semibold">Active</th>
+                <th className="px-4 py-2 text-right font-semibold">Inactive</th>
+                <th className="px-4 py-2 text-right font-semibold">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              <SummaryTableRow label="Users" row={stats.systemSummary.users} />
+              <SummaryTableRow label="Campaigns" row={stats.systemSummary.campaigns} />
+              <SummaryTableRow label="Lists" row={stats.systemSummary.lists} />
+              <SummaryTableRow label="In-Groups" row={stats.systemSummary.inGroups} />
+              <SummaryTableRow label="DIDs" row={stats.systemSummary.dids} />
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <div className="grid gap-3 md:grid-cols-2">

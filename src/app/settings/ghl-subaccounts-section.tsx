@@ -303,7 +303,7 @@ export function GhlSubaccountsSection() {
         <div className="rounded-lg bg-muted p-2">
           <Building2 className="h-5 w-5 text-foreground/80" />
         </div>
-        <div className="flex-1">
+        <div className="min-w-0 flex-1">
           <h3 className="text-base font-semibold">GHL sub-accounts for new clients</h3>
           <p className="mt-1 text-sm text-muted-foreground">
             When a new onboarding submission becomes a new client, a sub-account is created in the GHL agency

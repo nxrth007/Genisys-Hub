@@ -78,7 +78,7 @@ export default function VaultPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex items-center gap-3">
             <div className="rounded-lg bg-primary-soft p-2.5 bg-primary-soft">
@@ -92,7 +92,7 @@ export default function VaultPage() {
         </div>
         <button
           onClick={() => setShowAdd(true)}
-          className="inline-flex items-center gap-2 rounded-lg bg-foreground px-4 py-2.5 text-sm font-medium text-background transition-colors hover:bg-foreground/90"
+          className="inline-flex shrink-0 items-center gap-2 self-start rounded-lg bg-foreground px-4 py-2.5 text-sm font-medium text-background transition-colors hover:bg-foreground/90"
         >
           <Plus className="h-4 w-4" />
           Add entry
@@ -127,75 +127,77 @@ export default function VaultPage() {
             </p>
           </div>
         ) : (
-          <table className="w-full text-sm">
-            <thead className="bg-surface-muted bg-background/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-              <tr>
-                <th className="px-4 py-3 font-medium">Name</th>
-                <th className="px-4 py-3 font-medium">Tags</th>
-                <th className="px-4 py-3 font-medium">Created by</th>
-                <th className="px-4 py-3 font-medium">Last used</th>
-                <th className="px-4 py-3 font-medium text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border-soft">
-              {filtered.map((entry) => (
-                <tr key={entry.id} className="hover:bg-muted dark:hover:bg-zinc-950/50">
-                  <td className="px-4 py-3">
-                    <div className="font-medium">{entry.name}</div>
-                    {entry.description && (
-                      <div className="text-xs text-muted-foreground mt-0.5 line-clamp-1">{entry.description}</div>
-                    )}
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex flex-wrap gap-1">
-                      {entry.tags.length === 0 ? (
-                        <span className="text-xs text-muted-foreground/70">—</span>
-                      ) : (
-                        entry.tags.map((tag) => (
-                          <span
-                            key={tag}
-                            className="inline-flex items-center rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-foreground/85 bg-surface-muted text-foreground/85"
-                          >
-                            {tag}
-                          </span>
-                        ))
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 text-muted-foreground">
-                    {entry.createdBy.name || entry.createdBy.email}
-                  </td>
-                  <td className="px-4 py-3 text-muted-foreground">
-                    {entry.lastUsedAt ? formatRelative(entry.lastUsedAt) : 'Never'}
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center justify-end gap-1">
-                      <IconButton
-                        label="Reveal"
-                        onClick={() => revealMutation.mutate(entry.id)}
-                        disabled={revealMutation.isPending}
-                      >
-                        <Eye className="h-4 w-4" />
-                      </IconButton>
-                      <IconButton label="Edit" onClick={() => setEditTarget(entry)}>
-                        <Pencil className="h-4 w-4" />
-                      </IconButton>
-                      <IconButton label="Audit log" onClick={() => setAuditTarget(entry)}>
-                        <History className="h-4 w-4" />
-                      </IconButton>
-                      <IconButton
-                        label="Delete"
-                        onClick={() => setDeleteTarget(entry)}
-                        variant="danger"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </IconButton>
-                    </div>
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-surface-muted bg-background/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
+                <tr>
+                  <th className="px-4 py-3 font-medium">Name</th>
+                  <th className="px-4 py-3 font-medium">Tags</th>
+                  <th className="px-4 py-3 font-medium">Created by</th>
+                  <th className="px-4 py-3 font-medium">Last used</th>
+                  <th className="px-4 py-3 font-medium text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-border-soft">
+                {filtered.map((entry) => (
+                  <tr key={entry.id} className="hover:bg-muted dark:hover:bg-zinc-950/50">
+                    <td className="px-4 py-3">
+                      <div className="font-medium">{entry.name}</div>
+                      {entry.description && (
+                        <div className="text-xs text-muted-foreground mt-0.5 line-clamp-1">{entry.description}</div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap gap-1">
+                        {entry.tags.length === 0 ? (
+                          <span className="text-xs text-muted-foreground/70">—</span>
+                        ) : (
+                          entry.tags.map((tag) => (
+                            <span
+                              key={tag}
+                              className="inline-flex items-center rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-foreground/85 bg-surface-muted text-foreground/85"
+                            >
+                              {tag}
+                            </span>
+                          ))
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-muted-foreground">
+                      {entry.createdBy.name || entry.createdBy.email}
+                    </td>
+                    <td className="px-4 py-3 text-muted-foreground">
+                      {entry.lastUsedAt ? formatRelative(entry.lastUsedAt) : 'Never'}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center justify-end gap-1">
+                        <IconButton
+                          label="Reveal"
+                          onClick={() => revealMutation.mutate(entry.id)}
+                          disabled={revealMutation.isPending}
+                        >
+                          <Eye className="h-4 w-4" />
+                        </IconButton>
+                        <IconButton label="Edit" onClick={() => setEditTarget(entry)}>
+                          <Pencil className="h-4 w-4" />
+                        </IconButton>
+                        <IconButton label="Audit log" onClick={() => setAuditTarget(entry)}>
+                          <History className="h-4 w-4" />
+                        </IconButton>
+                        <IconButton
+                          label="Delete"
+                          onClick={() => setDeleteTarget(entry)}
+                          variant="danger"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </IconButton>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
@@ -292,8 +294,8 @@ function Modal({
   maxWidth?: string
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/50" onClick={onClose} />
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto p-4">
+      <div className="fixed inset-0 bg-black/50" onClick={onClose} />
       <div
         className={cn(
           'relative w-full rounded-xl bg-card p-6 shadow-pop bg-card',
@@ -517,7 +519,7 @@ function AuditLogModal({ entry, onClose }: { entry: VaultEntry; onClose: () => v
       ) : !data?.log?.length ? (
         <p className="text-sm text-muted-foreground py-8 text-center">No access recorded yet.</p>
       ) : (
-        <div className="max-h-96 overflow-y-auto">
+        <div className="max-h-96 overflow-x-auto overflow-y-auto">
           <table className="w-full text-sm">
             <thead className="bg-surface-muted bg-background/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
               <tr>

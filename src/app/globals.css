@@ -477,3 +477,29 @@ html.gos-root body {
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/*
+ * The Hub on a phone (under 768px; src/components/layout/app-shell.tsx).
+ * Outside any layer on purpose, so these win over the utilities they adjust.
+ */
+@media (max-width: 767px) {
+  /* 16px in fields: iPhones zoom the whole page in on anything smaller when it's tapped. */
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+/* The Hub's menu drawer slides in from the left (mobile-sidebar.tsx). */
+@keyframes hub-drawer-in {
+  from { transform: translateX(-100%); }
+  to { transform: none; }
+}
+.hub-drawer {
+  animation: hub-drawer-in 200ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hub-drawer {
+    animation: none;
+  }
+}

@@ -95,7 +95,7 @@ export default function InboxPage() {
   return (
     <div className="space-y-4 max-w-6xl">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
           <div className="rounded-lg bg-primary-soft p-2.5 bg-primary-soft">
             <Inbox className="h-6 w-6 text-primary" />
@@ -111,7 +111,7 @@ export default function InboxPage() {
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => syncMutation.mutate()}
             disabled={syncMutation.isPending || accounts.length === 0}
@@ -346,8 +346,8 @@ function EmailDetailModal({
   })
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/50" onClick={onClose} />
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto p-4">
+      <div className="fixed inset-0 bg-black/50" onClick={onClose} />
       <div className="relative w-full max-w-3xl max-h-[90vh] flex flex-col rounded-xl bg-card shadow-pop bg-card">
         <div className="flex items-start justify-between p-5 border-b border-border">
           <div className="min-w-0">

@@ -353,7 +353,7 @@ export default function DocumentsPage() {
         </div>
       )}
 
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <div className="flex items-center gap-3">
             <div className="rounded-lg bg-primary-soft p-2.5 bg-primary-soft">
@@ -368,7 +368,7 @@ export default function DocumentsPage() {
             </div>
           </div>
         </div>
-        <div className="flex flex-shrink-0 items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 sm:flex-shrink-0">
           <button
             onClick={() => setShowNewFolder(true)}
             className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-3 py-2 text-xs font-medium text-foreground/85 hover:bg-muted border-border bg-card text-foreground/85 hover:bg-muted"
@@ -1262,7 +1262,7 @@ function MoveDialog({
   return (
     <div
       onClick={onCancel}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/40 p-4 backdrop-blur-sm"
     >
       <div
         onClick={(e) => e.stopPropagation()}

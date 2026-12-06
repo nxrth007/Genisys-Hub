@@ -165,7 +165,7 @@ export default function DrivePage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
         <div>
           <div className="flex items-center gap-3">
             <div className="rounded-lg bg-primary-soft p-2.5 bg-primary-soft">
@@ -178,7 +178,7 @@ export default function DrivePage() {
           </p>
         </div>
         {accounts.length > 0 && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <NewFileMenu
               accounts={accounts.map((a) => a.email)}
               defaultAccount={folder?.account || accounts[0]?.email}

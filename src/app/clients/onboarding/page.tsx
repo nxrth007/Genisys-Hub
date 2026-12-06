@@ -82,7 +82,7 @@ export default function ClientOnboardingPage() {
       />
 
       {/* Tab strip */}
-      <div className="flex items-center gap-1 border-b border-border">
+      <div className="no-scrollbar flex items-center gap-1 overflow-x-auto border-b border-border">
         <TabButton
           active={tab === 'pending'}
           onClick={() => setTab('pending')}
@@ -119,7 +119,7 @@ function TabButton({
     <button
       type="button"
       onClick={onClick}
-      className={`-mb-px inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition ${
+      className={`-mb-px inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition ${
         active
           ? 'border-primary text-primary'
           : 'border-transparent text-muted-foreground hover:text-foreground'

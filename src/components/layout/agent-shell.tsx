@@ -89,43 +89,45 @@ export function AgentShell({ children }: { children: React.ReactNode }) {
   })
   const unreadAlerts = alertData?.unreadCount ?? 0
 
+  // The same links in the header (sm and up) and, on a phone, in a strip
+  // under it that swipes sideways.
+  const navLinks = navItems.map((item) => {
+    const active = item.exact
+      ? pathname === item.href
+      : pathname.startsWith(item.href)
+    return (
+      <Link
+        key={item.href}
+        href={item.href}
+        className={cn(
+          'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
+          active
+            ? 'bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300'
+            : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+        )}
+      >
+        <item.icon className="h-3.5 w-3.5" />
+        {item.label}
+        {item.href === '/agent/alerts' && unreadAlerts > 0 && (
+          <span className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white">
+            {unreadAlerts}
+          </span>
+        )}
+      </Link>
+    )
+  })
+
   return (
-    <div className="flex min-h-screen flex-col bg-zinc-50 dark:bg-zinc-950">
-      <header className="flex h-14 flex-shrink-0 items-center justify-between border-b border-zinc-200 bg-white px-6 dark:border-zinc-800 dark:bg-zinc-900">
-        <div className="flex items-center gap-6">
+    <div className="flex min-h-dvh flex-col bg-zinc-50 dark:bg-zinc-950">
+      <header className="flex h-14 flex-shrink-0 items-center justify-between border-b border-zinc-200 bg-white px-4 dark:border-zinc-800 dark:bg-zinc-900 sm:px-6">
+        <div className="flex min-w-0 items-center gap-6">
           <Link href="/agent" className="flex items-center gap-2">
             <Headphones className="h-5 w-5 text-blue-600" />
             <span className="font-semibold tracking-tight">Genisys Agent</span>
           </Link>
-          <nav className="hidden items-center gap-1 sm:flex">
-            {navItems.map((item) => {
-              const active = item.exact
-                ? pathname === item.href
-                : pathname.startsWith(item.href)
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={cn(
-                    'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
-                    active
-                      ? 'bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300'
-                      : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
-                  )}
-                >
-                  <item.icon className="h-3.5 w-3.5" />
-                  {item.label}
-                  {item.href === '/agent/alerts' && unreadAlerts > 0 && (
-                    <span className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white">
-                      {unreadAlerts}
-                    </span>
-                  )}
-                </Link>
-              )
-            })}
-          </nav>
+          <nav className="hidden items-center gap-1 sm:flex">{navLinks}</nav>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex shrink-0 items-center gap-3">
           {agentName && (
             <span className="hidden text-xs text-zinc-500 sm:inline">{agentName}</span>
           )}
@@ -143,7 +145,13 @@ export function AgentShell({ children }: { children: React.ReactNode }) {
           </button>
         </div>
       </header>
-      <main className="flex-1 p-6">{children}</main>
+      <nav
+        aria-label="Agent portal"
+        className="no-scrollbar flex gap-1 overflow-x-auto border-b border-zinc-200 bg-white px-3 py-2 dark:border-zinc-800 dark:bg-zinc-900 sm:hidden"
+      >
+        {navLinks}
+      </nav>
+      <main className="flex-1 p-4 sm:p-6">{children}</main>
     </div>
   )
 }

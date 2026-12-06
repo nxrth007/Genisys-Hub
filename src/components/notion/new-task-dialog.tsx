@@ -158,8 +158,8 @@ export function NewTaskDialog({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/50" onClick={onClose} />
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto p-4">
+      <div className="fixed inset-0 bg-black/50" onClick={onClose} />
       <form
         onSubmit={submit}
         className="relative w-full max-w-md space-y-4 rounded-xl bg-card p-5 shadow-pop bg-card"

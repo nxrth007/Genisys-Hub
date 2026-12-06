@@ -376,7 +376,7 @@ export function StepEditor({
         </div>
       )}
       {s.type === 'wait_appointment' && (
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Field label="Wait until">
             <Input type="number" min={0} max={365} value={s.config.amount ?? 0} onChange={(e) => set({ amount: Number(e.target.value) })} />
           </Field>

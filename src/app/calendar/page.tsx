@@ -300,7 +300,7 @@ export default function CalendarPage() {
   return (
     <div className="space-y-4">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
           <div className="rounded-lg bg-primary-soft p-2.5 bg-primary-soft">
             <CalendarIcon className="h-6 w-6 text-primary" />
@@ -310,14 +310,14 @@ export default function CalendarPage() {
             <p className="text-sm text-muted-foreground">Appointments from all GHL sub-accounts</p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={prevMonth}
             className="rounded-lg border border-border p-2 hover:bg-muted border-border hover:bg-muted"
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
-          <span className="text-sm font-semibold min-w-[160px] text-center">{range.label}</span>
+          <span className="text-sm font-semibold min-w-[140px] text-center">{range.label}</span>
           <button
             onClick={nextMonth}
             className="rounded-lg border border-border p-2 hover:bg-muted border-border hover:bg-muted"

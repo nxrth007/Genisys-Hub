@@ -84,7 +84,7 @@ export default function OutboxPage() {
 
   return (
     <div className="space-y-4 max-w-6xl">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
           <div className="rounded-lg bg-primary-soft p-2.5 bg-primary-soft">
             <Send className="h-6 w-6 text-primary" />
@@ -94,7 +94,7 @@ export default function OutboxPage() {
             <p className="text-sm text-muted-foreground">Sent emails across connected accounts.</p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => syncMutation.mutate()}
             disabled={syncMutation.isPending || accounts.length === 0}
@@ -270,8 +270,8 @@ function ComposeModal({
   })
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/50" onClick={onClose} />
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto p-4">
+      <div className="fixed inset-0 bg-black/50" onClick={onClose} />
       <div className="relative w-full max-w-2xl rounded-xl bg-card p-6 shadow-pop bg-card">
         <div className="flex items-start justify-between mb-4">
           <h3 className="text-lg font-semibold">New email</h3>

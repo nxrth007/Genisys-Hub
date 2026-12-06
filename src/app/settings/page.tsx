@@ -84,7 +84,7 @@ function AccessLinksSection() {
             href={l.href}
             className="group rounded-xl border border-border bg-card p-4 transition hover:border-primary/50 hover:bg-blue-50/40 border-border bg-card dark:hover:border-blue-900 hover:bg-primary-soft/20"
           >
-            <p className="flex items-center justify-between text-sm font-semibold">
+            <p className="flex flex-wrap items-center justify-between text-sm font-semibold gap-2">
               {l.title}
               <ArrowRight className="h-4 w-4 text-muted-foreground/70 transition group-hover:translate-x-0.5 group-hover:text-primary" />
             </p>
@@ -248,7 +248,7 @@ function GmailConnectSection() {
 
   return (
     <section className="rounded-xl border border-border bg-card p-6 border-border bg-card">
-      <div className="flex items-center justify-between mb-1">
+      <div className="flex flex-wrap items-center justify-between mb-1 gap-2">
         <div className="flex items-center gap-3">
           <Mail className="h-5 w-5 text-primary" />
           <h3 className="font-semibold">Gmail accounts</h3>
@@ -279,7 +279,7 @@ function GmailConnectSection() {
           {accounts.map((a) => (
             <div
               key={a.id}
-              className="flex items-center justify-between rounded-md border border-border px-3 py-2 border-border"
+              className="flex flex-wrap items-center justify-between rounded-md border border-border px-3 py-2 border-border gap-2"
             >
               <div className="min-w-0">
                 <p className="text-sm font-medium truncate">{a.email}</p>
@@ -353,7 +353,7 @@ function DriveConnectSection() {
 
   return (
     <section className="rounded-xl border border-border bg-card p-6 border-border bg-card">
-      <div className="flex items-center justify-between mb-1">
+      <div className="flex flex-wrap items-center justify-between mb-1 gap-2">
         <div className="flex items-center gap-3">
           <HardDrive className="h-5 w-5 text-primary" />
           <h3 className="font-semibold">Google Drive accounts</h3>
@@ -382,7 +382,7 @@ function DriveConnectSection() {
           {accounts.map((a) => (
             <div
               key={a.id}
-              className="flex items-center justify-between rounded-md border border-border px-3 py-2 border-border"
+              className="flex flex-wrap items-center justify-between rounded-md border border-border px-3 py-2 border-border gap-2"
             >
               <div className="min-w-0">
                 <p className="text-sm font-medium truncate">{a.email}</p>
@@ -454,7 +454,7 @@ function CalendarConnectionsSection() {
 
   return (
     <section className="rounded-xl border border-border bg-card p-6 border-border bg-card">
-      <div className="flex items-center justify-between mb-1">
+      <div className="flex flex-wrap items-center justify-between mb-1 gap-2">
         <div className="flex items-center gap-3">
           <Calendar className="h-5 w-5 text-primary" />
           <h3 className="font-semibold">Calendar connections</h3>
@@ -521,7 +521,7 @@ function CalendarConnectionsSection() {
           {connections.map((c) => (
             <div
               key={c.id}
-              className="flex items-center justify-between rounded-md border border-border px-3 py-2 border-border"
+              className="flex flex-wrap items-center justify-between rounded-md border border-border px-3 py-2 border-border gap-2"
             >
               <div className="min-w-0">
                 <p className="text-sm font-medium">{c.label}</p>
@@ -718,7 +718,7 @@ function ScheduledBriefsSection() {
 
   return (
     <section className="rounded-xl border border-border bg-card p-6 border-border bg-card">
-      <div className="mb-1 flex items-center justify-between">
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3">
           <Bell className="h-5 w-5 text-primary" />
           <h3 className="font-semibold">Daily brief schedules</h3>
@@ -1299,7 +1299,7 @@ function ClientWorkspaceProvisioningSection() {
         </div>
       )}
 
-      <div className="mt-5 flex items-center justify-between rounded-lg border border-border bg-surface-muted px-4 py-3 border-border bg-background">
+      <div className="mt-5 flex flex-wrap items-center justify-between rounded-lg border border-border bg-surface-muted px-4 py-3 border-border bg-background gap-2">
         <div>
           <p className="text-sm font-medium">Auto-create on approval</p>
           <p className="text-xs text-muted-foreground">
@@ -1420,7 +1420,7 @@ function ClientRecordingLinksSection() {
         </div>
       )}
 
-      <div className="mt-5 flex items-center justify-between rounded-lg border border-border bg-surface-muted px-4 py-3 border-border bg-background">
+      <div className="mt-5 flex flex-wrap items-center justify-between rounded-lg border border-border bg-surface-muted px-4 py-3 border-border bg-background gap-2">
         <div>
           <p className="text-sm font-medium">Show recording links to clients</p>
           <p className="text-xs text-muted-foreground">
@@ -1600,7 +1600,7 @@ export function ClientAlertsSection() {
       )}
 
       {/* Master toggle */}
-      <div className="mt-5 flex items-center justify-between rounded-lg border border-border bg-surface-muted px-4 py-3 border-border bg-background">
+      <div className="mt-5 flex flex-wrap items-center justify-between rounded-lg border border-border bg-surface-muted px-4 py-3 border-border bg-background gap-2">
         <div>
           <p className="text-sm font-medium">Master enable</p>
           <p className="text-xs text-muted-foreground">
@@ -1778,7 +1778,7 @@ function ClientAlertsRecentActivity() {
 
   return (
     <div className="mt-5 rounded-lg border border-border bg-surface-muted px-4 py-3 border-border bg-background">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-sm font-medium">Recent activity</p>
           <p className="text-xs text-muted-foreground">
@@ -2114,7 +2114,7 @@ function ClientAlertRow({ client }: { client: ClientForRouting }) {
   })
 
   return (
-    <div className="flex items-center justify-between rounded-md border border-border bg-card px-3 py-2 border-border bg-card">
+    <div className="flex flex-wrap items-center justify-between rounded-md border border-border bg-card px-3 py-2 border-border bg-card gap-2">
       <div className="flex items-center gap-3">
         <span
           className="h-2.5 w-2.5 rounded-full"
@@ -2495,7 +2495,7 @@ function SolarApiUsageSection() {
       {isLoading ? (
         <p className="mt-4 text-sm text-muted-foreground">Loading…</p>
       ) : (
-        <div className="mt-4 grid grid-cols-3 gap-3">
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="rounded-lg border border-border px-3 py-2 border-border">
             <p className="eyebrow text-muted-foreground">
               Calls in {monthLabel}
@@ -2838,7 +2838,7 @@ function ReconcileMissingRow() {
             {lookup.data.sample.map((m) => (
               <div
                 key={m.id}
-                className="flex items-center justify-between gap-3"
+                className="flex flex-wrap items-center justify-between gap-3"
               >
                 <div className="min-w-0 flex-1">
                   <span className="font-medium">{m.customerName}</span>
@@ -3946,7 +3946,7 @@ function AppointmentRemindersSection() {
       </p>
 
       {/* Manual sync */}
-      <div className="mt-3 flex items-center justify-between rounded-md border border-border p-4 border-border">
+      <div className="mt-3 flex flex-wrap items-center justify-between rounded-md border border-border p-4 border-border gap-2">
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium">Sync from sheet now</p>
           <p className="mt-1 text-xs text-muted-foreground">
@@ -4233,7 +4233,7 @@ function TemplateCellEditor({
 
   return (
     <div className="rounded-md border border-border-soft p-3 border-border">
-      <div className="mb-1.5 flex items-center justify-between gap-2">
+      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <span className="eyebrow">
             {REMINDER_LABELS[cell.type]}
@@ -4486,7 +4486,7 @@ function ReminderRecentLog() {
   }
 
   return (
-    <div className="overflow-hidden rounded-md border border-border">
+    <div className="overflow-x-auto rounded-md border border-border">
       <table className="w-full text-xs">
         <thead className="bg-card">
           <tr className="text-left eyebrow text-muted-foreground">
@@ -5052,7 +5052,7 @@ function ClientEmailAlertsSection() {
       )}
 
       {/* Master toggle */}
-      <div className="mt-5 flex items-center justify-between rounded-lg border border-border bg-surface-muted px-4 py-3 border-border bg-background">
+      <div className="mt-5 flex flex-wrap items-center justify-between rounded-lg border border-border bg-surface-muted px-4 py-3 border-border bg-background gap-2">
         <div>
           <p className="text-sm font-medium">Master enable</p>
           <p className="text-xs text-muted-foreground">
@@ -5160,7 +5160,7 @@ function ClientEmailAlertsSection() {
               return (
                 <li
                   key={c.id}
-                  className="flex items-center justify-between gap-3 rounded-md border border-border bg-card px-3 py-2 border-border bg-background"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card px-3 py-2 border-border bg-background"
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
                     <span
@@ -5362,7 +5362,7 @@ function EmailAlertsRecentActivity() {
 
   return (
     <div className="mt-5">
-      <div className="mb-2 flex items-center justify-between">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <p className="eyebrow text-muted-foreground">
           Recent activity (last 20)
         </p>
@@ -5387,7 +5387,7 @@ function EmailAlertsRecentActivity() {
           {deliveries.map((d) => (
             <li
               key={d.id}
-              className="flex items-center justify-between gap-3 rounded-md border border-border bg-card px-3 py-2 border-border bg-background"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card px-3 py-2 border-border bg-background"
             >
               <div className="flex min-w-0 items-center gap-2.5">
                 {d.client && (
@@ -5510,7 +5510,7 @@ function PpaInvoicingSection() {
               path for active incidents.
             </div>
           )}
-          <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-muted px-4 py-3 border-border bg-surface-muted">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface-muted px-4 py-3 border-border bg-surface-muted">
             <div>
               <p className="text-sm font-medium">
                 Daily automation:{' '}
