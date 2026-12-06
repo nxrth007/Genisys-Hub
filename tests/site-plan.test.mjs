@@ -271,12 +271,71 @@ test('photos: the ones Claude kept, with what they show; ones it could not see g
   // Photo 2 was too big to show Claude: Claude's "Photo 2" is then IMG_3, and IMG_2 goes in unchecked.
   const kept = plan.keptPhotos(facts().photos, { photos: [{ photo: 1, keep: true, shows: 'a kitchen', useFor: '' }, { photo: 2, keep: true, shows: 'cabinets', useFor: '' }] }, [0, 2])
   assert.deepEqual(kept.map((k) => [k.url.includes('IMG_1') ? 1 : k.url.includes('IMG_2') ? 2 : 3, k.shows]), [[1, 'a kitchen'], [3, 'cabinets'], [2, '']])
-  // A photo Claude saw but didn't answer for, or a number out of range, stays out.
-  const strict = plan.keptPhotos(facts().photos, { photos: [{ photo: 9, keep: true, shows: 'x', useFor: '' }] }, [0, 1, 2])
-  assert.deepEqual(strict, [])
+  // A number out of range is ignored. Photos Claude was shown and didn't answer for are kept:
+  // a missing verdict is not a rejection (an empty list used to drop every upload).
+  const unanswered = plan.keptPhotos(facts().photos, { photos: [{ photo: 9, keep: true, shows: 'x', useFor: '' }] }, [0, 1, 2])
+  assert.deepEqual(unanswered.map((k) => k.shows), ['', '', ''])
+  assert.deepEqual(unanswered.map((k) => k.url), facts().photos.map((p) => p.url))
+  // No verdict list at all: still keep every photo that was shown.
+  const empty = plan.keptPhotos(facts().photos, { photos: [] }, [0, 1, 2])
+  assert.deepEqual(empty.map((k) => k.url), facts().photos.map((p) => p.url))
+  assert.deepEqual(plan.keptPhotos(facts().photos, null, [0, 1]), facts().photos.map((p) => ({ url: p.url, shows: '', useFor: '' })))
+  // Drop only an explicit keep:false. A missing keep is not a rejection, and a photo never shown still goes in.
+  const partial = plan.keptPhotos(
+    facts().photos,
+    { photos: [{ photo: 2, keep: false, shows: 'a screenshot', useFor: '' }, { photo: 1, shows: 'a truck', useFor: 'gallery' }] },
+    [0, 1],
+  )
+  assert.deepEqual(
+    partial.map((k) => [k.url.includes('IMG_1') ? 1 : k.url.includes('IMG_2') ? 2 : 3, k.shows, k.useFor]),
+    [[1, 'a truck', 'gallery'], [3, '', '']],
+  )
 
   const none = plan.buildOneShot(facts({ photos: [] }), fill({ photos: [] }), embeds, { shown: [] })
   assert.match(none, /The client has not supplied photos\./)
+  // Claude couldn't look (shown is empty): the uploads still go in, unchecked. That is not "no photos".
+  const unchecked = plan.buildOneShot(facts(), fill({ photos: [] }), embeds, { shown: [] })
+  assert.ok(unchecked.includes(photo('IMG_1.jpeg')))
+  assert.doesNotMatch(unchecked, /The client has not supplied photos\./)
+})
+
+test('uploads that Claude rejects outright stop the one-shot instead of saying the client supplied no photos', () => {
+  const rejected = fill({
+    photos: [
+      { photo: 1, keep: false, shows: 'a logo', useFor: '' },
+      { photo: 2, keep: false, shows: 'an EIN letter', useFor: '' },
+      { photo: 3, keep: false, shows: 'a screenshot of a text', useFor: '' },
+    ],
+  })
+  assert.throws(
+    () => plan.buildOneShot(facts(), rejected, embeds, { shown: [0, 1, 2] }),
+    (err) => {
+      assert.equal(err instanceof plan.PhotosDroppedError, true)
+      assert.equal(err.uploaded, 3)
+      assert.match(err.message, /uploaded 3 photos, but none were kept/)
+      assert.match(err.message, /not told the client supplied no photos/)
+      return true
+    },
+  )
+  // One explicit rejection and the rest unanswered: the unanswered photos stay, so the prompt goes out.
+  const mixed = plan.buildOneShot(facts(), fill({ photos: [{ photo: 1, keep: false, shows: 'a logo', useFor: '' }] }), embeds, { shown: [0, 1, 2] })
+  assert.ok(mixed.includes(photo('IMG_2.jpeg')))
+  assert.doesNotMatch(mixed, /The client has not supplied photos\./)
+  assert.match(plan.photosDroppedStop(18, 0.11), /Claude filled the one-shot for \$0\.11, but none of the 18 uploaded photos were kept/)
+  assert.match(plan.photosDroppedStop(1, 0.5), /\$0\.50, but the uploaded photo was not kept/)
+  assert.match(plan.photosDroppedStop(13, 0.1), /Look at the uploads, then ask again from their folder in Sites/)
+
+  // The build and the preview both stop with that sentence, before the one-shot is saved.
+  // A SiteStop is what the hl-site log, the folder, the Office and the text already show.
+  const src = readFileSync(join(root, 'src/lib/hl/site-request.ts'), 'utf8')
+  const fillStep = src.slice(src.indexOf('async function fillStep'), src.indexOf('async function findCopy'))
+  const preview = src.slice(src.indexOf('export async function previewClientSite'), src.indexOf('export async function advanceSiteBuild'))
+  for (const body of [fillStep, preview]) {
+    const guard = body.indexOf('if (err instanceof PhotosDroppedError) throw new SiteStop(photosDroppedStop(err.uploaded, res.costUsd))')
+    assert.ok(guard > body.indexOf('buildOneShot('), 'the stop is the one-shot’s own error')
+    assert.ok(guard < body.indexOf('throw new SiteStop(`${describe(err)}'), 'it is not rewritten as a missing answer')
+  }
+  assert.ok(fillStep.indexOf("status: 'copying'") > fillStep.indexOf('buildOneShot('), 'a thrown one-shot is not saved or sent')
 })
 
 test('a missing phone, email or required answer stops the build before Lovable', () => {

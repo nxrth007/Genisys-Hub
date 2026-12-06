@@ -350,22 +350,48 @@ const bullets = (items: string[]) =>
  * The photos to list for Lovable. `shown` is which of `photos` Claude looked
  * at, in the order it saw them ("Photo 1" is photos[shown[0]]): of those,
  * the ones it kept, with what each shows. A photo it couldn't look at (too
- * big) goes in as it is; one it looked at and didn't answer for stays out.
+ * big) goes in as it is. A photo it looked at and didn't answer for is kept
+ * too: a missing verdict is not a rejection. A photo is dropped only when
+ * Claude says `keep: false` for it.
  */
 export function keptPhotos(photos: SitePhoto[], fill: Pick<SiteFill, 'photos'> | null, shown: number[]): { url: string; shows: string; useFor: string }[] {
   const out: { url: string; shows: string; useFor: string }[] = []
   const used = new Set<number>()
+  const dropped = new Set<number>()
   for (const p of fill?.photos ?? []) {
     const i = shown[Math.round(p.photo) - 1]
-    if (!p.keep || i === undefined || i < 0 || i >= photos.length || used.has(i)) continue
+    if (i === undefined || i < 0 || i >= photos.length || used.has(i) || dropped.has(i)) continue
+    if (p.keep === false) {
+      dropped.add(i)
+      continue
+    }
     used.add(i)
     out.push({ url: photos[i].url, shows: one(p.shows), useFor: one(p.useFor) })
   }
-  const seen = new Set(shown)
   photos.forEach((p, i) => {
-    if (!seen.has(i)) out.push({ url: p.url, shows: '', useFor: '' })
+    if (used.has(i) || dropped.has(i)) return
+    out.push({ url: p.url, shows: '', useFor: '' })
   })
   return out
+}
+
+/**
+ * Uploads existed and none would be listed. The one-shot must not go out:
+ * an empty photo list makes the template say the client supplied no photos,
+ * and Lovable then fills the site with generated images.
+ */
+export class PhotosDroppedError extends Error {
+  constructor(readonly uploaded: number) {
+    const n = uploaded === 1 ? '1 photo' : `${uploaded} photos`
+    super(`The client uploaded ${n}, but none were kept. The one-shot was not sent, so Lovable is not told the client supplied no photos.`)
+    this.name = 'PhotosDroppedError'
+  }
+}
+
+/** The build log, the folder, the Office and the text, in one sentence. */
+export function photosDroppedStop(uploaded: number, costUsd: number): string {
+  const kept = uploaded === 1 ? 'the uploaded photo was not kept' : `none of the ${uploaded} uploaded photos were kept`
+  return `Claude filled the one-shot for $${costUsd.toFixed(2)}, but ${kept}. The one-shot was not sent, so Lovable is not told the client supplied no photos. Look at the uploads, then ask again from their folder in Sites.`
 }
 
 /** The template's variables from the facts, Claude's answers and the Genisys OS embeds. Throws when something the site can't go without is missing. */
@@ -376,6 +402,9 @@ export function oneShotVars(facts: SiteFacts, fill: SiteFill, embeds: SiteEmbeds
   const legal = one(fill.legalName) && words(fill.legalName) === words(facts.legalName) ? one(fill.legalName) : one(facts.legalName)
   const cityState = one(fill.cityState)
   const photos = keptPhotos(facts.photos, fill, opts.shown)
+  // An empty list is only honest when the client uploaded nothing. Otherwise
+  // the template tells Lovable to invent every image.
+  if (facts.photos.length > 0 && photos.length === 0) throw new PhotosDroppedError(facts.photos.length)
   const domain = facts.domain ?? ''
   // The Google Reviews section's details: only with a profile link, the section's condition.
   const gbp = facts.gbpLink ?? ''

@@ -45,6 +45,17 @@ const MWAPI_BASE_URL = 'https://api.mwapi.dev'
 /** The tool the MWAPI path forces the model to call to produce structured output. */
 const EMIT_TOOL = 'emit_result'
 
+/**
+ * A label, then the image, between the cached context and the task.
+ * Both `structured()` paths spread this. Leaving it off either one drops
+ * the client's photos with no error.
+ */
+function imageBlocks(images: { label: string; url: string }[] | undefined): Anthropic.Beta.BetaContentBlockParam[] {
+  return (images ?? []).flatMap((img) => [
+    { type: 'text' as const, text: img.label },
+    { type: 'image' as const, source: { type: 'url' as const, url: img.url } },
+  ])
+}
 
 /** Per-MTok prices; the fallback model bills at its own (equal) rate. */
 const PRICES: Record<string, { in: number; out: number; w5m: number; w1h: number; read: number }> = {
@@ -100,6 +111,11 @@ export class ClaudeSession {
     usage?: ClaudeUsage | null
     provider?: LlmProvider
     fallbackModel?: string
+    /**
+     * Tests pass a fetch so nothing is sent. Production leaves it unset,
+     * and the SDK uses the global fetch.
+     */
+    fetch?: (input: string | URL | Request, init?: RequestInit) => Promise<Response>
   }): Promise<ClaudeSession> {
     const provider = o.provider ?? 'anthropic'
     const apiKey = provider === 'mwapi' ? await requireSecret('mwapi') : await requireSecret('anthropic')
@@ -109,8 +125,9 @@ export class ClaudeSession {
       authToken: null,
       // Only override for MWAPI; undefined leaves the SDK on api.anthropic.com.
       baseURL: provider === 'mwapi' ? MWAPI_BASE_URL : undefined,
-      maxRetries: 3,
+      maxRetries: o.fetch ? 0 : 3,
       timeout: 15 * 60_000,
+      ...(o.fetch ? { fetch: o.fetch } : {}),
     })
     // The first-party API re-runs a declined request on a fallback model inside
     // the same call (`fallbacks: 'default'`). The proxy doesn't implement that
@@ -426,6 +443,10 @@ export class ClaudeSession {
           role: 'user',
           content: [
             { type: 'text', text: o.context, cache_control: { type: 'ephemeral', ttl: '1h' } },
+            // Same blocks as the MWAPI path. The Nov 28 rewrite left them only
+            // there, so this default path sent no photos and every later build
+            // kept 0 of them.
+            ...imageBlocks(o.images),
             { type: 'text', text: o.task },
           ],
         },
@@ -456,12 +477,9 @@ export class ClaudeSession {
     /** Images (by URL, each after its label) go between the context and the task. */
     images?: { label: string; url: string }[]
   }): Promise<T> {
-    // Upstream `structured()` accepts images by URL. Keep parity here, or the
-    // MWAPI path would silently drop a site's photos that the Anthropic path sends.
-    const images: Anthropic.Beta.BetaContentBlockParam[] = (o.images ?? []).flatMap((img) => [
-      { type: 'text' as const, text: img.label },
-      { type: 'image' as const, source: { type: 'url' as const, url: img.url } },
-    ])
+    // imageBlocks() is shared with the Anthropic path above. Either path
+    // without it drops a site's photos and Lovable is told there were none.
+    const images = imageBlocks(o.images)
     let lastIssue = ''
     for (let attempt = 0; attempt < 3; attempt++) {
       const task =
