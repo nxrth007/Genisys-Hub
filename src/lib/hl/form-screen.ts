@@ -10,6 +10,7 @@ import {
   decide,
   factsFor,
   freeText,
+  isGenisysOwn,
   isInsider,
   matchRule,
   plainPitch,
@@ -54,6 +55,8 @@ const RETRY_FOR_MS = 15 * 60_000
 const GIVE_UP_MS = 45 * 60_000
 /** Genisys's own email domains: the team trying a form is never screened. */
 const TEAM_DOMAINS = ['leadgenisys.com', 'trustware.io']
+/** Every sub-account but Genisys's own (isGenisysOwn), as a query: the clients' forms the screen counts. */
+const CLIENT_ACCOUNTS = { OR: [{ clientId: { not: null } }, { ghlLocationId: null }] } satisfies Prisma.HlAccountWhereInput
 
 export type AskResult = { ok: true; verdict: AiVerdict } | { ok: false; retry: boolean; refused?: boolean; detail: string }
 
@@ -166,7 +169,7 @@ export async function screenSubmission(id: string): Promise<ScreenOutcome> {
   if (!got.count) return 'busy'
   const sub = await prisma.hlFormSubmission.findUniqueOrThrow({
     where: { id },
-    include: { form: { select: { name: true, kind: true, fields: true } }, account: { select: { name: true, profile: true, clientId: true } } },
+    include: { form: { select: { name: true, kind: true, fields: true } }, account: { select: { name: true, profile: true, clientId: true, ghlLocationId: true } } },
   })
   const fields = asFields(sub.form.fields)
   const answers = answersOf(sub.data)
@@ -177,8 +180,8 @@ export async function screenSubmission(id: string): Promise<ScreenOutcome> {
   const deliver = async (screen: ScreenRecord): Promise<ScreenOutcome> => ((await deliverSubmission(id, { claimedAt, screen: json(screen) })) ? 'delivered' : 'busy')
   const unscreened = (reason: string): ScreenRecord => ({ hold: false, by: 'skip', verdict: 'customer', sure: false, reason, score: 0, signals: [], ai: null, repeat: 0, at })
 
-  // Genisys's own sub-accounts aren't screened: their leads are contractors asking about websites and leads, in a pitch's own words.
-  if (!sub.account.clientId) return deliver(unscreened('Genisys’s own sub-account: not screened.'))
+  // Genisys's own sub-account isn't screened: its leads are contractors asking about websites and leads, in a pitch's own words.
+  if (isGenisysOwn(sub.account)) return deliver(unscreened('Genisys’s own sub-account: not screened.'))
   if (isInsider(sender, insidersOf(profile))) return deliver(unscreened('Sent by the Genisys team or the business itself: not screened.'))
 
   const [rules, others] = await Promise.all([rulesFor(sender), otherBusinesses(sub.accountId, sender, sub.createdAt)])
@@ -446,7 +449,7 @@ export async function spamOverview(): Promise<{
       select: { id: true, createdAt: true, status: true, data: true, screen: true, account: { select: { id: true, name: true, profile: true } }, form: { select: { id: true, name: true, kind: true, fields: true } } },
     }),
     prisma.hlSenderRule.findMany({ orderBy: { createdAt: 'desc' }, take: 500 }),
-    prisma.hlFormSubmission.groupBy({ by: ['status'], where: { createdAt: { gte: since }, account: { clientId: { not: null } } }, _count: { _all: true } }),
+    prisma.hlFormSubmission.groupBy({ by: ['status'], where: { createdAt: { gte: since }, account: CLIENT_ACCOUNTS }, _count: { _all: true } }),
   ])
   const count = (s: string) => counts.find((c) => c.status === s)?._count._all ?? 0
   return {

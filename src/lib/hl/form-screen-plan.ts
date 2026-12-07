@@ -420,6 +420,16 @@ export function ruleValue(raw: string): { kind: RuleKind; value: string } | { er
   return { kind: 'domain', value: domain }
 }
 
+/**
+ * Genisys's own sub-account (Lead Genisys, the one imported from Genisys's GoHighLevel location) isn't screened:
+ * its leads are contractors asking about websites and leads, in a pitch's own words. No client link alone doesn't
+ * make a sub-account Genisys's: some clients' sub-accounts were never linked to their Client, and they're
+ * screened like every other client's (a pitch went straight through on those before, 2026-12-07).
+ */
+export function isGenisysOwn(account: { clientId: string | null; ghlLocationId: string | null }): boolean {
+  return !account.clientId && !!account.ghlLocationId
+}
+
 /** People who are never screened: the team testing a form, the business itself. */
 export function isInsider(sender: Pick<Sender, 'emailKey' | 'phone' | 'domain'>, insiders: { phones: string[]; emails: string[]; domains: string[] }): boolean {
   return (

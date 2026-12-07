@@ -320,7 +320,7 @@ function matches(row, where) {
   })
 }
 
-function world({ clientId = 'client-1', profile = { businessName: 'Acme Roofing', notifyPhone: '(603) 555-0101' }, rules = [], others = [] } = {}) {
+function world({ clientId = 'client-1', ghlLocationId = null, profile = { businessName: 'Acme Roofing', notifyPhone: '(603) 555-0101' }, rules = [], others = [] } = {}) {
   const subs = []
   const senderRules = rules.map((r, i) => ({ id: `rule-${i}`, hits: 0, ...r }))
   const delivered = []
@@ -395,7 +395,7 @@ function world({ clientId = 'client-1', profile = { businessName: 'Acme Roofing'
       senderPhone: sender.phone,
       senderEmail: sender.emailKey,
       form: { name: 'Website Quote Form', kind: 'form', fields: FIELDS },
-      account: { name: 'Acme Roofing LLC', profile, clientId },
+      account: { name: 'Acme Roofing LLC', profile, clientId, ghlLocationId },
     })
     return id
   }
@@ -479,8 +479,22 @@ test('while Claude is down a submission waits, then the signals decide on their 
   assert.equal(await w.screen.screenSubmission(w.add({ full_name: 'X', phone: '(312) 555-0144', message: 'something awful' })), 'held')
 })
 
+test('only Lead Genisys (no client link, a GoHighLevel location) counts as Genisys’s own sub-account', () => {
+  assert.equal(P.isGenisysOwn({ clientId: null, ghlLocationId: 'loc-genisys' }), true)
+  assert.equal(P.isGenisysOwn({ clientId: null, ghlLocationId: null }), false, 'a client sub-account never linked to its Client')
+  assert.equal(P.isGenisysOwn({ clientId: 'client-1', ghlLocationId: null }), false)
+  assert.equal(P.isGenisysOwn({ clientId: 'client-1', ghlLocationId: 'loc-1' }), false)
+})
+
+test('a client’s sub-account that was never linked to its Client is screened like any other', async () => {
+  const w = world({ clientId: null })
+  assert.equal(await w.screen.screenSubmission(w.add(PITCHES[2].answers)), 'held')
+  assert.equal(w.subs[0].screen.by, 'signals')
+  assert.equal(w.delivered.length, 0)
+})
+
 test('Genisys’s own sub-account, the team and the business itself go straight through, unscreened', async () => {
-  const own = world({ clientId: null })
+  const own = world({ clientId: null, ghlLocationId: 'loc-genisys' })
   assert.equal(await own.screen.screenSubmission(own.add(PITCHES[2].answers)), 'delivered')
   assert.equal(own.delivered[0].screen.by, 'skip')
   assert.equal(own.asked.length, 0)
