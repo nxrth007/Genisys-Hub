@@ -53,6 +53,7 @@ import { maybeReconcileDisputes } from './disputes/run'
 import { redactSecrets } from './disputes/plan'
 import { maybeRunRenderMonitor } from './render-monitor-run'
 import { maybeHealLovableSync } from './seo/lovable-sync-heal'
+import { maybePublishClientMerges } from './seo/merge-publish'
 import { maybeRunDomainGuard } from './seo/domain-guard'
 import { recoverStuckRuns, resumeDueRuns } from './hl/automation'
 import { sweepScreening } from './hl/form-screen'
@@ -549,6 +550,14 @@ export function initScheduler() {
         if (r.nudged || r.merged || r.conflicts) console.log(`[scheduler] lovable sync: ${r.nudged} nudged, ${r.merged} merged, ${r.conflicts} conflict(s)`)
       })
       .catch((err) => console.error('[scheduler] lovable sync check failed:', err))
+    // Client sites: after a merge to the default branch, publish in Lovable
+    // once it has the commit. Polls GitHub and finishes webhook deliveries.
+    // SEO_MERGE_PUBLISH=off stops it. Production only.
+    void maybePublishClientMerges()
+      .then((r) => {
+        if (r && (r.discovered || r.published || r.failed)) console.log(`[scheduler] merge publish: ${r.discovered} new, ${r.published} published, ${r.failed} failed`)
+      })
+      .catch((err) => console.error('[scheduler] merge publish failed:', err))
     // Domain guard: every live client site names its own domain in its canonical
     // links and sitemap; fixes the code and publishes it when not (free, no Claude).
     void maybeRunDomainGuard()

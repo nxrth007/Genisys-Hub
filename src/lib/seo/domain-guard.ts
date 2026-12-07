@@ -4,7 +4,9 @@ import { branchExists, commitToNewBranch, deleteBranch, getBranchHead, getTree, 
 import { gscConfigured, gscSubmitSitemap } from './gsc'
 import { newIndexNowKey, pingIndexNow } from './indexnow'
 import { lovableChannel, lovableProjectInfo, lovableProjectMatchesRepo, publishLovableProject } from './lovable'
-import { lovableMcpDeploy } from './lovable-mcp'
+import { LovableMcpError, lovableMcpDeploy } from './lovable-mcp'
+import { describePublishError } from './merge-publish-plan'
+import { completePublish, reservePublish } from './merge-publish-queue'
 import { originSince } from './google-verdict'
 import { seatLiveSites } from './link-client'
 import { lovableHasMerge } from './pipeline'
@@ -563,9 +565,38 @@ async function afterMerge(site: GuardSite, st: DomainGuardState, now: number): P
 }
 
 async function publish(site: GuardSite, st: DomainGuardState, projectId: string, channel: 'api' | 'mcp', now: number): Promise<DomainGuardState> {
-  if (channel === 'mcp') await lovableMcpDeploy(projectId)
-  else await publishLovableProject(projectId)
   const publishes = (st.publishes ?? 0) + 1
+  const sha = st.mergeSha || ''
+  const claim = await reservePublish({
+    siteId: site.id,
+    repoFullName: site.repoFullName || site.id,
+    commitSha: sha,
+    source: 'domain-guard',
+    retry: (st.publishes ?? 0) > 0,
+    lovableProjectId: projectId,
+  })
+  if (!claim.proceed) {
+    console.log(`[domain-guard] ${site.name}: not publishing ${sha.slice(0, 7)} again (${claim.reason})`)
+    return {
+      ...st,
+      status: 'fixing',
+      detail: `The merge is already published (${claim.reason}). Checking the live site.`,
+      step: 'published',
+      manual: false,
+      publishes,
+      lastPublishAt: st.lastPublishAt ?? now,
+      nextAt: now + 4 * MINUTE,
+    }
+  }
+  try {
+    if (channel === 'mcp') await lovableMcpDeploy(projectId)
+    else await publishLovableProject(projectId)
+    await completePublish({ siteId: site.id, commitSha: sha, ok: true }).catch((err) => console.error('[domain-guard] recording publish:', err))
+  } catch (err) {
+    const described = describePublishError(err instanceof Error ? err.message : String(err), err instanceof LovableMcpError && err.reconnect)
+    await completePublish({ siteId: site.id, commitSha: sha, ok: false, error: described.message }).catch(() => {})
+    throw err
+  }
   console.log(`[domain-guard] ${site.name}: published in Lovable (${publishes} of ${MAX_PUBLISHES})`)
   return {
     ...st,

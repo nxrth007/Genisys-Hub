@@ -45,6 +45,8 @@ import { gscConfigured, gscSubmitSitemap, gscSummary } from './gsc'
 import { newIndexNowKey, pingIndexNow } from './indexnow'
 import { getLovableDeployment, lovableChannel, lovableProjectInfo, lovableProjectMatchesRepo, publishLovableProject } from './lovable'
 import { LovableMcpError, lovableMcpDeploy } from './lovable-mcp'
+import { describePublishError } from './merge-publish-plan'
+import { completePublish, reservePublish } from './merge-publish-queue'
 import { FACTS_SYSTEM, FactsSchema, ONPAGE_SYSTEM, OnPageSchema, PLAN_SYSTEM, PlanSchema, PostDraftSchema, RESEARCH_SYSTEM, WRITER_SYSTEM } from './prompts'
 import { daysSinceUpdated, MAX_REFRESHES_PER_RUN, pickRefreshes, REFRESH_MIN_AGE_DAYS } from './refresh'
 import { runPsi } from './psi'
@@ -1735,6 +1737,45 @@ export async function liveCheck(ctx: RunContext): Promise<{ live: string[]; miss
 }
 
 /**
+ * Publish this run's merge unless another path already claimed the commit
+ * (a webhook, the poll, or the domain guard). The Lovable call is still
+ * lovableMcpDeploy / publishLovableProject — this only holds the one-per-commit row.
+ */
+async function claimSeoPublish<T extends { deploymentId?: string | null }>(
+  ctx: RunContext,
+  projectId: string,
+  fullName: string | null,
+  retry: boolean,
+  run: () => Promise<T>,
+): Promise<T | 'skip'> {
+  const sha = ctx.snapshot?.publish?.mergeSha
+  if (!sha) return run()
+  const claim = await reservePublish({
+    siteId: ctx.site.id,
+    repoFullName: fullName || ctx.site.repoFullName || ctx.site.id,
+    commitSha: sha,
+    source: 'seo',
+    retry,
+    lovableProjectId: projectId,
+  })
+  if (!claim.proceed) {
+    ctx.log('verify', `Not publishing ${sha.slice(0, 7)} again: ${claim.reason}`)
+    return 'skip'
+  }
+  try {
+    const result = await run()
+    await completePublish({ siteId: ctx.site.id, commitSha: sha, ok: true, deploymentId: result.deploymentId ?? null }).catch((err) => {
+      console.error('[merge-publish] recording the SEO publish failed:', err)
+    })
+    return result
+  } catch (err) {
+    const described = describePublishError(err instanceof Error ? err.message : String(err), err instanceof LovableMcpError && err.reconnect)
+    await completePublish({ siteId: ctx.site.id, commitSha: sha, ok: false, error: described.message }).catch(() => {})
+    throw err
+  }
+}
+
+/**
  * Advance an awaiting_publish run: publish in Lovable when the Hub can
  * (its own Lovable sign-in, or an API key), and always look for the new pages — a person may publish by hand at any
  * time. Returns true when everything is live.
@@ -1799,26 +1840,33 @@ export async function advancePublish(ctx: RunContext): Promise<boolean> {
           } else {
             // Counted before the call, so a publish that hangs or outlives
             // this poller's lease can't be asked for again and again.
-            await ctx.save({ snapshot: json({ ...ctx.snapshot, publish: { ...publish, requestedAt: new Date().toISOString(), mcpAttempts: attempts + 1 } }) })
-            const dep = await lovableMcpDeploy(projectId)
-            ctx.log('verify', `Published in Lovable${dep.url ? ` → ${dep.url}` : ''} (attempt ${attempts + 1} of ${MCP_PUBLISH_ATTEMPTS})`)
-            checked = null
-            // Lovable's URL redirects to the custom domain it really serves.
-            const served = dep.url ? await fetchPage(dep.url, { timeoutMs: 20_000 }).catch(() => null) : null
-            if (served?.status === 200 && !served.error) {
-              await ctx.save({ snapshot: json({ ...ctx.snapshot, lovableServedUrl: originOf(served.url) ?? undefined }) })
-            }
-            // Published, but the address the Hub checks doesn't even load: no
-            // amount of re-publishing fixes that, so say what's wrong now.
-            const origin = originOf(ctx.site.liveUrl)
-            if (origin) {
-              const home = await fetchPage(origin, { timeoutMs: 20_000 })
-              if (home.status !== 200 || home.error) {
-                const servedAt = ctx.snapshot?.lovableServedUrl
-                const elsewhere = servedAt && bareHost(new URL(servedAt).hostname) !== bareHost(new URL(origin).hostname)
-                await giveUp(
-                  `Published in Lovable, but the site\u2019s URL in the Hub (${origin}) doesn\u2019t load${elsewhere ? ` \u2014 Lovable serves this site at ${servedAt}` : ''}. Fix the URL on the Clients page and the engine finds the pages`,
-                )
+            const deployed = await claimSeoPublish(ctx, projectId, fullName, attempts > 0, async () => {
+              await ctx.save({ snapshot: json({ ...ctx.snapshot, publish: { ...publish, requestedAt: new Date().toISOString(), mcpAttempts: attempts + 1 } }) })
+              return lovableMcpDeploy(projectId)
+            })
+            if (deployed === 'skip') {
+              await ctx.save({ snapshot: json({ ...ctx.snapshot, publish: { ...publish, requestedAt: new Date().toISOString(), mcpAttempts: Math.max(attempts, 1) } }) })
+            } else {
+              const dep = deployed
+              ctx.log('verify', `Published in Lovable${dep.url ? ` → ${dep.url}` : ''} (attempt ${attempts + 1} of ${MCP_PUBLISH_ATTEMPTS})`)
+              checked = null
+              // Lovable's URL redirects to the custom domain it really serves.
+              const served = dep.url ? await fetchPage(dep.url, { timeoutMs: 20_000 }).catch(() => null) : null
+              if (served?.status === 200 && !served.error) {
+                await ctx.save({ snapshot: json({ ...ctx.snapshot, lovableServedUrl: originOf(served.url) ?? undefined }) })
+              }
+              // Published, but the address the Hub checks doesn't even load: no
+              // amount of re-publishing fixes that, so say what's wrong now.
+              const origin = originOf(ctx.site.liveUrl)
+              if (origin) {
+                const home = await fetchPage(origin, { timeoutMs: 20_000 })
+                if (home.status !== 200 || home.error) {
+                  const servedAt = ctx.snapshot?.lovableServedUrl
+                  const elsewhere = servedAt && bareHost(new URL(servedAt).hostname) !== bareHost(new URL(origin).hostname)
+                  await giveUp(
+                    `Published in Lovable, but the site\u2019s URL in the Hub (${origin}) doesn\u2019t load${elsewhere ? ` \u2014 Lovable serves this site at ${servedAt}` : ''}. Fix the URL on the Clients page and the engine finds the pages`,
+                  )
+                }
               }
             }
           }
@@ -1833,9 +1881,11 @@ export async function advancePublish(ctx: RunContext): Promise<boolean> {
       if (!publish.deploymentId) {
         const project = await lovableProjectInfo(projectId)
         if (await lovableHasMerge(fullName, publish.mergeSha, project?.latestCommitSha ?? null)) {
-          const dep = await publishLovableProject(projectId)
-          ctx.log('verify', `Asked Lovable to publish (deployment ${dep.deploymentId})`)
-          await ctx.save({ snapshot: json({ ...snap, publish: { ...publish, deploymentId: dep.deploymentId, requestedAt: new Date().toISOString() } }) })
+          const deployed = await claimSeoPublish(ctx, projectId, fullName, false, () => publishLovableProject(projectId))
+          if (deployed !== 'skip') {
+            ctx.log('verify', `Asked Lovable to publish (deployment ${deployed.deploymentId})`)
+            await ctx.save({ snapshot: json({ ...snap, publish: { ...publish, deploymentId: deployed.deploymentId, requestedAt: new Date().toISOString() } }) })
+          }
         } else {
           await notSyncedYet()
         }

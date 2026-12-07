@@ -81,6 +81,9 @@ const PUBLIC_PATHS = [
   '/api/webhooks/whop',
   // Stripe signs this itself (Stripe-Signature). Dispute events use the same endpoint.
   '/api/webhooks/stripe',
+  // GitHub signs this itself (X-Hub-Signature-256, GITHUB_WEBHOOK_SECRET).
+  // A merge into a client site's default branch is published in Lovable.
+  '/api/webhooks/github',
   // The onboarding form asks this with the verification key. The route checks it.
   '/api/public/checkout-verify',
   // Claude access's one-time claim (src/lib/claude-access-plan.ts): the
