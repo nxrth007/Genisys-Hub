@@ -109,6 +109,8 @@ import {
   movedSiteHost,
   outsideHosts,
   phoneParts,
+  PhotosDroppedError,
+  photosDroppedStop,
   pickPhotos,
   projectNameFor,
   publishSlug,
@@ -593,6 +595,7 @@ export async function previewClientSite(clientId: string): Promise<{ prompt: str
   try {
     return { prompt: buildOneShot(g.facts, res.fill, g.embeds, { shown: res.shown }), fill: res.fill, shown: res.shown, costUsd: res.costUsd, note: res.note, facts: g.facts }
   } catch (err) {
+    if (err instanceof PhotosDroppedError) throw new SiteStop(photosDroppedStop(err.uploaded, res.costUsd))
     const notes = res.fill.notes.length ? ` Claude’s notes: ${res.fill.notes.join(' ')}` : ''
     throw new SiteStop(`${describe(err)} ($${res.costUsd.toFixed(2)} of Claude spent.)${notes}`)
   }
@@ -695,6 +698,12 @@ async function fillStep(r: SiteRow): Promise<boolean> {
   try {
     prompt = buildOneShot(g.facts, res.fill, g.embeds, { shown: res.shown })
   } catch (err) {
+    // Every upload was rejected. Stop here, before the prompt is saved: the
+    // empty photo list would tell Lovable the client supplied none. SiteStop
+    // fails the build, writes this on the hl-site log, and texts the Office
+    // the same way any other stop does. Asking Claude again would not put
+    // the photos back.
+    if (err instanceof PhotosDroppedError) throw new SiteStop(photosDroppedStop(err.uploaded, res.costUsd))
     // The answers don't hold what the site needs: asking Claude again wouldn't change that.
     const notes = res.fill.notes.length ? ` Claude’s notes: ${res.fill.notes.join(' ')}` : ''
     throw new SiteStop(`${describe(err)} Add it in their Genisys OS → Settings → Business Profile (Legal business name, Services, About the business, Business address with city, state and ZIP, Service area), then ask again from their folder in Sites.${notes}`)
