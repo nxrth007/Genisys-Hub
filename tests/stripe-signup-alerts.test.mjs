@@ -61,12 +61,23 @@ function setup({ sessions = { data: [] }, member = null, customer = MARIA, ghl =
         store.set(where.key, store.has(where.key) ? update.value : create.value)
         return {}
       },
-      findMany: async ({ where }) => where.key.in.filter((k) => store.has(k)).map((key) => ({ key })),
+      findMany: async ({ where }) => {
+        const keys = where.key.in ? where.key.in.filter((k) => store.has(k)) : [...store.keys()].filter((k) => k.startsWith(where.key.startsWith))
+        return keys.map((key) => ({ key, value: store.get(key) }))
+      },
+      deleteMany: async ({ where }) => {
+        if (state.dbFail?.(where.key)) throw new Error('the database is away')
+        return { count: store.delete(where.key) ? 1 : 0 }
+      },
     },
     client: { findFirst: async () => null },
     remindersConfig: { findUnique: async () => ({ senderPhone: SENDER }) },
   }
-  const state = { sessions, ghl, signedUp }
+  /**
+   * `inbound`: what came in on the GHL line (ms, or { at, messageType }); `conversations`: stands in for
+   * GHL's conversation search when set (to throw); `dbFail(key)`: a delete that fails.
+   */
+  const state = { sessions, ghl, signedUp, inbound: [], conversations: null, dbFail: null }
   const alerts = loadTs('src/lib/stripe-signup-alerts.ts', {
     '@/lib/prisma': { prisma },
     '@/lib/ghl': {
@@ -80,6 +91,16 @@ function setup({ sessions = { data: [] }, member = null, customer = MARIA, ghl =
         sms.push({ vault, ...params, ok: true })
         return { contactId: 'contact_1', normalizedPhone: params.phone, rawResponse: {} }
       },
+      findContactByPhone: async () => null,
+      // The first text made one conversation with the contact; its summary says nothing about dates here.
+      getConversations: async (_vault, { contactId }) => (state.conversations ? state.conversations() : { conversations: contactId === 'contact_1' ? [{ id: 'conv_1' }] : [] }),
+      getConversationMessages: async () => ({
+        messages: {
+          messages: state.inbound
+            .map((m, i) => ({ id: `msg_${i}`, direction: 'inbound', dateAdded: new Date(typeof m === 'number' ? m : m.at).toISOString(), messageType: typeof m === 'number' ? 'TYPE_SMS' : m.messageType }))
+            .reverse(),
+        },
+      }),
     },
     '@/lib/hub-alerts': { hubAlert: async (text) => void slack.push(text), hubLink: (path) => `https://hub.example${path}` },
     '@/lib/client-journey': { recordJourney: async (_label, fn) => fn(), setJourneyStage: async () => {} },
@@ -405,4 +426,205 @@ test('no phone on the sign-up means no text; Stripe not answering means the next
   down.state.signedUp = () => false
   await inProduction(() => pollAt(down.alerts, T0 + 45 * MIN))
   assert.equal(nudges(down.sms).length, 1)
+})
+
+// ---- the follow-ups: days 2 and 5 after the first text ----
+
+const DAY = 24 * 60 * MIN
+/** When Maria's first text goes in firstTextSent. */
+const FIRST_AT = T0 + 32 * MIN
+const followUps = (sms) => sms.filter((s) => /Ethan again|last one from me/.test(s.message))
+/** Run `fn` with console.warn quiet (the follow-ups warn about what they pass over or can't check). */
+async function quietly(fn) {
+  const warn = console.warn
+  console.warn = () => {}
+  try {
+    return await fn()
+  } finally {
+    console.warn = warn
+  }
+}
+
+/** A Hub that has sent Maria the first text, at FIRST_AT; Stripe's list has since moved on. */
+async function firstTextSent(opts = {}) {
+  const ctx = await started(opts)
+  ctx.state.sessions = { data: [open('maria', T0 + MIN)] }
+  await inProduction(() => pollAt(ctx.alerts, FIRST_AT))
+  assert.equal(nudges(ctx.sms).length, 1)
+  ctx.state.sessions = { data: [] }
+  return ctx
+}
+
+test('the follow-ups: Ethan again two days after the first text, a last one on day 5, then the run is over', async () => {
+  const ctx = await firstTextSent()
+  const run = JSON.parse(ctx.store.get('stripe.nudgeSeq:cus_maria'))
+  assert.deepEqual(run, { v: 1, customerId: 'cus_maria', sessionId: 'maria', to: '+15125550123', name: 'Maria Lopez', firstName: 'Maria', lastName: 'Lopez', contactId: 'contact_1', sent: [new Date(FIRST_AT).toISOString()], skipped: [] })
+  await inProduction(async () => {
+    await pollAt(ctx.alerts, FIRST_AT + DAY)
+    assert.equal(followUps(ctx.sms).length, 0, 'day 1: nothing')
+    await pollAt(ctx.alerts, FIRST_AT + 2 * DAY)
+    assert.equal(followUps(ctx.sms).length, 1, 'day 2')
+    assert.deepEqual(ctx.sms[1], { vault: 'GHL Genisys Token', phone: '+15125550123', message: nudgePlan.signupFollowUpText(0, 'Maria Lopez'), firstName: 'Maria', lastName: 'Lopez', fromNumber: SENDER, ok: true })
+    await pollAt(ctx.alerts, FIRST_AT + 2 * DAY + 5 * MIN)
+    await pollAt(ctx.alerts, FIRST_AT + 4 * DAY)
+    assert.equal(followUps(ctx.sms).length, 1, 'once, however many looks')
+    await pollAt(ctx.alerts, FIRST_AT + 5 * DAY)
+    assert.equal(followUps(ctx.sms).length, 2, 'day 5')
+    assert.equal(ctx.sms[2].message, nudgePlan.signupFollowUpText(1, 'Maria Lopez'))
+    await pollAt(ctx.alerts, FIRST_AT + 5 * DAY + 5 * MIN)
+    await pollAt(ctx.alerts, FIRST_AT + 9 * DAY)
+  })
+  assert.equal(ctx.sms.length, 3, 'three texts in all')
+  assert.equal(ctx.store.has('stripe.nudgeSeq:cus_maria'), false, 'the run is over')
+  const done = JSON.parse(ctx.store.get('stripe.nudgeDone:cus_maria'))
+  assert.equal(done.sent.length, 3)
+  assert.equal(done.why, 'every follow-up has been sent')
+  assert.equal(ctx.texts.length, 0, 'the team is not texted about any of it')
+})
+
+test('no follow-up once they have signed up: Stripe has a trial for them, or a sign-up was announced on their phone', async () => {
+  const stripe = await firstTextSent()
+  stripe.state.signedUp = () => true
+  await inProduction(() => pollAt(stripe.alerts, FIRST_AT + 2 * DAY))
+  assert.equal(followUps(stripe.sms).length, 0)
+  assert.equal(JSON.parse(stripe.store.get('stripe.nudgeDone:cus_maria')).why, 'they signed up')
+
+  // Another email, same phone: the sign-up's announcement writes the phone down, and the follow-ups check it.
+  const phone = await firstTextSent()
+  await inProduction(() => phone.alerts.announceSignup(news({ sessionId: 'cs_live_2', customerId: 'cus_other', email: 'maria2@example.com' }), 'webhook'))
+  assert.ok(phone.store.has('stripe.signedUp:+15125550123'))
+  assert.ok(phone.store.has('stripe.signedUp:cus_other'))
+  await inProduction(() => pollAt(phone.alerts, FIRST_AT + 2 * DAY))
+  assert.equal(followUps(phone.sms).length, 0)
+  assert.equal(JSON.parse(phone.store.get('stripe.nudgeDone:cus_maria')).why, 'they signed up')
+})
+
+test('no follow-up once they have written back; a message from before the first text does not count', async () => {
+  const replied = await firstTextSent()
+  replied.state.inbound = [FIRST_AT + 3 * 60 * MIN]
+  await inProduction(() => pollAt(replied.alerts, FIRST_AT + 2 * DAY))
+  assert.equal(followUps(replied.sms).length, 0)
+  assert.equal(JSON.parse(replied.store.get('stripe.nudgeDone:cus_maria')).why, 'they wrote back')
+
+  const earlier = await firstTextSent()
+  earlier.state.inbound = [T0 - 3 * DAY]
+  await inProduction(() => pollAt(earlier.alerts, FIRST_AT + 2 * DAY))
+  assert.equal(followUps(earlier.sms).length, 1)
+})
+
+test('when GHL cannot say whether they wrote back, the follow-up waits for the next look', async () => {
+  const ctx = await firstTextSent()
+  ctx.state.conversations = () => {
+    throw new Error('GHL API error 503')
+  }
+  await quietly(() => inProduction(() => pollAt(ctx.alerts, FIRST_AT + 2 * DAY)))
+  assert.equal(followUps(ctx.sms).length, 0)
+  assert.ok(ctx.store.has('stripe.nudgeSeq:cus_maria'), 'still running')
+  ctx.state.conversations = null
+  await inProduction(() => pollAt(ctx.alerts, FIRST_AT + 2 * DAY + 5 * MIN))
+  assert.equal(followUps(ctx.sms).length, 1)
+})
+
+test('a follow-up GHL refuses ends the run: no day-5 text', async () => {
+  const ctx = await firstTextSent()
+  ctx.state.ghl = (p) => {
+    if (/Ethan again/.test(p.message)) throw new Error('GHL API error 400: {"message":"Contact has DND enabled"}')
+  }
+  await quietly(() =>
+    inProduction(async () => {
+      await pollAt(ctx.alerts, FIRST_AT + 2 * DAY)
+      await pollAt(ctx.alerts, FIRST_AT + 5 * DAY)
+    }),
+  )
+  assert.equal(delivered(followUps(ctx.sms)).length, 0)
+  assert.equal(ctx.store.has('stripe.nudgeSeq:cus_maria'), false)
+  assert.match(JSON.parse(ctx.store.get('stripe.nudgeDone:cus_maria')).why, /^text 2 didn't go: GHL refused it/)
+})
+
+test('a follow-up the Hub missed by more than two days is passed over; the next still goes on its day', async () => {
+  const ctx = await firstTextSent()
+  await quietly(() =>
+    inProduction(async () => {
+      await pollAt(ctx.alerts, FIRST_AT + 4 * DAY + 3 * 60 * MIN)
+      assert.equal(followUps(ctx.sms).length, 0)
+      await pollAt(ctx.alerts, FIRST_AT + 5 * DAY)
+    }),
+  )
+  assert.equal(followUps(ctx.sms).length, 1)
+  assert.equal(ctx.sms[1].message, nudgePlan.signupFollowUpText(1, 'Maria Lopez'))
+  const done = JSON.parse(ctx.store.get('stripe.nudgeDone:cus_maria'))
+  assert.equal(done.skipped.length, 1)
+  assert.equal(done.sent.length, 2)
+})
+
+test('a follow-up due at night waits for 11 AM Eastern', async () => {
+  const ctx = await firstTextSent()
+  await inProduction(async () => {
+    await pollAt(ctx.alerts, FIRST_AT + 2 * DAY + 8 * 60 * MIN) // 9:32 PM Eastern on day 2
+    assert.equal(followUps(ctx.sms).length, 0)
+    await pollAt(ctx.alerts, Date.parse('2026-12-04T16:05:00Z')) // 11:05 AM Eastern the next morning
+  })
+  assert.equal(followUps(ctx.sms).length, 1)
+})
+
+test('a customer Stripe no longer has ends the run; Stripe being down only makes it wait', async () => {
+  const gone = await firstTextSent()
+  gone.state.signedUp = () => {
+    throw new StripeUnavailable("Stripe answered 404: No such customer: 'cus_maria'")
+  }
+  await inProduction(() => pollAt(gone.alerts, FIRST_AT + 2 * DAY))
+  assert.equal(followUps(gone.sms).length, 0)
+  assert.equal(JSON.parse(gone.store.get('stripe.nudgeDone:cus_maria')).why, 'Stripe no longer has this customer')
+
+  const down = await firstTextSent()
+  down.state.signedUp = () => {
+    throw new StripeUnavailable('Stripe answered 500: something broke')
+  }
+  await quietly(() => inProduction(() => pollAt(down.alerts, FIRST_AT + 2 * DAY)))
+  assert.equal(followUps(down.sms).length, 0)
+  assert.ok(down.store.has('stripe.nudgeSeq:cus_maria'), 'still running')
+  down.state.signedUp = () => false
+  await inProduction(() => pollAt(down.alerts, FIRST_AT + 2 * DAY + 5 * MIN))
+  assert.equal(followUps(down.sms).length, 1)
+})
+
+test("GHL's own activity entries in the conversation are not a reply", async () => {
+  const ctx = await firstTextSent()
+  ctx.state.inbound = [{ at: FIRST_AT + 60 * MIN, messageType: 'TYPE_ACTIVITY_CONTACT' }]
+  await inProduction(() => pollAt(ctx.alerts, FIRST_AT + 2 * DAY))
+  assert.equal(followUps(ctx.sms).length, 1)
+  ctx.state.inbound.push({ at: FIRST_AT + 3 * DAY, messageType: 'TYPE_CALL' })
+  await inProduction(() => pollAt(ctx.alerts, FIRST_AT + 5 * DAY))
+  assert.equal(followUps(ctx.sms).length, 1, 'a call from them is a reply')
+  assert.equal(JSON.parse(ctx.store.get('stripe.nudgeDone:cus_maria')).why, 'they wrote back')
+})
+
+test("one run's trouble leaves the others alone", async () => {
+  const ctx = await started()
+  ctx.state.dbFail = (key) => key === 'stripe.nudgeSeq:cus_broken'
+  ctx.store.set('stripe.nudgeSeq:cus_broken', '{"v":1') // first in line, and its closing keeps failing
+  ctx.state.sessions = { data: [open('maria', T0 + MIN)] }
+  const error = console.error
+  console.error = () => {}
+  try {
+    await inProduction(async () => {
+      await pollAt(ctx.alerts, FIRST_AT)
+      ctx.state.sessions = { data: [] }
+      await pollAt(ctx.alerts, FIRST_AT + 2 * DAY)
+    })
+  } finally {
+    console.error = error
+  }
+  assert.equal(followUps(ctx.sms).length, 1, 'Maria still gets hers')
+  assert.ok(ctx.store.has('stripe.nudgeSeq:cus_broken'), 'the broken one is left for the next look')
+})
+
+test('a run that cannot be read is closed, never texted; people texted before runs were kept get no follow-ups', async () => {
+  const ctx = await started()
+  ctx.store.set('stripe.nudgeSeq:cus_broken', '{"v":1')
+  ctx.store.set('stripe.nudge:cus_earlier', '2026-11-30T21:00:00.000Z') // a first text from before runs were kept: no run, nothing to follow up
+  await inProduction(() => pollAt(ctx.alerts, T0 + 5 * MIN))
+  assert.equal(ctx.sms.length, 0)
+  assert.equal(ctx.store.has('stripe.nudgeSeq:cus_broken'), false)
+  assert.match(JSON.parse(ctx.store.get('stripe.nudgeDone:cus_broken')).why, /couldn't be read/)
 })

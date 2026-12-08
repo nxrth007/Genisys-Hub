@@ -114,3 +114,74 @@ test('the phone they typed, any US way; no phone or a foreign one means no text'
   assert.deepEqual(plan.planSignupNudge({ phone: null, name: 'Maria' }), { send: false, why: 'there is no phone number on the sign-up' })
   assert.equal(plan.planSignupNudge({ phone: '+44 20 7946 0958', name: 'Maria' }).send, false)
 })
+
+// ---- the follow-ups: days 2 and 5 after the first text ----
+
+test('the follow-ups: Ethan again on day 2, a last one on day 5, each with both links and STOP', () => {
+  assert.equal(
+    plan.signupFollowUpText(0, 'Maria Lopez'),
+    [
+      'Hey Maria, Ethan again from Lead Genisys. Your free month is still open: 30 days free, $0 today, cancel anytime. Finish signing up here:',
+      'https://free.leadgenisys.com/signup',
+      '',
+      'Rather see how it works first? Grab a quick call with me:',
+      'https://contractors.leadgenisys.com',
+      '',
+      'Reply STOP to opt out.',
+    ].join('\n'),
+  )
+  assert.equal(
+    plan.signupFollowUpText(1, 'Maria Lopez'),
+    [
+      'Hey Maria, last one from me (Ethan at Lead Genisys). If booking more jobs is on your list this month, your free 30 days is still here:',
+      'https://free.leadgenisys.com/signup',
+      '',
+      "Or book a quick call and I'll walk you through it:",
+      'https://contractors.leadgenisys.com',
+      '',
+      'Reply STOP to opt out.',
+    ].join('\n'),
+  )
+  for (const step of [0, 1]) {
+    assert.match(plan.signupFollowUpText(step, 'ABC Roofing LLC'), /^Hey there, /)
+    assert.match(plan.signupFollowUpText(step, 'Maximiliano Bartholomew'), /^[\x20-\x7E\n]+$/, 'plain characters only')
+    assert.notEqual(plan.signupFollowUpText(step, 'Maria'), plan.signupNudgeText('Maria'), 'not the first text again')
+  }
+  assert.deepEqual(plan.FOLLOW_UP_DAYS, [2, 5])
+})
+
+const DAY = 24 * 60 * MIN
+const FIRST = '2026-12-01T18:32:00.000Z'
+const run = (over = {}) => ({ sent: [FIRST], skipped: [], ...over })
+const at = (days, extraMs = 0) => Date.parse(FIRST) + days * DAY + extraMs
+
+test('each follow-up is due on its day and for two days after; then it is passed over; then the run is done', () => {
+  assert.deepEqual(plan.nextFollowUp(run(), at(0, 60 * MIN)), { kind: 'wait', dueAt: '2026-12-03T18:32:00.000Z' })
+  assert.deepEqual(plan.nextFollowUp(run(), at(2)), { kind: 'send', step: 0 })
+  assert.deepEqual(plan.nextFollowUp(run(), at(3, 23 * 60 * MIN)), { kind: 'send', step: 0 }, 'nearly two days late still goes')
+  const late = plan.nextFollowUp(run(), at(4, MIN))
+  assert.equal(late.kind, 'skip', 'more than two days late is passed over')
+  assert.equal(late.step, 0)
+  assert.match(late.why, /2026-12-03/)
+  const second = run({ sent: [FIRST, '2026-12-03T18:35:00.000Z'] })
+  assert.deepEqual(plan.nextFollowUp(second, at(4)), { kind: 'wait', dueAt: '2026-12-06T18:32:00.000Z' })
+  assert.deepEqual(plan.nextFollowUp(second, at(5)), { kind: 'send', step: 1 })
+  assert.deepEqual(plan.nextFollowUp(run({ skipped: [{ step: 0, why: 'late' }] }), at(5)), { kind: 'send', step: 1 }, 'a passed-over day 2 still gets its day 5')
+  assert.deepEqual(plan.nextFollowUp(run({ sent: [FIRST, '2026-12-03T18:35:00.000Z', '2026-12-06T18:35:00.000Z'] }), at(5, MIN)), { kind: 'done' })
+  assert.deepEqual(plan.nextFollowUp(run({ skipped: [{ step: 0, why: 'late' }, { step: 1, why: 'late' }] }), at(9)), { kind: 'done' })
+})
+
+test('a stored run reads back; anything unreadable is null', () => {
+  const stored = { v: 1, customerId: 'cus_1', sessionId: 'cs_1', to: '+15125550123', name: 'Maria Lopez', firstName: 'Maria', lastName: 'Lopez', contactId: 'contact_1', sent: [FIRST], skipped: [] }
+  assert.deepEqual(plan.readNudgeSequence(JSON.stringify(stored)), stored)
+  assert.deepEqual(plan.readNudgeSequence(stored), stored)
+  assert.deepEqual(plan.readNudgeSequence(JSON.stringify({ ...stored, skipped: [{ step: 0, why: 'late' }] })).skipped, [{ step: 0, why: 'late' }])
+  assert.equal(plan.readNudgeSequence('not json'), null)
+  assert.equal(plan.readNudgeSequence(JSON.stringify({ ...stored, v: 2 })), null)
+  assert.equal(plan.readNudgeSequence(JSON.stringify({ ...stored, sent: [] })), null)
+  assert.equal(plan.readNudgeSequence(JSON.stringify({ ...stored, sent: ['yesterday'] })), null)
+  assert.equal(plan.readNudgeSequence(JSON.stringify({ ...stored, to: '' })), null)
+  assert.equal(plan.signupPhoneKey('(512) 555-0123'), '+15125550123')
+  assert.equal(plan.signupPhoneKey('+44 20 7946 0958'), null)
+  assert.equal(plan.signupPhoneKey(null), null)
+})

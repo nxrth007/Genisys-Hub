@@ -1,11 +1,11 @@
 import { prisma } from '@/lib/prisma'
-import { sendSmsToPhone } from '@/lib/ghl'
+import { findContactByPhone, getConversationMessages, getConversations, sendSmsToPhone } from '@/lib/ghl'
 import { hubAlert, hubLink } from '@/lib/hub-alerts'
 import { recordJourney, setJourneyStage } from '@/lib/client-journey'
 import { markTrackerStep } from '@/lib/onboarding-tracker'
 import { textTeam } from '@/lib/team-sms'
 import { planSignupWelcome } from '@/lib/signup-welcome-plan'
-import { nudgeHoursOk, planSignupNudge, unfinishedCheckouts } from '@/lib/signup-nudge-plan'
+import { FOLLOW_UP_DAYS, nextFollowUp, nudgeHoursOk, planSignupNudge, readNudgeSequence, signupFollowUpText, signupPhoneKey, unfinishedCheckouts, type NudgeSequence } from '@/lib/signup-nudge-plan'
 import { checkoutMember, claimStripeNudge, claimStripeSignup, customerSignedUp, noteStripeStatus, recentCheckoutSessions, rememberMember, stripeCustomer, StripeUnavailable } from '@/lib/stripe-onboarding'
 import { shortDate, signupIsLate, signupMoment, signupsFromSessions, stripeSignupText, type StripeNews } from '@/lib/stripe-onboarding-plan'
 
@@ -18,9 +18,10 @@ import { shortDate, signupIsLate, signupMoment, signupsFromSessions, stripeSignu
  * coming back later (src/lib/signup-welcome-plan.ts). It goes from Lead
  * Genisys's GHL line to the phone they typed on the signup page, once per
  * checkout like the team's text; when it can't go, the team's text says why.
- * Someone who typed their details but never put a card in gets one "didn't
+ * Someone who typed their details but never put a card in gets a "didn't
  * finish" text half an hour later instead (nudgeUnfinishedSignups,
- * src/lib/signup-nudge-plan.ts).
+ * src/lib/signup-nudge-plan.ts), then follow-ups on days 2 and 5 unless they
+ * sign up or write back (followUpUnfinishedSignups).
  *
  * The webhook (/api/webhooks/stripe) hears about a checkout seconds after it
  * completes. When Stripe can't get through, it retries on its own schedule,
@@ -37,8 +38,8 @@ export type SignupNews = Extract<StripeNews, { kind: 'signup' }>
 
 const clientsLink = () => hubLink('/clients')
 
-/** Record a new trial and, if no one has yet, tell the team. True when this call announced it. */
-export async function announceSignup(n: SignupNews, source: 'webhook' | 'poll'): Promise<boolean> {
+/** Record a new trial and, if no one has yet, tell the team. True when this call announced it. `now`: the poll's clock. */
+export async function announceSignup(n: SignupNews, source: 'webhook' | 'poll', now: number = Date.now()): Promise<boolean> {
   // The checkout doesn't carry the subscription: ask Stripe for the trial's dates and price.
   const looked = n.sessionId ? await checkoutMember(n.sessionId).catch(() => null) : null
   const m = looked && looked.valid ? looked : null
@@ -53,6 +54,8 @@ export async function announceSignup(n: SignupNews, source: 'webhook' | 'poll'):
   if (customerId) {
     await rememberMember({ customerId, subscriptionId: m?.subscriptionId ?? n.subscriptionId, email, name, phone, status: m?.subscriptionStatus ?? 'trialing', trialEnd: m?.trialEnd ?? null, periodEnd: m?.periodEnd ?? null, price: m?.price ?? null, livemode: n.livemode }).catch((err) => console.error(`[stripe-signups] remember (${source}):`, err))
   }
+  // That they did sign up, by customer and by phone: the "didn't finish" follow-ups check it before texting.
+  if (n.livemode) await rememberSignedUp({ customerId: customerId ?? null, phone }).catch((err) => console.error(`[stripe-signups] signed-up record (${source}):`, err))
   // Once per checkout: the webhook and the poll can both get here.
   if (n.sessionId && !(await claimStripeSignup(n.sessionId))) return false
 
@@ -62,7 +65,7 @@ export async function announceSignup(n: SignupNews, source: 'webhook' | 'poll'):
   // Only the live Hub texts anyone, and only about real money.
   const texting = process.env.NODE_ENV === 'production' && n.livemode
   // The person who signed up hears first: thanks, and the onboarding form's link for later.
-  const welcome = texting ? await welcomeNewMember({ phone, name: typed?.name ?? name, signedUpAt }) : null
+  const welcome = texting ? await welcomeNewMember({ phone, name: typed?.name ?? name, signedUpAt, now }) : null
   if (welcome && !welcome.sent) console.warn(`[stripe-signups] ${n.sessionId}: no welcome text: ${welcome.why}`)
   await noteStripeStatus('signup', { at: new Date().toISOString(), who, email, price: m?.price ?? null, trialEnd: m?.trialEnd ?? null, livemode: n.livemode, welcome: welcome && { sent: welcome.sent, why: welcome.sent ? null : welcome.why } })
 
@@ -92,10 +95,11 @@ export async function announceSignup(n: SignupNews, source: 'webhook' | 'poll'):
 /** Lead Genisys's GHL sub-account: the line the team's texts to clients go out on (Send Site Update, the Google profile setup texts). */
 const SMS_VAULT_ENTRY = 'GHL Genisys Token'
 
-type Sent = { sent: true } | { sent: false; why: string }
+/** `contactId`: the GHL contact the text went to, when GHL said. */
+type Sent = { sent: true; contactId: string | null } | { sent: false; why: string }
 
 /** The welcome text to the person who just signed up (src/lib/signup-welcome-plan.ts). Never throws. */
-async function welcomeNewMember(o: { phone: string | null; name: string | null; signedUpAt: string | null }): Promise<Sent> {
+async function welcomeNewMember(o: { phone: string | null; name: string | null; signedUpAt: string | null; now: number }): Promise<Sent> {
   const plan = planSignupWelcome(o)
   if (!plan.send) return { sent: false, why: plan.why }
   return textFromTeamLine(plan)
@@ -109,21 +113,21 @@ async function welcomeNewMember(o: { phone: string | null; name: string | null; 
 async function textFromTeamLine(plan: { to: string; message: string; firstName: string | null; lastName: string | null }): Promise<Sent> {
   const config = await prisma.remindersConfig.findUnique({ where: { id: 'singleton' }, select: { senderPhone: true } }).catch(() => null)
   const sender = config?.senderPhone?.trim() || null
-  const send = async (fromNumber: string | null) => {
+  const send = async (fromNumber: string | null): Promise<{ contactId: string | null } | { why: string; refused: boolean }> => {
     try {
-      await sendSmsToPhone(SMS_VAULT_ENTRY, { phone: plan.to, message: plan.message, firstName: plan.firstName ?? undefined, lastName: plan.lastName ?? undefined, fromNumber: fromNumber ?? undefined })
-      return null
+      const res = await sendSmsToPhone(SMS_VAULT_ENTRY, { phone: plan.to, message: plan.message, firstName: plan.firstName ?? undefined, lastName: plan.lastName ?? undefined, fromNumber: fromNumber ?? undefined })
+      return { contactId: res && typeof res.contactId === 'string' && res.contactId ? res.contactId : null }
     } catch (err) {
       const why = err instanceof Error ? err.message : String(err)
       // "GHL API error 400: …" is a no; a timeout, a 5xx or an unreadable answer isn't.
       return { why, refused: /GHL API error 4(?!08)\d\d/.test(why) }
     }
   }
-  let bad = await send(sender)
-  if (bad?.refused && sender) bad = await send(null)
-  if (!bad) return { sent: true }
-  const detail = bad.why.replace(/\s+/g, ' ').slice(0, 120)
-  return { sent: false, why: bad.refused ? `GHL refused it (${detail})` : `GHL gave no clear answer, so it may have gone out (${detail})` }
+  let out = await send(sender)
+  if ('refused' in out && out.refused && sender) out = await send(null)
+  if (!('refused' in out)) return { sent: true, contactId: out.contactId }
+  const detail = out.why.replace(/\s+/g, ' ').slice(0, 120)
+  return { sent: false, why: out.refused ? `GHL refused it (${detail})` : `GHL gave no clear answer, so it may have gone out (${detail})` }
 }
 
 const POLL_KEY = 'stripe.signupPoll'
@@ -137,7 +141,8 @@ let polling = false
  * The first run only notes the time (AppSetting stripe.signupPoll); checkouts
  * opened before it stay the webhook's, so turning this on never re-texts a
  * sign-up. The same list finds the people who didn't finish
- * (nudgeUnfinishedSignups). One Stripe request per run, plus one or two per
+ * (nudgeUnfinishedSignups), and their follow-ups go from here too
+ * (followUpUnfinishedSignups). One Stripe request per run, plus one or two per
  * person texted. Returns how many sign-ups it announced.
  */
 export async function maybePollStripeSignups(o: { force?: boolean; now?: number } = {}): Promise<number> {
@@ -170,7 +175,7 @@ export async function maybePollStripeSignups(o: { force?: boolean; now?: number 
       const done = new Set((await prisma.appSetting.findMany({ where: { key: { in: keys } }, select: { key: true } })).map((r) => r.key))
       for (const n of news) {
         if (done.has(`stripe.signup:${n.sessionId}`)) continue
-        if (await announceSignup(n, 'poll')) {
+        if (await announceSignup(n, 'poll', now)) {
           announced++
           console.log(`[stripe-signups] ${n.sessionId}: announced by the poll; the webhook hadn't delivered it`)
         }
@@ -179,6 +184,10 @@ export async function maybePollStripeSignups(o: { force?: boolean; now?: number 
     await nudgeUnfinishedSignups(list, now).catch((err) => {
       if (err instanceof StripeUnavailable) console.warn(`[stripe-signups] unfinished sign-up texts: ${err.message}`)
       else console.error('[stripe-signups] unfinished sign-up texts failed:', err)
+    })
+    await followUpUnfinishedSignups(now).catch((err) => {
+      if (err instanceof StripeUnavailable) console.warn(`[stripe-signups] follow-up texts: ${err.message}`)
+      else console.error('[stripe-signups] follow-up texts failed:', err)
     })
     return announced
   } catch (err) {
@@ -197,8 +206,8 @@ const NUDGE_SINCE_KEY = 'stripe.nudgeSince'
  * Stripe's newest checkouts, each person who opened a trial checkout half an hour ago or more and
  * hasn't finished gets one text from Lead Genisys's GHL line, between 11 AM and 8 PM Eastern, once
  * ever (claimed per Stripe customer and per phone). The first run only notes the time (AppSetting
- * stripe.nudgeSince), so turning this on never texts anyone who stopped before it. Returns how
- * many it texted.
+ * stripe.nudgeSince), so turning this on never texts anyone who stopped before it. Each text sent
+ * starts a run of follow-ups (followUpUnfinishedSignups). Returns how many it texted.
  */
 export async function nudgeUnfinishedSignups(list: unknown, now: number = Date.now()): Promise<number> {
   const row = await prisma.appSetting.findUnique({ where: { key: NUDGE_SINCE_KEY } })
@@ -237,9 +246,192 @@ export async function nudgeUnfinishedSignups(list: unknown, now: number = Date.n
     if (sent.sent) {
       texted++
       console.log(`[stripe-signups] ${c.sessionId}: sent the unfinished sign-up text`)
+      // The follow-ups count from this text.
+      await saveSequence({ v: 1, customerId: c.customerId, sessionId: c.sessionId, to: plan.to, name: typed.name, firstName: plan.firstName, lastName: plan.lastName, contactId: sent.contactId, sent: [new Date(now).toISOString()], skipped: [] }).catch((err) => console.error(`[stripe-signups] ${c.sessionId}: the follow-ups couldn't be set up:`, err))
     } else {
       console.warn(`[stripe-signups] ${c.sessionId}: unfinished sign-up text failed: ${sent.why}`)
     }
   }
   return texted
+}
+
+// --- The follow-ups ----------------------------------------------------------
+
+const SEQ_PREFIX = 'stripe.nudgeSeq:'
+const SEQ_DONE_PREFIX = 'stripe.nudgeDone:'
+const SIGNED_UP_PREFIX = 'stripe.signedUp:'
+
+/** The running sequence for a customer, as one AppSetting row. */
+async function saveSequence(seq: NudgeSequence): Promise<void> {
+  const key = `${SEQ_PREFIX}${seq.customerId}`
+  const value = JSON.stringify(seq)
+  await prisma.appSetting.upsert({ where: { key }, create: { key, value }, update: { value } })
+}
+
+/**
+ * The run is over: take it out of the running ones, then keep it under stripe.nudgeDone:<customer id>
+ * with why. In that order, so a failure between the two can lose the record but never text again.
+ */
+async function finishSequence(key: string, seq: NudgeSequence | string, why: string, now: number): Promise<void> {
+  const customerId = key.slice(SEQ_PREFIX.length)
+  const doneKey = `${SEQ_DONE_PREFIX}${customerId}`
+  const done = new Date(now).toISOString()
+  const value = JSON.stringify(typeof seq === 'string' ? { raw: seq, done, why } : { ...seq, done, why })
+  await prisma.appSetting.deleteMany({ where: { key } })
+  console.log(`[stripe-signups] ${customerId}: no more follow-ups: ${why}`)
+  await prisma.appSetting.upsert({ where: { key: doneKey }, create: { key: doneKey, value }, update: { value } })
+}
+
+/**
+ * That this customer, and whoever has this phone, did sign up (AppSetting stripe.signedUp:<cus_…>
+ * and stripe.signedUp:<+1…>): written for every announced sign-up, read by the follow-ups so nobody
+ * who finished on another email keeps hearing they didn't finish.
+ */
+async function rememberSignedUp(o: { customerId: string | null; phone: string | null }): Promise<void> {
+  const at = new Date().toISOString()
+  for (const id of [o.customerId, signupPhoneKey(o.phone)]) {
+    if (!id) continue
+    const key = `${SIGNED_UP_PREFIX}${id}`
+    await prisma.appSetting.upsert({ where: { key }, create: { key, value: at }, update: { value: at } })
+  }
+}
+
+/**
+ * Whether they've signed up: the Hub's own record first (this customer, or anyone on this phone),
+ * then Stripe. 'gone' when Stripe no longer has the customer (deleted there), which can't be checked
+ * and isn't guessed at. Throws StripeUnavailable when Stripe can't be asked.
+ */
+async function signedUpSince(seq: NudgeSequence): Promise<boolean | 'gone'> {
+  const keys = [`${SIGNED_UP_PREFIX}${seq.customerId}`, `${SIGNED_UP_PREFIX}${seq.to}`]
+  const rows = await prisma.appSetting.findMany({ where: { key: { in: keys } }, select: { key: true } })
+  if (rows.length) return true
+  try {
+    return await customerSignedUp(seq.customerId)
+  } catch (err) {
+    if (err instanceof StripeUnavailable && /answered 404\b|No such customer/i.test(err.message)) return 'gone'
+    throw err
+  }
+}
+
+type Obj = Record<string, unknown>
+const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v)
+/** A GHL time, which comes as a number or a string; NaN when it's neither. */
+const when = (v: unknown): number => (typeof v === 'number' ? v : typeof v === 'string' ? Date.parse(v) : NaN)
+
+/** GHL's page of messages, whichever way it nests them. */
+function messagesOf(page: unknown): Obj[] {
+  const nested = isObj(page) ? page.messages : null
+  const arr = Array.isArray(nested) ? nested : isObj(nested) && Array.isArray(nested.messages) ? nested.messages : []
+  return arr.filter(isObj)
+}
+
+/** A message the person sent (a text, a call, an email): not one of GHL's own activity entries, which can carry a direction too. */
+function isFromThem(m: Obj): boolean {
+  if (String(m.direction ?? '').toLowerCase() !== 'inbound') return false
+  const type = String(m.messageType ?? '').toUpperCase()
+  return !type.startsWith('TYPE_ACTIVITY') && !type.includes('CAMPAIGN')
+}
+
+/**
+ * Whether they've written back on Lead Genisys's line since the first text (any inbound message, a
+ * STOP included): then a person takes over and the texts stop. `ok: false` when GHL couldn't be
+ * asked, so the follow-up waits for the next look.
+ */
+async function wroteBack(seq: NudgeSequence): Promise<{ ok: true; wrote: boolean } | { ok: false; why: string }> {
+  try {
+    const contactId = seq.contactId ?? (await findContactByPhone(SMS_VAULT_ENTRY, seq.to))?.id ?? null
+    if (!contactId) return { ok: true, wrote: false }
+    // A reply can be stamped a little before GHL stamps the send it answers.
+    const since = Date.parse(seq.sent[0]) - 5 * 60_000
+    const found = await getConversations(SMS_VAULT_ENTRY, { contactId, limit: 20 })
+    const conversations = isObj(found) && Array.isArray(found.conversations) ? found.conversations.filter(isObj) : []
+    for (const c of conversations) {
+      const id = typeof c.id === 'string' ? c.id : null
+      if (!id) continue
+      const last = when(c.lastMessageDate)
+      if (Number.isFinite(last) && last < since) continue
+      const messages = messagesOf(await getConversationMessages(id, SMS_VAULT_ENTRY, 50))
+      // A message from them with no readable time counts: better one text fewer than one too many.
+      if (messages.some((m) => isFromThem(m) && !(when(m.dateAdded) < since))) return { ok: true, wrote: true }
+    }
+    return { ok: true, wrote: false }
+  } catch (err) {
+    return { ok: false, why: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+/**
+ * The follow-ups to the "didn't finish" text (src/lib/signup-nudge-plan.ts): on days 2 and 5 after
+ * the first text, in the same hours, one more text each, unless they've signed up (the Hub's record
+ * or Stripe), written back, or GHL refused a text. Each person's run is an AppSetting row
+ * (stripe.nudgeSeq:<customer id>) from the first text on, kept as stripe.nudgeDone:<customer id>
+ * with why once it's over. One run's trouble (a database hiccup, say) is logged and leaves the
+ * others alone. Returns how many it texted. Throws StripeUnavailable when Stripe can't be asked,
+ * which stops the whole look (the next one tries again).
+ */
+export async function followUpUnfinishedSignups(now: number = Date.now()): Promise<number> {
+  if (!nudgeHoursOk(now)) return 0
+  const rows = await prisma.appSetting.findMany({ where: { key: { startsWith: SEQ_PREFIX } }, select: { key: true, value: true } })
+  let texted = 0
+  for (const row of rows) {
+    try {
+      if (await followUpOne(row, now)) texted++
+    } catch (err) {
+      if (err instanceof StripeUnavailable) throw err
+      console.error(`[stripe-signups] ${row.key.slice(SEQ_PREFIX.length)}: follow-up failed:`, err)
+    }
+  }
+  return texted
+}
+
+/** One run's turn in the look: true when it texted. */
+async function followUpOne(row: { key: string; value: string }, now: number): Promise<boolean> {
+  const seq = readNudgeSequence(row.value)
+  if (!seq) {
+    await finishSequence(row.key, row.value, "the record couldn't be read", now)
+    return false
+  }
+  const next = nextFollowUp(seq, now)
+  if (next.kind === 'wait') return false
+  if (next.kind === 'done') {
+    await finishSequence(row.key, seq, 'every follow-up has been sent or passed over', now)
+    return false
+  }
+  const label = `${seq.customerId}: text ${next.step + 2} of ${FOLLOW_UP_DAYS.length + 1}`
+  if (next.kind === 'skip') {
+    seq.skipped.push({ step: next.step, why: next.why })
+    await saveSequence(seq)
+    console.warn(`[stripe-signups] ${label} passed over: ${next.why}`)
+    return false
+  }
+  const signedUp = await signedUpSince(seq)
+  if (signedUp) {
+    await finishSequence(row.key, seq, signedUp === 'gone' ? 'Stripe no longer has this customer' : 'they signed up', now)
+    return false
+  }
+  const reply = await wroteBack(seq)
+  if (!reply.ok) {
+    console.warn(`[stripe-signups] ${label} waits: GHL couldn't say whether they wrote back (${reply.why})`)
+    return false
+  }
+  if (reply.wrote) {
+    await finishSequence(row.key, seq, 'they wrote back', now)
+    return false
+  }
+  // Written down before it goes: a crash mid-send can lose a text, never send one twice.
+  seq.sent.push(new Date(now).toISOString())
+  await saveSequence(seq)
+  const sent = await textFromTeamLine({ to: seq.to, message: signupFollowUpText(next.step, seq.name), firstName: seq.firstName, lastName: seq.lastName })
+  if (!sent.sent) {
+    await finishSequence(row.key, seq, `text ${next.step + 2} didn't go: ${sent.why}`, now)
+    console.warn(`[stripe-signups] ${label} failed: ${sent.why}`)
+    return false
+  }
+  console.log(`[stripe-signups] ${label}: sent`)
+  if (!seq.contactId && sent.contactId) {
+    seq.contactId = sent.contactId
+    await saveSequence(seq)
+  }
+  if (nextFollowUp(seq, now).kind === 'done') await finishSequence(row.key, seq, 'every follow-up has been sent', now)
+  return true
 }

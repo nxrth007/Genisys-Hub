@@ -1,13 +1,15 @@
 /**
- * The "didn't finish" text (Ethan and Alex, 2026-11-30): someone types their name, email and
+ * The "didn't finish" texts (Ethan and Alex, 2026-11-30): someone types their name, email and
  * phone at free.leadgenisys.com and presses Start Free Trial, which opens a Stripe checkout, but
- * they never put their card in. Half an hour later they get one text, from Ethan: the trial is $0
+ * they never put their card in. Half an hour later they get a text, from Ethan: the trial is $0
  * today and free for 30 days, here's the link to finish, and if they want to know more first they
- * can book a quick call.
+ * can book a quick call. Two follow-ups come on days 2 and 5 (Alex, 2026-12-08) unless they've
+ * signed up or written back by then.
  *
  * src/lib/stripe-signup-alerts.ts finds these in the five-minute look at Stripe's newest checkouts
- * and sends the text from Lead Genisys's GHL line, once per person ever. This file decides which
- * checkouts count, when a text may go, and what it says. Pure: the tests load it.
+ * and sends the texts from Lead Genisys's GHL line, one run per person ever. This file decides which
+ * checkouts count, when a text may go, what each says, and which follow-up a run is due for. Pure:
+ * the tests load it.
  */
 import { digits10, firstName } from './gbp-plan'
 import { splitName } from './hl/phone'
@@ -33,6 +35,42 @@ export function signupNudgeText(name: string | null | undefined): string {
     FINISH_SIGNUP_URL,
     '',
     'Questions first? Book a quick call with me:',
+    BOOK_CALL_URL,
+    '',
+    'Reply STOP to opt out.',
+  ].join('\n')
+}
+
+const DAY_MS = 24 * 60 * 60_000
+
+/**
+ * The follow-ups (Alex, 2026-12-08): two more texts to someone who still hasn't finished, this many
+ * days after the first text. Each goes in the same hours, once, and never once they've signed up or
+ * written back (followUpUnfinishedSignups in src/lib/stripe-signup-alerts.ts).
+ */
+export const FOLLOW_UP_DAYS = [2, 5]
+/** A follow-up the Hub missed by more than this (it was down, say) is passed over, not sent stale. */
+export const FOLLOW_UP_GRACE_MS = 2 * DAY_MS
+
+/** Follow-up `step` (0: the day-2 text; 1: the day-5 text, the last one). Same voice and links as the first. */
+export function signupFollowUpText(step: number, name: string | null | undefined): string {
+  const hey = `Hey ${firstName(name) || 'there'}, `
+  if (step === 0) {
+    return [
+      `${hey}Ethan again from Lead Genisys. Your free month is still open: 30 days free, $0 today, cancel anytime. Finish signing up here:`,
+      FINISH_SIGNUP_URL,
+      '',
+      'Rather see how it works first? Grab a quick call with me:',
+      BOOK_CALL_URL,
+      '',
+      'Reply STOP to opt out.',
+    ].join('\n')
+  }
+  return [
+    `${hey}last one from me (Ethan at Lead Genisys). If booking more jobs is on your list this month, your free 30 days is still here:`,
+    FINISH_SIGNUP_URL,
+    '',
+    "Or book a quick call and I'll walk you through it:",
     BOOK_CALL_URL,
     '',
     'Reply STOP to opt out.',
@@ -102,4 +140,74 @@ export function planSignupNudge(o: { phone: string | null | undefined; name: str
   if (!ten) return { send: false, why: `the phone number they typed (${typed.slice(0, 24)}) isn't a US number` }
   const { firstName: first, lastName } = splitName(o.name)
   return { send: true, to: `+1${ten}`, message: signupNudgeText(o.name), firstName: first, lastName }
+}
+
+/** +1 and ten digits for a US number, however they typed it; null for anything else. */
+export function signupPhoneKey(phone: string | null | undefined): string | null {
+  const ten = digits10(phone)
+  return ten ? `+1${ten}` : null
+}
+
+/**
+ * One person's run of texts, kept by the Hub from the first text on (AppSetting
+ * stripe.nudgeSeq:<customer id> while it runs, stripe.nudgeDone:<customer id> with why once it's over).
+ */
+export type NudgeSequence = {
+  v: 1
+  customerId: string
+  /** The checkout that started it. */
+  sessionId: string
+  /** +1 and ten digits. */
+  to: string
+  /** What they typed on the signup page, for the greeting. */
+  name: string | null
+  firstName: string | null
+  lastName: string | null
+  /** The GHL contact the texts go to, for seeing whether they wrote back (null when GHL didn't say). */
+  contactId: string | null
+  /** When each text went out (or was tried), the first text first. */
+  sent: string[]
+  /** Follow-ups passed over, and why. */
+  skipped: { step: number; why: string }[]
+}
+
+/** A stored run, or null when the row can't be read (then it's closed, never texted). */
+export function readNudgeSequence(raw: unknown): NudgeSequence | null {
+  let v: unknown = raw
+  if (typeof raw === 'string') {
+    try {
+      v = JSON.parse(raw)
+    } catch {
+      return null
+    }
+  }
+  if (!isObj(v) || v.v !== 1) return null
+  const customerId = str(v.customerId)
+  const to = str(v.to)
+  const sent = Array.isArray(v.sent) ? v.sent : []
+  if (!customerId || !to || !sent.length || !sent.every((s) => typeof s === 'string' && Number.isFinite(Date.parse(s)))) return null
+  const skipped = Array.isArray(v.skipped) ? v.skipped.filter(isObj).filter((s) => Number.isInteger(s.step)).map((s) => ({ step: s.step as number, why: str(s.why) ?? '' })) : []
+  return { v: 1, customerId, sessionId: str(v.sessionId) ?? '', to, name: str(v.name), firstName: str(v.firstName), lastName: str(v.lastName), contactId: str(v.contactId), sent: sent as string[], skipped }
+}
+
+export type FollowUpNext =
+  | { kind: 'send'; step: number }
+  | { kind: 'skip'; step: number; why: string }
+  | { kind: 'wait'; dueAt: string }
+  | { kind: 'done' }
+
+/**
+ * What a run is due for at `now`: the next follow-up once its day has come (and for the grace after
+ * it), passing it over when the Hub missed its day by more than the grace, waiting until then, and
+ * done once every follow-up has gone out or been passed over. Days count from the first text.
+ */
+export function nextFollowUp(seq: Pick<NudgeSequence, 'sent' | 'skipped'>, now: number = Date.now()): FollowUpNext {
+  const handled = Math.max(0, seq.sent.length - 1) + seq.skipped.length
+  if (handled >= FOLLOW_UP_DAYS.length) return { kind: 'done' }
+  const first = Date.parse(seq.sent[0] ?? '')
+  if (!Number.isFinite(first)) return { kind: 'done' }
+  const due = first + FOLLOW_UP_DAYS[handled] * DAY_MS
+  if (now < due) return { kind: 'wait', dueAt: new Date(due).toISOString() }
+  if (now > due + FOLLOW_UP_GRACE_MS) return { kind: 'skip', step: handled, why: `its day (${new Date(due).toISOString().slice(0, 10)}) was more than ${FOLLOW_UP_GRACE_MS / DAY_MS} days ago` }
+  return { kind: 'send', step: handled }
 }
