@@ -92,13 +92,18 @@ function setup({ sessions = { data: [] }, member = null, customer = MARIA, ghl =
         return { contactId: 'contact_1', normalizedPhone: params.phone, rawResponse: {} }
       },
       findContactByPhone: async () => null,
-      // The first text made one conversation with the contact; its summary says nothing about dates here.
-      getConversations: async (_vault, { contactId }) => (state.conversations ? state.conversations() : { conversations: contactId === 'contact_1' ? [{ id: 'conv_1' }] : [] }),
-      getConversationMessages: async () => ({
+      // The first text made one conversation with the contact (its summary says nothing about dates here), and
+      // GHL's answer also carries someone else's conversation, in which that someone wrote in just now.
+      getConversations: async (_vault, { contactId }) =>
+        state.conversations ? state.conversations() : { conversations: contactId === 'contact_1' ? [{ id: 'conv_other', contactId: 'contact_9' }, { id: 'conv_1', contactId: 'contact_1' }] : [] },
+      getConversationMessages: async (convId) => ({
         messages: {
-          messages: state.inbound
-            .map((m, i) => ({ id: `msg_${i}`, direction: 'inbound', dateAdded: new Date(typeof m === 'number' ? m : m.at).toISOString(), messageType: typeof m === 'number' ? 'TYPE_SMS' : m.messageType }))
-            .reverse(),
+          messages:
+            convId === 'conv_other'
+              ? [{ id: 'theirs', direction: 'inbound', dateAdded: new Date().toISOString(), messageType: 'TYPE_SMS' }]
+              : state.inbound
+                  .map((m, i) => ({ id: `msg_${i}`, direction: 'inbound', dateAdded: new Date(typeof m === 'number' ? m : m.at).toISOString(), messageType: typeof m === 'number' ? 'TYPE_SMS' : m.messageType }))
+                  .reverse(),
         },
       }),
     },

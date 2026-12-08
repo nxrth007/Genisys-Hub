@@ -348,6 +348,8 @@ async function wroteBack(seq: NudgeSequence): Promise<{ ok: true; wrote: boolean
     for (const c of conversations) {
       const id = typeof c.id === 'string' ? c.id : null
       if (!id) continue
+      // GHL was asked for this contact's conversations; one that names another contact is still left alone.
+      if (typeof c.contactId === 'string' && c.contactId && c.contactId !== contactId) continue
       const last = when(c.lastMessageDate)
       if (Number.isFinite(last) && last < since) continue
       const messages = messagesOf(await getConversationMessages(id, SMS_VAULT_ENTRY, 50))
