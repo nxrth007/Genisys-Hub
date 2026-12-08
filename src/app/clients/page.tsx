@@ -273,6 +273,64 @@ function fileLabel(url: string, index: number): string {
   }
 }
 
+/** The file name a Content-Disposition header gives (`attachment; filename="x.zip"`), or null. */
+function attachmentName(disposition: string | null): string | null {
+  const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition ?? '')
+  return m ? decodeURIComponent(m[1]) : null
+}
+
+/**
+ * The Files section's Extract: every upload in one zip, from
+ * GET /api/clients/:id/uploads. The Hub zips them as it reads them from the
+ * form's storage, so a big set takes a few seconds before the save dialog.
+ */
+function ExtractUploadsButton({ client }: { client: RosterClient }) {
+  const [zipping, setZipping] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const i = client.intake
+
+  async function extract() {
+    setZipping(true)
+    setError(null)
+    try {
+      const res = await fetch(`/api/clients/${client.id}/uploads`, { cache: 'no-store' })
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error?: string } | null
+        throw new Error(body?.error ?? `The Hub answered ${res.status}.`)
+      }
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = attachmentName(res.headers.get('content-disposition')) ?? `${slugForFile(i?.businessName ?? client.name)}-uploads.zip`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setZipping(false)
+    }
+  }
+
+  return (
+    <span className="inline-flex items-center gap-2">
+      {error && <span className="text-[11px] text-destructive">{error}</span>}
+      <button
+        type="button"
+        onClick={extract}
+        disabled={zipping}
+        className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2 py-1 text-[11px] font-medium transition hover:bg-muted disabled:opacity-50"
+        title="Download every upload in one zip"
+      >
+        {zipping ? <Loader2 className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />}
+        {zipping ? 'Zipping…' : 'Extract'}
+      </button>
+    </span>
+  )
+}
+
 export default function ClientsPageRoute() {
   // useSearchParams needs a Suspense boundary for the static shell.
   return (
@@ -1037,7 +1095,7 @@ function ClientDetailDialog({
 
         {/* Files */}
         {i && i.files.length > 0 && (
-          <Section label="Files" hint={`${i.files.length} upload${i.files.length === 1 ? '' : 's'}`}>
+          <Section label="Files" hint={`${i.files.length} upload${i.files.length === 1 ? '' : 's'}`} action={<ExtractUploadsButton client={client} />}>
             <ul className="flex flex-col gap-1.5">
               {i.files.map((url, n) => (
                 <li key={url}>
@@ -1104,17 +1162,25 @@ function GhlSubAccountField({ client }: { client: RosterClient }) {
 function Section({
   label,
   hint,
+  action,
   children,
 }: {
   label: string
   hint?: string
+  /** A small control on the header's right, after the hint (the Files section's Extract). */
+  action?: React.ReactNode
   children: React.ReactNode
 }) {
   return (
     <section className="rounded-xl border border-border-soft bg-surface p-4">
-      <div className="mb-3 flex items-baseline justify-between gap-3">
+      <div className="mb-3 flex items-center justify-between gap-3">
         <p className="eyebrow text-muted-foreground">{label}</p>
-        {hint && <p className="font-mono text-[11px] text-muted-foreground/70">{hint}</p>}
+        {(hint || action) && (
+          <div className="flex items-center gap-3">
+            {hint && <p className="font-mono text-[11px] text-muted-foreground/70">{hint}</p>}
+            {action}
+          </div>
+        )}
       </div>
       {children}
     </section>
