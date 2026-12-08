@@ -237,9 +237,12 @@ export async function buildOfficeState(now = new Date()): Promise<OfficeState> {
     if (s.status === 'awaiting_approval') {
       input.approvals.push({ id: s.id, kind: 'site', clientName, at: s.updatedAt, stage: 'ask', detail: s.detail, reviewLink: `/sites/${s.clientId}` })
     } else if (s.status === 'built' && !s.client?.siteUrl?.trim()) {
-      // Built and not live: Forge asks to publish it. Under it, what went wrong last time, else what Claude said to check.
-      const notes = Array.isArray((s.fill as { notes?: unknown } | null)?.notes) ? ((s.fill as { notes: unknown[] }).notes.filter((n) => typeof n === 'string') as string[]) : []
-      const checks = notes.length ? `Claude’s notes to check: ${notes.join(' ')}` : null
+      // Built and not live: Forge asks to publish it. Under it, what went wrong last time, else that none of
+      // the client's images are on it (every upload was left out, by name and reason) and what Claude said to check.
+      const saved = (s.fill ?? {}) as { notes?: unknown; photosNote?: unknown }
+      const notes = Array.isArray(saved.notes) ? (saved.notes.filter((n) => typeof n === 'string') as string[]) : []
+      const photosNote = typeof saved.photosNote === 'string' && saved.photosNote.trim() ? saved.photosNote : null
+      const checks = [photosNote, notes.length ? `Claude’s notes to check: ${notes.join(' ')}` : null].filter(Boolean).join(' ') || null
       const detail = s.detail?.startsWith('Publishing didn’t finish') ? s.detail : checks && checks.length > 320 ? `${checks.slice(0, 319).trimEnd()}…` : checks
       input.approvals.push({ id: s.id, kind: 'site', clientName, at: s.finishedAt ?? s.updatedAt, stage: 'publish', detail, reviewLink: s.editorUrl ?? `/sites/${s.clientId}`, siteDomain })
     } else if (s.status === 'published' && !s.domainStep && siteDomain && bareHost(s.client?.siteUrl) !== siteDomain.name) {

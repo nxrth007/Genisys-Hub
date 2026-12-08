@@ -299,7 +299,7 @@ test('photos: the ones Claude kept, with what they show; ones it could not see g
   assert.doesNotMatch(unchecked, /The client has not supplied photos\./)
 })
 
-test('uploads that Claude rejects outright stop the one-shot instead of saying the client supplied no photos', () => {
+test('uploads that Claude rejects outright go out as no photos, and the log says which and why', () => {
   const rejected = fill({
     photos: [
       { photo: 1, keep: false, shows: 'a logo', useFor: '' },
@@ -307,35 +307,57 @@ test('uploads that Claude rejects outright stop the one-shot instead of saying t
       { photo: 3, keep: false, shows: 'a screenshot of a text', useFor: '' },
     ],
   })
-  assert.throws(
-    () => plan.buildOneShot(facts(), rejected, embeds, { shown: [0, 1, 2] }),
-    (err) => {
-      assert.equal(err instanceof plan.PhotosDroppedError, true)
-      assert.equal(err.uploaded, 3)
-      assert.match(err.message, /uploaded 3 photos, but none were kept/)
-      assert.match(err.message, /not told the client supplied no photos/)
-      return true
-    },
+  // Nothing usable was uploaded: the template's no-photos branch is the truth, and no upload is linked.
+  const out = plan.buildOneShot(facts(), rejected, embeds, { shown: [0, 1, 2] })
+  assert.match(out, /The client has not supplied photos\./)
+  for (const name of ['IMG_1.jpeg', 'IMG_2.jpeg', 'IMG_3.jpeg']) assert.ok(!out.includes(photo(name)), `${name} is not linked`)
+  // What was left out, by name and Claude's reason, in the order Claude saw them ("Photo 1" is photos[shown[0]]).
+  const left = plan.leftOutPhotos(facts().photos, rejected, [2, 0, 1])
+  assert.deepEqual(left, [
+    { name: 'IMG_3.jpeg', shows: 'a logo' },
+    { name: 'IMG_1.jpeg', shows: 'an EIN letter' },
+    { name: 'IMG_2.jpeg', shows: 'a screenshot of a text' },
+  ])
+  assert.equal(plan.leftOutList(left.slice(0, 2)), 'IMG_3.jpeg, a logo; IMG_1.jpeg, an EIN letter')
+  assert.equal(plan.leftOutList([{ name: 'IMG_9.png', shows: '' }]), 'IMG_9.png')
+  // The sentence the log, the folder and the Office's publish question carry when every upload was left out.
+  assert.equal(
+    plan.allPhotosLeftOut(3, left),
+    'All 3 images they uploaded were left out (IMG_3.jpeg, a logo; IMG_1.jpeg, an EIN letter; IMG_2.jpeg, a screenshot of a text), so every image on the site is Lovable’s.',
   )
-  // One explicit rejection and the rest unanswered: the unanswered photos stay, so the prompt goes out.
-  const mixed = plan.buildOneShot(facts(), fill({ photos: [{ photo: 1, keep: false, shows: 'a logo', useFor: '' }] }), embeds, { shown: [0, 1, 2] })
+  assert.equal(
+    plan.allPhotosLeftOut(1, [{ name: 'IMG_6488.png', shows: 'a screenshot of a marketing flyer' }]),
+    'The one image they uploaded was left out (IMG_6488.png, a screenshot of a marketing flyer), so every image on the site is Lovable’s.',
+  )
+  // Some kept, or nothing uploaded: no such sentence (the log lists what was left out on its own).
+  assert.equal(plan.allPhotosLeftOut(3, left.slice(0, 1)), null)
+  assert.equal(plan.allPhotosLeftOut(0, []), null)
+  // One explicit rejection and the rest unanswered: the unanswered photos stay, so the prompt links them.
+  const partial = fill({ photos: [{ photo: 1, keep: false, shows: 'a logo', useFor: '' }] })
+  const mixed = plan.buildOneShot(facts(), partial, embeds, { shown: [0, 1, 2] })
   assert.ok(mixed.includes(photo('IMG_2.jpeg')))
   assert.doesNotMatch(mixed, /The client has not supplied photos\./)
-  assert.match(plan.photosDroppedStop(18, 0.11), /Claude filled the one-shot for \$0\.11, but none of the 18 uploaded photos were kept/)
-  assert.match(plan.photosDroppedStop(1, 0.5), /\$0\.50, but the uploaded photo was not kept/)
-  assert.match(plan.photosDroppedStop(13, 0.1), /Look at the uploads, then ask again from their folder in Sites/)
+  assert.deepEqual(plan.leftOutPhotos(facts().photos, partial, [0, 1, 2]), [{ name: 'IMG_1.jpeg', shows: 'a logo' }])
+  // A photo Claude couldn't look at goes in as it is, so it is never left out, and the site is not without photos.
+  assert.deepEqual(plan.leftOutPhotos(facts().photos, rejected, [0, 1]), [{ name: 'IMG_1.jpeg', shows: 'a logo' }, { name: 'IMG_2.jpeg', shows: 'an EIN letter' }])
+  assert.equal(plan.allPhotosLeftOut(3, plan.leftOutPhotos(facts().photos, rejected, [0, 1])), null)
 
-  // The build and the preview both stop with that sentence, before the one-shot is saved.
-  // A SiteStop is what the hl-site log, the folder, the Office and the text already show.
+  // The build no longer stops on an empty list (Lion of Judah Apollos, 2026-12-08: one upload, a flyer, and no
+  // way past). Its fill step logs what was left out and saves the all-left-out sentence (photosNote) with the
+  // fill; the built step's detail and the Office's publish question carry it, and so does the preview's note.
   const src = readFileSync(join(root, 'src/lib/hl/site-request.ts'), 'utf8')
-  const fillStep = src.slice(src.indexOf('async function fillStep'), src.indexOf('async function findCopy'))
-  const preview = src.slice(src.indexOf('export async function previewClientSite'), src.indexOf('export async function advanceSiteBuild'))
-  for (const body of [fillStep, preview]) {
-    const guard = body.indexOf('if (err instanceof PhotosDroppedError) throw new SiteStop(photosDroppedStop(err.uploaded, res.costUsd))')
-    assert.ok(guard > body.indexOf('buildOneShot('), 'the stop is the one-shot’s own error')
-    assert.ok(guard < body.indexOf('throw new SiteStop(`${describe(err)}'), 'it is not rewritten as a missing answer')
-  }
+  assert.ok(!src.includes('PhotosDroppedError'))
+  const fillStep = src.slice(src.indexOf('async function fillStep'), src.indexOf('function savedPhotosNote'))
+  assert.ok(fillStep.includes('leftOutPhotos(g.facts.photos, res.fill, res.shown)'))
+  assert.ok(fillStep.includes('allPhotosLeftOut(g.facts.photos.length, leftOut)'))
+  assert.ok(fillStep.includes('leftOut, photosNote }'), 'saved with the fill')
   assert.ok(fillStep.indexOf("status: 'copying'") > fillStep.indexOf('buildOneShot('), 'a thrown one-shot is not saved or sent')
+  const checkStep = src.slice(src.indexOf('async function checkStep'), src.indexOf('async function clearQueue'))
+  assert.ok(checkStep.includes('savedPhotosNote(r.fill)'))
+  const preview = src.slice(src.indexOf('export async function previewClientSite'), src.indexOf('export async function advanceSiteBuild'))
+  assert.ok(preview.includes('allPhotosLeftOut('))
+  const state = readFileSync(join(root, 'src/lib/office/state.ts'), 'utf8')
+  assert.ok(state.includes('saved.photosNote'), 'the publish question carries it')
 })
 
 test('a missing phone, email or required answer stops the build before Lovable', () => {

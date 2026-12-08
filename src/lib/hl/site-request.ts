@@ -95,6 +95,7 @@ import {
 import { readPauseAgainstBrief } from './site-pause-read'
 import { isNonAnswer } from './non-answer'
 import {
+  allPhotosLeftOut,
   bareHost,
   buildOneShot,
   BUILT_SITE_PAGES,
@@ -103,14 +104,14 @@ import {
   firstEmail,
   gbpLinkFrom,
   isLovableHost,
+  leftOutList,
+  leftOutPhotos,
   listingWebsites,
   lovablePublicId,
   lovableVerifyCodes,
   movedSiteHost,
   outsideHosts,
   phoneParts,
-  PhotosDroppedError,
-  photosDroppedStop,
   pickPhotos,
   projectNameFor,
   publishSlug,
@@ -593,9 +594,11 @@ export async function previewClientSite(clientId: string): Promise<{ prompt: str
   if (g.missing.length || !g.embeds) throw new SiteStop(`Can’t fill it: no ${g.missing.join(' or ')} on file.`)
   const res = await fillOneShot(g.facts)
   try {
-    return { prompt: buildOneShot(g.facts, res.fill, g.embeds, { shown: res.shown }), fill: res.fill, shown: res.shown, costUsd: res.costUsd, note: res.note, facts: g.facts }
+    const prompt = buildOneShot(g.facts, res.fill, g.embeds, { shown: res.shown })
+    // Every upload left out: the preview says so, as the build's log would.
+    const photosNote = allPhotosLeftOut(g.facts.photos.length, leftOutPhotos(g.facts.photos, res.fill, res.shown))
+    return { prompt, fill: res.fill, shown: res.shown, costUsd: res.costUsd, note: [res.note, photosNote].filter(Boolean).join(' ') || null, facts: g.facts }
   } catch (err) {
-    if (err instanceof PhotosDroppedError) throw new SiteStop(photosDroppedStop(err.uploaded, res.costUsd))
     const notes = res.fill.notes.length ? ` Claude’s notes: ${res.fill.notes.join(' ')}` : ''
     throw new SiteStop(`${describe(err)} ($${res.costUsd.toFixed(2)} of Claude spent.)${notes}`)
   }
@@ -698,26 +701,34 @@ async function fillStep(r: SiteRow): Promise<boolean> {
   try {
     prompt = buildOneShot(g.facts, res.fill, g.embeds, { shown: res.shown })
   } catch (err) {
-    // Every upload was rejected. Stop here, before the prompt is saved: the
-    // empty photo list would tell Lovable the client supplied none. SiteStop
-    // fails the build, writes this on the hl-site log, and texts the Office
-    // the same way any other stop does. Asking Claude again would not put
-    // the photos back.
-    if (err instanceof PhotosDroppedError) throw new SiteStop(photosDroppedStop(err.uploaded, res.costUsd))
     // The answers don't hold what the site needs: asking Claude again wouldn't change that.
     const notes = res.fill.notes.length ? ` Claude’s notes: ${res.fill.notes.join(' ')}` : ''
     throw new SiteStop(`${describe(err)} Add it in their Genisys OS → Settings → Business Profile (Legal business name, Services, About the business, Business address with city, state and ZIP, Service area), then ask again from their folder in Sites.${notes}`)
   }
   const kept = prompt.match(/^- https:\/\/\S+/gm)?.length ?? 0
-  await move(r.id, 'filling', `Claude filled the one-shot for $${res.costUsd.toFixed(2)}: ${kept} of ${g.facts.photos.length} photo(s) kept.${res.note ? ` ${res.note}` : ''}`, {
+  // The uploads Claude left out, by name and reason. When that is all of them, the
+  // one-shot says the client supplied no photos and Lovable makes every image: the
+  // log, the folder and the Office's publish question say so (photosNote), so a
+  // person looking the site over knows why none of the client's images are on it.
+  const leftOut = leftOutPhotos(g.facts.photos, res.fill, res.shown)
+  const photosNote = allPhotosLeftOut(g.facts.photos.length, leftOut)
+  const leftOutLine = photosNote ? ` ${photosNote}` : leftOut.length ? ` Left out: ${leftOutList(leftOut)}.` : ''
+  const notes = res.fill.notes.length ? `Claude’s notes: ${res.fill.notes.join(' ')}` : null
+  await move(r.id, 'filling', `Claude filled the one-shot for $${res.costUsd.toFixed(2)}: ${kept} of ${g.facts.photos.length} photo(s) kept.${leftOutLine}${res.note ? ` ${res.note}` : ''}`, {
     status: 'copying',
     stepAt: new Date(),
     prompt,
     projectName: projectNameFor(g.facts.ownerName, g.facts.businessName),
-    fill: { ...res.fill, shown: res.shown, costUsd: res.costUsd, note: res.note, skipped: g.facts.skipped } as unknown as Prisma.InputJsonValue,
-    detail: res.fill.notes.length ? `Claude’s notes: ${res.fill.notes.join(' ')}` : null,
+    fill: { ...res.fill, shown: res.shown, costUsd: res.costUsd, note: res.note, skipped: g.facts.skipped, leftOut, photosNote } as unknown as Prisma.InputJsonValue,
+    detail: [photosNote, notes].filter(Boolean).join(' ') || null,
   })
   return true
+}
+
+/** The fill step's sentence about a site with none of the client's images, from the saved fill. */
+function savedPhotosNote(fill: Prisma.JsonValue | null): string | null {
+  const note = fill && typeof fill === 'object' && !Array.isArray(fill) ? fill.photosNote : null
+  return typeof note === 'string' && note.trim() ? note : null
 }
 
 /** The copy the Hub asked Lovable for: in the workspace, by its exact name, made since the copy started. */
@@ -817,11 +828,12 @@ async function checkStep(r: SiteRow): Promise<void> {
   const link = r.editorUrl ?? `https://lovable.dev/projects/${r.projectId}`
   if (s.state === 'done') {
     const credits = s.credits !== null ? ` using ${s.credits} Lovable credits` : ''
+    const photosNote = savedPhotosNote(r.fill)
     await move(r.id, r.status, `Lovable finished building the site${credits}.`, {
       status: 'built',
       finishedAt: new Date(),
       previewUrl: s.previewUrl ?? r.previewUrl,
-      detail: `Built${credits}. Look it over in Lovable, then answer Forge’s question in the Office: publish it?`,
+      detail: `Built${credits}.${photosNote ? ` ${photosNote}` : ''} Look it over in Lovable, then answer Forge’s question in the Office: publish it?`,
       pause: Prisma.DbNull,
     })
     await textSiteEvent({ key: r.id, kind: 'built', client: r.client.name, link })

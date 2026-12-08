@@ -375,23 +375,42 @@ export function keptPhotos(photos: SitePhoto[], fill: Pick<SiteFill, 'photos'> |
   return out
 }
 
+export type LeftOutPhoto = { name: string; shows: string }
+
 /**
- * Uploads existed and none would be listed. The one-shot must not go out:
- * an empty photo list makes the template say the client supplied no photos,
- * and Lovable then fills the site with generated images.
+ * The uploads Claude left out on purpose (`keep: false`), in the order it saw
+ * them, each with what Claude says it is: a logo, a flyer, a screenshot. The
+ * counterpart of keptPhotos, for the build log and the Office, which say
+ * which uploads the site does without and why.
  */
-export class PhotosDroppedError extends Error {
-  constructor(readonly uploaded: number) {
-    const n = uploaded === 1 ? '1 photo' : `${uploaded} photos`
-    super(`The client uploaded ${n}, but none were kept. The one-shot was not sent, so Lovable is not told the client supplied no photos.`)
-    this.name = 'PhotosDroppedError'
+export function leftOutPhotos(photos: SitePhoto[], fill: Pick<SiteFill, 'photos'> | null, shown: number[]): LeftOutPhoto[] {
+  const out: LeftOutPhoto[] = []
+  const seen = new Set<number>()
+  for (const p of fill?.photos ?? []) {
+    const i = shown[Math.round(p.photo) - 1]
+    if (i === undefined || i < 0 || i >= photos.length || seen.has(i)) continue
+    seen.add(i)
+    if (p.keep === false) out.push({ name: photos[i].name, shows: one(p.shows) })
   }
+  return out
 }
 
-/** The build log, the folder, the Office and the text, in one sentence. */
-export function photosDroppedStop(uploaded: number, costUsd: number): string {
-  const kept = uploaded === 1 ? 'the uploaded photo was not kept' : `none of the ${uploaded} uploaded photos were kept`
-  return `Claude filled the one-shot for $${costUsd.toFixed(2)}, but ${kept}. The one-shot was not sent, so Lovable is not told the client supplied no photos. Look at the uploads, then ask again from their folder in Sites.`
+/** "IMG_2.jpeg, a screenshot of a text; IMG_5.jpeg, a logo" — for a log line or a note. */
+export function leftOutList(leftOut: LeftOutPhoto[]): string {
+  return leftOut.map((p) => (p.shows ? `${p.name}, ${p.shows}` : p.name)).join('; ')
+}
+
+/**
+ * When every image the client uploaded was left out, the sentence the build
+ * log, the folder and the Office's publish question carry, so whoever looks
+ * the site over knows its images are all Lovable's and why (Lion of Judah
+ * Apollos, 2026-12-08: one upload, a screenshot of their flyer, and the build
+ * had nowhere to go). Null while any upload is kept, or none was made.
+ */
+export function allPhotosLeftOut(uploaded: number, leftOut: LeftOutPhoto[]): string | null {
+  if (!uploaded || leftOut.length < uploaded) return null
+  const which = uploaded === 1 ? 'The one image they uploaded was' : `All ${uploaded} images they uploaded were`
+  return `${which} left out (${leftOutList(leftOut)}), so every image on the site is Lovable’s.`
 }
 
 /** The template's variables from the facts, Claude's answers and the Genisys OS embeds. Throws when something the site can't go without is missing. */
@@ -401,10 +420,12 @@ export function oneShotVars(facts: SiteFacts, fill: SiteFill, embeds: SiteEmbeds
   // Claude may fix the capitals and dots of the legal name, never its words.
   const legal = one(fill.legalName) && words(fill.legalName) === words(facts.legalName) ? one(fill.legalName) : one(facts.legalName)
   const cityState = one(fill.cityState)
+  // An empty list makes the template say the client supplied no photos. That
+  // reaches Lovable only when nothing usable was uploaded: every image Claude
+  // saw got an explicit keep:false, which the fill step logs by name and
+  // reason. A photo with no verdict stays in (keptPhotos), so a fill that
+  // never saw the photos can't empty the list (ae90823).
   const photos = keptPhotos(facts.photos, fill, opts.shown)
-  // An empty list is only honest when the client uploaded nothing. Otherwise
-  // the template tells Lovable to invent every image.
-  if (facts.photos.length > 0 && photos.length === 0) throw new PhotosDroppedError(facts.photos.length)
   const domain = facts.domain ?? ''
   // The Google Reviews section's details: only with a profile link, the section's condition.
   const gbp = facts.gbpLink ?? ''
