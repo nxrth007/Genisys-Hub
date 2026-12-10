@@ -30,6 +30,8 @@ export type MapsCandidate = {
   related?: boolean
   /** Why it looks like this business: same phone, same website, same name. */
   matches: string[]
+  /** A person set this listing on the board (setListingByHand): it's theirs, whatever it matches. */
+  byHand?: boolean
 }
 
 export type MapsLookup = {
@@ -41,6 +43,11 @@ export type MapsLookup = {
   v?: number
   /** Failed tries in a row. */
   tries?: number
+  /**
+   * A person set the listing on the board (a place ID or a Maps CID). Maps searches leave it alone, the
+   * scheduler's and the one before a page goes out alike, until someone clears it on the board.
+   */
+  byHand?: { by: string | null }
 }
 
 /**
@@ -59,16 +66,87 @@ export const STALE_LOOKUP_MS = 14 * 86_400_000
 /** A failed check is tried again every 6 hours, then daily; one done the old way is done again. */
 export function lookupDue(lookup: MapsLookup | null | undefined, now: number): boolean {
   if (!lookup) return true
+  if (lookup.byHand) return false
   if ((lookup.v ?? 1) < LOOKUP_VERSION) return true
   if (!lookup.error) return false
   return now - Date.parse(lookup.at) >= ((lookup.tries ?? 1) < MAX_LOOKUP_TRIES ? RETRY_LOOKUP_MS : SLOW_RETRY_MS)
 }
 
-/** What's stored after a check. Google not answering never throws away a good earlier check. */
+/** What's stored after a check. Google not answering never throws away a good earlier check, and a search never replaces a listing set by hand. */
 export function nextLookup(prev: MapsLookup | null | undefined, found: MapsLookup): MapsLookup {
+  if (prev?.byHand) return prev
   if (!found.error) return found
   if (prev && !prev.error && (prev.v ?? 1) >= LOOKUP_VERSION) return prev
   return { ...found, candidates: prev?.candidates ?? [], tries: prev?.error && (prev.v ?? 1) >= LOOKUP_VERSION ? (prev.tries ?? 1) + 1 : 1 }
+}
+
+// ---------------------------------------------------------------------------
+// A listing set by hand
+// ---------------------------------------------------------------------------
+
+const PLACE_ID = /^ChIJ[A-Za-z0-9_-]{10,250}$/
+const CID = /^\d{1,20}$/
+
+/** A Maps link for a listing's CID (the number in maps.google.com/?cid=…). */
+export const mapsUrlForCid = (cid: string) => `https://maps.google.com/?cid=${cid}`
+
+/**
+ * The Maps CID inside a place ID: a short "ChIJ…" ID is base64 of a small protobuf whose second field
+ * is the CID (little-endian). Null for any other shape (Google has longer place IDs too).
+ */
+export function cidFromPlaceId(placeId: string): string | null {
+  if (!PLACE_ID.test(placeId)) return null
+  let b64 = placeId.replace(/-/g, '+').replace(/_/g, '/')
+  while (b64.length % 4) b64 += '='
+  let raw: string
+  try {
+    raw = atob(b64)
+  } catch {
+    return null
+  }
+  const bytes = Array.from(raw, (ch) => ch.charCodeAt(0))
+  if (bytes.length !== 20 || bytes[0] !== 0x0a || bytes[1] !== 0x12 || bytes[2] !== 0x09 || bytes[11] !== 0x11) return null
+  let cid = BigInt(0)
+  for (let i = 19; i >= 12; i--) cid = (cid << BigInt(8)) | BigInt(bytes[i])
+  return cid.toString()
+}
+
+export type ListingInput = { placeId: string | null; cid: string | null }
+
+/**
+ * What a person typed to set the listing: a place ID, a CID, or a Maps link with ?cid= in it, in either
+ * box. Both given must be the same listing (when the place ID says which CID it is).
+ */
+export function readListingInput(raw: { placeId?: unknown; cid?: unknown }): ListingInput | { error: string } {
+  const text = (v: unknown) => (typeof v === 'string' ? v.trim() : typeof v === 'number' && Number.isSafeInteger(v) ? String(v) : '')
+  let placeId = text(raw.placeId)
+  let cid = text(raw.cid)
+  const inLink = (v: string) => /[?&]cid=(\d{1,20})(?!\d)/.exec(v)?.[1] ?? null
+  const linked = inLink(placeId) ?? inLink(cid)
+  if (linked) {
+    if (inLink(placeId)) placeId = ''
+    cid = linked
+  }
+  if (CID.test(placeId) && !cid) [placeId, cid] = ['', placeId]
+  if (PLACE_ID.test(cid) && !placeId) [placeId, cid] = [cid, '']
+  if (!placeId && !cid) return { error: 'Give a place ID (it starts with ChIJ) or a Maps CID (the number after ?cid=).' }
+  if (placeId && !PLACE_ID.test(placeId)) return { error: 'That isn’t a place ID: those start with ChIJ.' }
+  if (cid && !CID.test(cid)) return { error: 'A Maps CID is only digits (the number after ?cid=).' }
+  const inside = placeId ? cidFromPlaceId(placeId) : null
+  if (inside && cid && inside !== cid) return { error: `That place ID is CID ${inside}, not ${cid}: they’re two different listings.` }
+  return { placeId: placeId || null, cid: cid || inside }
+}
+
+/** The lookup a person's listing becomes: that one listing, theirs, and kept from Maps searches. */
+export function handSetLookup(listing: Omit<MapsCandidate, 'matches' | 'related' | 'byHand'>, by: string | null, at: string): MapsLookup {
+  return {
+    at,
+    query: 'Set by hand on the board',
+    candidates: [{ ...listing, matches: ['set by hand'], related: true, byHand: true }],
+    error: null,
+    v: LOOKUP_VERSION,
+    byHand: { by },
+  }
 }
 
 const clean = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim()
@@ -285,10 +363,11 @@ export const strongListing = (c: Pick<MapsCandidate, 'matches'>) => c.matches.in
  * Theirs: their phone or website is on it and the name agrees. A phone alone isn't enough: numbers get
  * reused, and an owner's second business can carry the same cell.
  */
-export const theirListing = (c: Pick<MapsCandidate, 'matches' | 'related'>) => strongListing(c) && (c.related === true || c.matches.includes('same name'))
+export const theirListing = (c: Pick<MapsCandidate, 'matches' | 'related' | 'byHand'>) =>
+  c.byHand === true || (strongListing(c) && (c.related === true || c.matches.includes('same name')))
 
 /** Their listing already shows the site we built: someone looks after it (Google doesn't find that link by itself). */
-export function showsTheirSite(listings: Pick<MapsCandidate, 'matches' | 'related' | 'website'>[], siteUrl: string | null | undefined): boolean {
+export function showsTheirSite(listings: Pick<MapsCandidate, 'matches' | 'related' | 'website' | 'byHand'>[],siteUrl: string | null | undefined): boolean {
   const site = ownHost(siteUrl)
   return !!site && listings.some((l) => theirListing(l) && ownHost(l.website) === site)
 }
@@ -302,7 +381,8 @@ const SHOWN = 3
 /** Claim what's there, or create a new one? */
 export function listingVerdict(lookup: MapsLookup | null | undefined): ListingVerdict {
   if (!lookup || lookup.error || (lookup.v ?? 1) < LOOKUP_VERSION) return { kind: 'unchecked', listings: [] }
-  const open = lookup.candidates.filter((c) => c.placeId && c.status !== 'CLOSED_PERMANENTLY')
+  // A listing set by hand may have only its Maps CID (no place ID); it's still the one.
+  const open = lookup.candidates.filter((c) => (c.placeId || c.byHand) && c.status !== 'CLOSED_PERMANENTLY')
   const theirs = open.filter(theirListing)
   if (theirs.length) return { kind: 'claim', listings: theirs.slice(0, SHOWN) }
   if (open.length) return { kind: 'maybe', listings: open.slice(0, SHOWN) }

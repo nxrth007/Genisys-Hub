@@ -205,6 +205,7 @@ function Board({ clientId, data, reload, flush }: { clientId: string; data: GbpB
   const status = data.effectiveStatus
   const s = data.state
   const verdict = listingVerdict(s.lookup)
+  const byHand = !!s.lookup?.byHand
 
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
@@ -343,15 +344,24 @@ function Board({ clientId, data, reload, flush }: { clientId: string; data: GbpB
         {/* Step 1 */}
         <Step n={1} title="Check for a listing that already exists" hint="Google often makes one on its own. Claim it instead of creating a duplicate.">
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" onClick={() => act('lookup')} disabled={!!busy} className={btn}>
-              {busy === 'lookup' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />} Search Google Maps
-            </button>
+            {byHand ? (
+              <button type="button" onClick={() => act('clear_listing')} disabled={!!busy} className={btn}>
+                {busy === 'clear_listing' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />} Clear and search Maps again
+              </button>
+            ) : (
+              <button type="button" onClick={() => act('lookup')} disabled={!!busy} className={btn}>
+                {busy === 'lookup' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />} Search Google Maps
+              </button>
+            )}
             {s.lookup && (
               <span className="text-[12px] text-muted-foreground">
-                Searched “{s.lookup.query}” {new Date(s.lookup.at).toLocaleString()}
+                {byHand
+                  ? `Set by hand${s.lookup.byHand?.by ? ` by ${s.lookup.byHand.by}` : ''} ${new Date(s.lookup.at).toLocaleString()}. Maps searches leave it alone.`
+                  : `Searched “${s.lookup.query}” ${new Date(s.lookup.at).toLocaleString()}`}
               </span>
             )}
           </div>
+          <SetListing busy={!!busy} onSet={(value) => act('set_listing', { placeId: value })} />
           {s.lookup?.error && <p className="text-[12.5px] text-destructive">{s.lookup.error}</p>}
           {verdict.kind === 'create' && <p className="text-[12.5px] text-muted-foreground">Nothing on Google Maps has this business’s phone, website or name. Create a new profile.</p>}
           {verdict.kind === 'claim' && (
@@ -365,7 +375,7 @@ function Board({ clientId, data, reload, flush }: { clientId: string; data: GbpB
           {s.lookup && s.lookup.candidates.length > 0 && (
             <ul className="flex flex-col gap-2">
               {s.lookup.candidates.map((c) => (
-                <li key={c.placeId} className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-border-soft bg-card px-3 py-2 text-[12.5px]">
+                <li key={c.placeId || c.mapsUrl || c.name} className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-border-soft bg-card px-3 py-2 text-[12.5px]">
                   <span className="min-w-0">
                     <span className="flex items-center gap-1.5 font-medium">
                       <MapPin className="h-3.5 w-3.5" /> {c.name}
@@ -569,5 +579,34 @@ function CopyCard({ field, wide }: { field: GbpField; wide?: boolean }) {
       </div>
       {field.note && <p className="text-[11.5px] leading-snug text-muted-foreground">{field.note}</p>}
     </div>
+  )
+}
+
+/** Set their listing by hand: a place ID, a Maps CID, or a Maps link with ?cid= in it. */
+function SetListing({ busy, onSet }: { busy: boolean; onSet: (value: string) => Promise<void> }) {
+  const [value, setValue] = useState('')
+  const ready = value.trim().length > 0 && !busy
+  return (
+    <form
+      className="flex flex-wrap items-center gap-2"
+      onSubmit={async (e) => {
+        e.preventDefault()
+        if (!ready) return
+        await onSet(value.trim())
+        setValue('')
+      }}
+    >
+      <input
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        placeholder="Wrong listing? Place ID (ChIJ…), Maps CID or ?cid= link"
+        spellCheck={false}
+        aria-label="Set the listing by hand: place ID, Maps CID or Maps link"
+        className="h-8 min-w-0 flex-1 rounded-lg border border-border bg-card px-2.5 text-[12.5px] outline-none transition focus:border-foreground/30"
+      />
+      <button type="submit" disabled={!ready} className={btn}>
+        <MapPin className="h-3.5 w-3.5" /> Set listing
+      </button>
+    </form>
   )
 }

@@ -391,3 +391,44 @@ test('a page that did not go out shows as an error for two weeks', () => {
   input.gbpFailed[0].at = new Date(NOW - 15 * 24 * HOUR)
   assert.equal(deriveOffice(input, new Date(NOW)).requests.length, 0)
 })
+
+test('a listing set by hand: place ID and CID agree, searches never replace it, the page says claim', () => {
+  // Gate Seven (2026-12-10): Maps found "Gate Seven Contracting Inc." (CID 8271944810381442128); Alex set another.
+  assert.equal(plan.cidFromPlaceId('ChIJ9Vc4iUBp4Q0Rz2Ua70x3O5U'), '10753319707589895631')
+  assert.equal(plan.cidFromPlaceId('ChIJlSaqm5JLwokRUPxrePrZy3I'), '8271944810381442128')
+  assert.equal(plan.cidFromPlaceId('not-a-place'), null)
+
+  assert.deepEqual(plan.readListingInput({ placeId: 'ChIJ9Vc4iUBp4Q0Rz2Ua70x3O5U', cid: '10753319707589895631' }), { placeId: 'ChIJ9Vc4iUBp4Q0Rz2Ua70x3O5U', cid: '10753319707589895631' })
+  assert.deepEqual(plan.readListingInput({ placeId: 'ChIJ9Vc4iUBp4Q0Rz2Ua70x3O5U' }), { placeId: 'ChIJ9Vc4iUBp4Q0Rz2Ua70x3O5U', cid: '10753319707589895631' })
+  // One box takes any of them: a bare CID, or a Maps link with ?cid= in it.
+  assert.deepEqual(plan.readListingInput({ placeId: '10753319707589895631' }), { placeId: null, cid: '10753319707589895631' })
+  assert.deepEqual(plan.readListingInput({ placeId: 'https://maps.google.com/?cid=10753319707589895631&g_mp=x' }), { placeId: null, cid: '10753319707589895631' })
+  assert.match(plan.readListingInput({ placeId: 'ChIJ9Vc4iUBp4Q0Rz2Ua70x3O5U', cid: '8271944810381442128' }).error, /two different listings/)
+  assert.match(plan.readListingInput({}).error, /place ID/)
+  assert.match(plan.readListingInput({ placeId: 'Gate Seven' }).error, /ChIJ/)
+
+  const set = plan.handSetLookup(
+    { placeId: 'ChIJ9Vc4iUBp4Q0Rz2Ua70x3O5U', name: 'Gate Seven', address: '', phone: null, website: null, mapsUrl: plan.mapsUrlForCid('10753319707589895631'), status: 'OPERATIONAL' },
+    'alex@leadgenisys.com',
+    ago(HOUR),
+  )
+  const verdict = plan.listingVerdict(set)
+  assert.equal(verdict.kind, 'claim')
+  assert.equal(verdict.listings[0].mapsUrl, 'https://maps.google.com/?cid=10753319707589895631')
+  // A CID alone (no place ID) is still the listing.
+  assert.equal(plan.listingVerdict(plan.handSetLookup({ ...set.candidates[0], placeId: '' }, null, ago(HOUR))).kind, 'claim')
+
+  // The scheduler never looks again, and a search (or a failed one) doesn't replace it.
+  assert.equal(plan.lookupDue(set, NOW + 400 * 86_400_000), false)
+  const found = { at: ago(0), query: 'Gate Seven Contracting Staten Island, NY', candidates: [place('Gate Seven Contracting Inc.', '286 Armstrong Ave', { matches: ['same phone', 'same name'] })], error: null, v: plan.LOOKUP_VERSION }
+  assert.equal(plan.nextLookup(set, found), set)
+  assert.equal(plan.nextLookup(set, { ...found, error: 'down' }), set)
+  // Without one set by hand, a search still replaces the last.
+  assert.equal(plan.nextLookup({ ...set, byHand: undefined }, found), found)
+})
+
+test('Maps searching steps aside for a listing set by hand (gbp-setup.ts)', () => {
+  assert.match(setupSource, /if \(board\.state\.lookup\?\.byHand\) return board\.state\.lookup/)
+  assert.match(setupSource, /export async function setListingByHand\(/)
+  assert.match(setupSource, /export async function clearListingByHand\(/)
+})

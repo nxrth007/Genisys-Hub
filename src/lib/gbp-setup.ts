@@ -33,14 +33,17 @@ import {
   digits10,
   EMAIL_RE,
   goesOutAt,
+  handSetLookup,
   listingMatches,
   listingQuery,
   listingVerdict,
   LOOKUP_VERSION,
   lookupDue,
+  mapsUrlForCid,
   nextLookup,
   ownerZone,
   pageState,
+  readListingInput,
   relatedNames,
   readOpenSend,
   sendCheck,
@@ -389,6 +392,8 @@ export async function searchMapsListings(x: GbpInputs, at: { near: GbpBoard['nea
 export async function lookupExistingListing(id: string): Promise<MapsLookup | null> {
   const board = await gbpBoard(id)
   if (!board) return null
+  // A listing a person set by hand stands until it's cleared on the board: no search, nothing replaced.
+  if (board.state.lookup?.byHand) return board.state.lookup
   const result = await searchMapsListings({ ...board.prefill, ...board.state.values }, board)
   // A listing that's theirs means claim, not create. Looking says nothing about a client whose form says
   // they have a profile, or doesn't say.
@@ -400,6 +405,87 @@ export async function lookupExistingListing(id: string): Promise<MapsLookup | nu
     s.history.push({ at: now(), by: null, what: result.error ? `Maps search failed: ${result.error}` : `Searched Google Maps for “${result.query}”: ${result.candidates.length} possible match(es)` })
   })
   return result
+}
+
+const DETAIL_FIELDS = 'id,displayName,formattedAddress,nationalPhoneNumber,websiteUri,googleMapsUri,businessStatus,pureServiceAreaBusiness'
+
+/** One listing by its place ID (Places API, New); null when Google doesn't know that ID. */
+async function placeDetails(key: string, placeId: string): Promise<Omit<MapsCandidate, 'matches'> | null> {
+  const res = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`, {
+    headers: { 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': DETAIL_FIELDS },
+    signal: AbortSignal.timeout(15_000),
+  })
+  const p = (await res.json().catch(() => ({}))) as Record<string, unknown> & { error?: { message?: string } }
+  if (res.status === 404 || (res.status === 400 && /not.?found|invalid/i.test(p.error?.message ?? ''))) return null
+  if (!res.ok) throw new Error(p.error?.message || `Places API HTTP ${res.status}`)
+  return {
+    placeId: String(p.id ?? placeId),
+    name: String((p.displayName as { text?: string } | undefined)?.text ?? ''),
+    address: String(p.formattedAddress ?? ''),
+    phone: typeof p.nationalPhoneNumber === 'string' ? p.nationalPhoneNumber : null,
+    website: typeof p.websiteUri === 'string' ? p.websiteUri : null,
+    mapsUrl: typeof p.googleMapsUri === 'string' ? p.googleMapsUri : null,
+    status: typeof p.businessStatus === 'string' ? p.businessStatus : null,
+    serviceArea: p.pureServiceAreaBusiness === true,
+  }
+}
+
+/**
+ * A person sets the client's Google listing on the board, by place ID or Maps CID: it replaces whatever
+ * Maps searching found, so their setup page shows that listing (claim it), and no later search changes
+ * it until it's cleared. With a place ID, Google is asked for the listing's name and address; with only
+ * a CID, the page shows the business name and the Maps link. Sends nothing.
+ */
+export async function setListingByHand(
+  id: string,
+  raw: { placeId?: unknown; cid?: unknown },
+  by: string | null,
+): Promise<{ ok: true; lookup: MapsLookup } | { ok: false; error: string }> {
+  const input = readListingInput(raw)
+  if ('error' in input) return { ok: false, error: input.error }
+  const board = await gbpBoard(id)
+  if (!board) return { ok: false, error: 'Client not found.' }
+  const x = { ...board.prefill, ...board.state.values }
+  let listing: Omit<MapsCandidate, 'matches'> = {
+    placeId: input.placeId ?? '',
+    name: x.businessName || board.client.name,
+    address: '',
+    phone: null,
+    website: null,
+    mapsUrl: null,
+    status: null,
+  }
+  if (input.placeId) {
+    let found: Omit<MapsCandidate, 'matches'> | null
+    try {
+      found = await placeDetails(await placesApiKey(), input.placeId)
+    } catch (err) {
+      return { ok: false, error: `Google Maps didn’t answer: ${err instanceof Error ? err.message : String(err)}` }
+    }
+    if (!found) return { ok: false, error: `Google Maps has no listing with place ID ${input.placeId}.` }
+    listing = found
+  }
+  // The CID link opens that exact listing; Google's own link for it is kept only when there's no CID.
+  if (input.cid) listing = { ...listing, mapsUrl: mapsUrlForCid(input.cid) }
+  const lookup = handSetLookup(listing, by, now())
+  await change(id, (s) => {
+    s.lookup = lookup
+    if (!s.status || s.status === 'needed') s.status = 'existing'
+    const ids = [input.placeId && `place ID ${input.placeId}`, input.cid && `CID ${input.cid}`].filter(Boolean).join(', ')
+    s.history.push({ at: now(), by, what: `Listing set by hand (${ids}): ${listing.name}${listing.address ? `, ${listing.address}` : ''}. Maps searches leave it alone until it’s cleared.` })
+  })
+  return { ok: true, lookup }
+}
+
+/** Clear a listing set by hand: the next Maps search (the board's button, or the scheduler) finds them again. */
+export async function clearListingByHand(id: string, by: string | null): Promise<boolean> {
+  const board = await gbpBoard(id)
+  if (!board?.state.lookup?.byHand) return false
+  await change(id, (s) => {
+    s.lookup = null
+    s.history.push({ at: now(), by, what: 'Listing set by hand cleared; Google Maps is searched again.' })
+  })
+  return true
 }
 
 /** Clients checked per scheduler run. */
