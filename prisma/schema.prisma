@@ -790,6 +790,9 @@ model Client {
 
   /// Each press of Churn and Un-churn on the Clients page, newest last (src/lib/churn.ts).
   churnLogs               ClientChurnLog[]
+
+  /// The Delivery Packets sent with "Send Site Update", the newest few (src/lib/delivery-packet).
+  deliveryPackets         DeliveryPacket[]
 }
 
 /// One press of Churn or Un-churn on the Clients page (src/lib/churn.ts, rules in churn-plan.ts):
@@ -829,6 +832,25 @@ model ClientChurnLog {
 
   @@unique([clientId, lock])
   @@index([clientId, startedAt])
+}
+
+/// A Delivery Packet as it was sent with "Send Site Update" (src/lib/delivery-packet): the PDF, kept
+/// so the link in the text keeps opening it (/packet/<token>). The newest 5 per client stay.
+model DeliveryPacket {
+  id        String   @id @default(cuid())
+  /// The random part of its link (22 characters): whoever has the link can open it.
+  token     String   @unique
+  clientId  String
+  client    Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  /// The business as the packet names it, for the file name.
+  business  String
+  pdf       Bytes
+  bytes     Int
+  /// Who sent it (their Hub name or email).
+  createdBy String
+  createdAt DateTime @default(now())
+
+  @@index([clientId, createdAt])
 }
 
 /// A new client's website, built in Lovable after a Yes in the Office (src/lib/hl/site-request.ts):

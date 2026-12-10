@@ -1,8 +1,10 @@
 /**
  * "Send Site Update" in a client's Sites folder (Alex, 2026-11-25): once their site is live on its
  * own domain, a text to the owner from Lead Genisys's GHL sub-account with the link to the first
- * draft, and their Genisys OS login. The decisions, pure (tests load it); ./site-update.ts does it.
+ * draft, their Delivery Packet (2026-12-10, src/lib/delivery-packet) and their Genisys OS login.
+ * The decisions, pure (tests load it); ./site-update.ts does it.
  */
+import { packetLines } from '../delivery-packet/plan'
 import { EMAIL_RE, digits10, firstName } from '../gbp-plan'
 import { emailList, phoneList } from './phone'
 
@@ -92,8 +94,11 @@ export function siteUpdateLoginLines(login: SiteUpdateLogin): string {
   return ['Your Genisys OS login (your leads, texts and calendar in one place): set your password here, the link works for 7 days:', login.link, `Then sign in any time at ${login.signInUrl} with ${login.email}`].join('\n')
 }
 
-/** A message someone writes themselves, at most this long: their login and its link go after it, and a text tops out near 1,600. */
-export const SITE_UPDATE_BODY_MAX = 1200
+/**
+ * A message someone writes themselves, at most this long: the packet's link and their login go after
+ * it (about 500 characters together), and a text tops out near 1,600.
+ */
+export const SITE_UPDATE_BODY_MAX = 1000
 
 /**
  * The message as the person sending it wrote it (Alex, 2026-11-28: "let me edit that text message … that way I
@@ -108,18 +113,24 @@ export function checkBody(raw: string): { body: string } | { error: string } {
     .replace(/\n{3,}/g, '\n\n')
     .trim()
   if (!body) return { error: 'The message is empty. Write it, or put the usual one back.' }
-  if (body.length > SITE_UPDATE_BODY_MAX) return { error: `Keep the message under ${SITE_UPDATE_BODY_MAX.toLocaleString('en-US')} characters (it’s ${body.length.toLocaleString('en-US')}): their login goes after it, and a text tops out near 1,600.` }
+  if (body.length > SITE_UPDATE_BODY_MAX) return { error: `Keep the message under ${SITE_UPDATE_BODY_MAX.toLocaleString('en-US')} characters (it’s ${body.length.toLocaleString('en-US')}): the packet’s link and their login go after it, and a text tops out near 1,600.` }
   return { body }
 }
 
-/** The text: the message (Alex's words unless someone wrote their own), then their login when one goes with it. */
-export function siteUpdateText(o: { firstName: string; siteUrl: string; login: SiteUpdateLogin | null; body?: string | null }): string {
+/**
+ * The text: the message (Alex's words unless someone wrote their own), then the Delivery Packet's link
+ * when it goes, then their login when one goes with it.
+ */
+export function siteUpdateText(o: { firstName: string; siteUrl: string; login: SiteUpdateLogin | null; body?: string | null; packet?: string | null }): string {
   const body = o.body ?? siteUpdateBody(o)
-  return o.login ? `${body}\n\n${siteUpdateLoginLines(o.login)}` : body
+  return [body, o.packet ? packetLines(o.packet) : null, o.login ? siteUpdateLoginLines(o.login) : null].filter((part): part is string => !!part).join('\n\n')
 }
 
-/** One send. `message` is the message as written when someone changed it (never the login link). */
-export type SiteUpdateSent = { at: string; to: string; by: string; login: string | null; ok: boolean; detail: string | null; message?: string }
+/**
+ * One send. `message` is the message as written when someone changed it (never the login link);
+ * `packet`: the Delivery Packet went with it.
+ */
+export type SiteUpdateSent = { at: string; to: string; by: string; login: string | null; ok: boolean; detail: string | null; message?: string; packet?: boolean }
 
 export function readSentLog(raw: string | null | undefined): SiteUpdateSent[] {
   try {

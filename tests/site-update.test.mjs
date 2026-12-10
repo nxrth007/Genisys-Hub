@@ -120,7 +120,7 @@ test('the send log reads back what it can, and nothing from a bad row', () => {
 // ---- the press, against stand-ins ----
 
 function handler(o = {}) {
-  const calls = { sms: [], invites: [], staff: [] }
+  const calls = { sms: [], invites: [], staff: [], packets: [] }
   const settings = new Map(o.settings ?? [])
   const client = {
     id: 'cli1',
@@ -165,6 +165,14 @@ function handler(o = {}) {
       },
     },
     './twilio': { publicBase: () => 'https://hub.example' },
+    '@/lib/delivery-packet/packet': {
+      makePacket: async (clientId, x) => {
+        // Made before any login: the invites so far say which came first.
+        calls.packets.push({ clientId, ...x, invitesBefore: calls.invites.length })
+        if (o.packetFails) throw new Error(o.packetFails)
+        return { token: 'abcdefghijklmnopqrstuv', url: 'https://hub.example/packet/abcdefghijklmnopqrstuv', bytes: 30000 }
+      },
+    },
   }
   const mod = loadTs(join(root, 'src/lib/hl/site-update.ts'), stubs, new Map())
   return { mod, calls, settings, client }
@@ -192,7 +200,7 @@ test('the view: ready and who it goes to (no waiting for daytime: Alex, 2026-11-
 test('the press texts the owner from Lead Genisys’s line, with a fresh login link, and keeps the send', async () => {
   const h = handler()
   const r = await h.mod.sendSiteUpdate('cli1', { to: '(719) 974-4712', email: 'Chris@Example.com', includeLogin: true, by: 'Alex' }, DAY)
-  assert.deepEqual(r, { ok: true, to: '(719) 974-4712', login: 'chris@example.com' })
+  assert.deepEqual(r, { ok: true, to: '(719) 974-4712', login: 'chris@example.com', packet: false })
   assert.equal(h.calls.sms.length, 1)
   assert.equal(h.calls.sms[0].vault, 'GHL Genisys Token')
   assert.equal(h.calls.sms[0].phone, '+17199744712')
@@ -222,7 +230,7 @@ test('the message can be rewritten in the dialog; the login lines still go after
   // As written: line breaks tidied, never blank, never too long for one text with the login after it.
   assert.deepEqual(plan.checkBody('  Hey David.  \r\n\r\n\r\n\r\nSend photos!\r\n'), { body: 'Hey David.\n\nSend photos!' })
   assert.match(plan.checkBody('  \n ').error, /empty/)
-  assert.match(plan.checkBody('x'.repeat(plan.SITE_UPDATE_BODY_MAX + 1)).error, /under 1,200/)
+  assert.match(plan.checkBody('x'.repeat(plan.SITE_UPDATE_BODY_MAX + 1)).error, /under 1,000/)
   assert.ok('body' in plan.checkBody('x'.repeat(plan.SITE_UPDATE_BODY_MAX)))
   const login = { link: 'https://hub.example/login/password?u=1&t=abc', email: 'david@example.com', signInUrl: 'https://hub.example/login' }
   assert.equal(plan.siteUpdateText({ firstName: 'David', siteUrl: 'https://x.example', login, body: 'Hey David. Send photos!' }), `Hey David. Send photos!\n\n${plan.siteUpdateLoginLines(login)}`)
@@ -250,7 +258,7 @@ test('the message can be rewritten in the dialog; the login lines still go after
   // A blank or too-long message is refused before any login is made, and nothing is texted.
   const blank = handler()
   assert.match((await blank.mod.sendSiteUpdate('cli1', { to: '7199744712', email: 'chris@example.com', includeLogin: true, by: 'Alex', message: '   ' }, DAY)).reason, /empty/)
-  assert.match((await blank.mod.sendSiteUpdate('cli1', { to: '7199744712', email: 'chris@example.com', includeLogin: true, by: 'Alex', message: 'y'.repeat(1300) }, DAY)).reason, /under 1,200/)
+  assert.match((await blank.mod.sendSiteUpdate('cli1', { to: '7199744712', email: 'chris@example.com', includeLogin: true, by: 'Alex', message: 'y'.repeat(1300) }, DAY)).reason, /under 1,000/)
   assert.equal(blank.calls.invites.length, 0)
   assert.equal(blank.calls.sms.length, 0)
 })
@@ -287,4 +295,51 @@ test('the press refuses a bad or our own number, a login with no email or no sub
   const log = JSON.parse(failed.settings.get('hl.siteUpdate:cli1'))
   assert.equal(log[0].ok, false)
   assert.match(log[0].detail, /400/)
+})
+
+// ---- the Delivery Packet (2026-12-10) ----
+
+test('the packet’s link goes after the message and before the login, and the longest text still fits in one', () => {
+  const login = { link: 'https://genisys-hub.onrender.com/login/password?u=cmj0a1b2c3d4e5f6g7h8i9j0k&t=' + 'T'.repeat(43), email: 'christopher.woodworth.longname@a1mconstruction-and-roofing.example', signInUrl: 'https://genisys-hub.onrender.com/login' }
+  const packet = 'https://genisys-hub.onrender.com/packet/abcdefghijklmnopqrstuv'
+  const t = plan.siteUpdateText({ firstName: 'Chris', siteUrl: 'https://a.example', login, body: 'Hey Chris.', packet })
+  assert.equal(t, `Hey Chris.\n\nYour Delivery Packet, a plain-English PDF of everything we've built for you:\n${packet}\n\n${plan.siteUpdateLoginLines(login)}`)
+  assert.equal(plan.siteUpdateText({ firstName: 'Chris', siteUrl: 'https://a.example', login: null, body: 'Hey Chris.', packet }), `Hey Chris.\n\nYour Delivery Packet, a plain-English PDF of everything we've built for you:\n${packet}`)
+  // The longest message allowed, the packet and a long login: under the 1,600 a text tops out at.
+  const longest = plan.siteUpdateText({ firstName: 'Chris', siteUrl: 'https://a.example', login, body: 'x'.repeat(plan.SITE_UPDATE_BODY_MAX), packet })
+  assert.ok(longest.length <= 1600, `${longest.length} characters`)
+})
+
+test('the press makes the packet first and texts its link; a packet that can’t be made sends nothing', async () => {
+  const h = handler()
+  const r = await h.mod.sendSiteUpdate('cli1', { to: '7199744712', email: 'chris@example.com', includeLogin: true, includePacket: true, by: 'Alex' }, DAY)
+  assert.deepEqual(r, { ok: true, to: '(719) 974-4712', login: 'chris@example.com', packet: true })
+  assert.deepEqual(h.calls.packets, [{ clientId: 'cli1', by: 'Alex', loginSending: true, invitesBefore: 0 }], 'made before the login, knowing a login goes with it')
+  const sent = h.calls.sms[0].message
+  assert.ok(sent.includes("\n\nYour Delivery Packet, a plain-English PDF of everything we've built for you:\nhttps://hub.example/packet/abcdefghijklmnopqrstuv\n\nYour Genisys OS login"))
+  assert.equal(JSON.parse(h.settings.get('hl.siteUpdate:cli1'))[0].packet, true)
+
+  // Unticked: no packet, nothing about it in the text or the log.
+  const without = handler()
+  const w = await without.mod.sendSiteUpdate('cli1', { to: '7199744712', email: null, includeLogin: false, includePacket: false, by: 'Alex' }, DAY)
+  assert.equal(w.packet, false)
+  assert.equal(without.calls.packets.length, 0)
+  assert.ok(!without.calls.sms[0].message.includes('Delivery Packet'))
+  assert.equal(JSON.parse(without.settings.get('hl.siteUpdate:cli1'))[0].packet, undefined)
+
+  // It couldn't be made: nothing is texted and no login link is made.
+  const broken = handler({ packetFails: 'the database is busy' })
+  const b = await broken.mod.sendSiteUpdate('cli1', { to: '7199744712', email: 'chris@example.com', includeLogin: true, includePacket: true, by: 'Alex' }, DAY)
+  assert.equal(b.ok, false)
+  assert.match(b.reason, /Delivery Packet couldn’t be made \(the database is busy\), so nothing was sent/)
+  assert.match(b.reason, /untick it/)
+  assert.equal(broken.calls.sms.length, 0)
+  assert.equal(broken.calls.invites.length, 0)
+
+  // A refused message or number is refused before any packet is made.
+  const early = handler()
+  await early.mod.sendSiteUpdate('cli1', { to: '555-1234', email: null, includeLogin: false, includePacket: true, by: 'Alex' }, DAY)
+  await early.mod.sendSiteUpdate('cli1', { to: '7199744712', email: null, includeLogin: false, includePacket: true, by: 'Alex', message: '  ' }, DAY)
+  await early.mod.sendSiteUpdate('cli1', { to: '7199744712', email: 'not-an-email', includeLogin: true, includePacket: true, by: 'Alex' }, DAY)
+  assert.equal(early.calls.packets.length, 0)
 })

@@ -5,7 +5,10 @@
  * Genisys OS login (a link to choose a password, as the client report sends it). Nothing goes out
  * without the press; each send is kept in AppSetting hl.siteUpdate:<clientId>. It goes out at any
  * hour (Alex, 2026-11-27: the 9 AM to 7 PM wait was taken off this text; whoever presses decides).
+ * Since 2026-12-10 it can carry their Delivery Packet's link (a box ticked by default): the PDF is
+ * made and kept first (src/lib/delivery-packet/packet.ts), and nothing goes out if it can't be.
  */
+import { makePacket } from '@/lib/delivery-packet/packet'
 import { prisma } from '@/lib/prisma'
 import { sendSmsToPhone } from '@/lib/ghl'
 import { EMAIL_RE, digits10 } from '@/lib/gbp-plan'
@@ -117,14 +120,18 @@ async function textClient(to: string, text: string, o: { firstName: string; busi
   if (bad) throw new Error(bad.refused ? bad.why : `${bad.why} (it may have gone out)`)
 }
 
-export type SendSiteUpdateResult = { ok: true; to: string; login: string | null } | { ok: false; reason: string }
+export type SendSiteUpdateResult = { ok: true; to: string; login: string | null; packet: boolean } | { ok: false; reason: string }
 
 /**
  * The press: checked again, then texted once and kept in the log. `to` is the owner's number as typed;
- * `message` is the message as the person sending it wrote it (the usual one when left out). Their login,
- * when it goes, is always added after it.
+ * `message` is the message as the person sending it wrote it (the usual one when left out). The Delivery
+ * Packet's link and their login, when they go, are always added after it.
  */
-export async function sendSiteUpdate(clientId: string, o: { to: string; email: string | null; includeLogin: boolean; by: string; message?: string | null }, at = new Date()): Promise<SendSiteUpdateResult> {
+export async function sendSiteUpdate(
+  clientId: string,
+  o: { to: string; email: string | null; includeLogin: boolean; includePacket?: boolean; by: string; message?: string | null },
+  at = new Date(),
+): Promise<SendSiteUpdateResult> {
   const c = await gather(clientId)
   if (!c || c.archivedAt) return { ok: false, reason: 'This client is archived or gone.' }
   if (!live()) return { ok: false, reason: 'Only the live Hub texts clients.' }
@@ -144,11 +151,23 @@ export async function sendSiteUpdate(clientId: string, o: { to: string; email: s
     if ('error' in checked) return { ok: false, reason: checked.error }
     body = checked.body
   }
-  let login: SiteUpdateLogin | null = null
   if (o.includeLogin) {
     if (!a) return { ok: false, reason: 'They have no Genisys OS sub-account yet, so there’s no login to send. Untick the login, or set the sub-account up first.' }
+    if (!EMAIL_RE.test((o.email ?? '').trim().toLowerCase())) return { ok: false, reason: 'Add the owner’s email: it’s what they sign in with.' }
+  }
+  // The packet next, before any login is made: if it can't be made, nothing goes out.
+  let packet: string | null = null
+  if (o.includePacket) {
+    try {
+      packet = (await makePacket(clientId, { by: o.by, loginSending: o.includeLogin })).url
+    } catch (err) {
+      console.error(`[site-update] ${business}'s Delivery Packet failed:`, err)
+      return { ok: false, reason: `The Delivery Packet couldn’t be made (${message(err)}), so nothing was sent. Try again, or untick it to send the text without it.` }
+    }
+  }
+  let login: SiteUpdateLogin | null = null
+  if (o.includeLogin && a) {
     const email = (o.email ?? '').trim().toLowerCase()
-    if (!EMAIL_RE.test(email)) return { ok: false, reason: 'Add the owner’s email: it’s what they sign in with.' }
     try {
       const staffId = await ownerStaffId(a.id, email, p.ownerName || c.contactName?.trim() || business, 'site update')
       login = { link: (await inviteLogin({ accountId: a.id, staffId, email, by: o.by, quiet: true })).link, email, signInUrl: `${publicBase()}/login` }
@@ -157,7 +176,7 @@ export async function sendSiteUpdate(clientId: string, o: { to: string; email: s
       throw err
     }
   }
-  const text = siteUpdateText({ firstName: owner.firstName, siteUrl: siteHref(c.siteUrl!.trim()), login, body })
+  const text = siteUpdateText({ firstName: owner.firstName, siteUrl: siteHref(c.siteUrl!.trim()), login, body, packet })
   let ok = true
   let detail: string | null = null
   try {
@@ -167,10 +186,10 @@ export async function sendSiteUpdate(clientId: string, o: { to: string; email: s
     detail = message(err)
   }
   // A changed message is kept as written (what was said to them); the login link never is.
-  const entry: SiteUpdateSent = { at: at.toISOString(), to: `+1${to}`, by: o.by, login: login?.email ?? null, ok, detail, ...(body !== usual ? { message: body } : {}) }
+  const entry: SiteUpdateSent = { at: at.toISOString(), to: `+1${to}`, by: o.by, login: login?.email ?? null, ok, detail, ...(body !== usual ? { message: body } : {}), ...(packet ? { packet: true } : {}) }
   const key = SITE_UPDATE_LOG_KEY + clientId
   const log = JSON.stringify([...(await sentLog(clientId)), entry].slice(-20))
   await prisma.appSetting.upsert({ where: { key }, create: { key, value: log }, update: { value: log } })
-  console.log(`[site-update] ${o.by} texted ${business}'s site update to +1${to}: ${ok ? 'sent' : `failed (${detail})`}${login ? ` (with a login for ${login.email})` : ''}`)
-  return ok ? { ok: true, to: prettyPhone(to), login: login?.email ?? null } : { ok: false, reason: `The text didn’t go out: ${detail}` }
+  console.log(`[site-update] ${o.by} texted ${business}'s site update to +1${to}: ${ok ? 'sent' : `failed (${detail})`}${packet ? ' (with the Delivery Packet)' : ''}${login ? ` (with a login for ${login.email})` : ''}`)
+  return ok ? { ok: true, to: prettyPhone(to), login: login?.email ?? null, packet: !!packet } : { ok: false, reason: `The text didn’t go out: ${detail}` }
 }

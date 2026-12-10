@@ -69,6 +69,9 @@ const PUBLIC_PATHS = [
   // A client's read-only onboarding status page: no Hub account; the signed
   // token in the URL is the access (src/lib/tracker/token.ts).
   '/status',
+  // A client's Delivery Packet, the PDF their site-update text links to: no Hub
+  // account; the random token in the URL is the access (src/lib/delivery-packet).
+  '/packet',
   // Address suggestions for the client onboarding form's Business Address box:
   // its visitors have no Hub login; the route answers only the form's origins
   // and rate-limits itself (src/app/api/public/address/route.ts).

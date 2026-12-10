@@ -3,16 +3,24 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Loader2, MessageSquareShare, X } from 'lucide-react'
+import { packetLines } from '@/lib/delivery-packet/plan'
 import { checkBody, prettyPhone, SITE_UPDATE_BODY_MAX, siteUpdateBody, siteUpdateLoginLines, type SiteUpdateView } from '@/lib/hl/site-update-plan'
 import { postAction } from './confirm-dialog'
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 
+/** ", with the packet and a login" for a send's line; blank when neither went. */
+const extras = (packet: boolean, login: string | null, o: { named?: boolean } = {}) => {
+  const parts = [packet && (o.named ? 'the Delivery Packet' : 'the packet'), login && (o.named ? `a login for ${login}` : 'a login')].filter(Boolean)
+  return parts.length ? `, with ${parts.join(' and ')}` : ''
+}
+
 /**
  * "Send Site Update" (Alex, 2026-11-25), at the right end of the folder's Site/Repo/Stripe strip
  * once the site is live on their own domain: a text to the owner from Lead Genisys's GHL
- * sub-account with the first draft's link and their Genisys OS login. Nothing is sent without the
- * press in the preview; the last send shows under the button.
+ * sub-account with the first draft's link, their Delivery Packet PDF (2026-12-10) and their
+ * Genisys OS login. Nothing is sent without the press in the preview; the last send shows under
+ * the button.
  */
 export function SiteUpdateButton({ clientId }: { clientId: string }) {
   const [open, setOpen] = useState(false)
@@ -43,7 +51,7 @@ export function SiteUpdateButton({ clientId }: { clientId: string }) {
         <p className="text-[11.5px] text-foreground/90">{msg}</p>
       ) : last ? (
         <p className="max-w-[320px] text-right text-[11.5px] text-muted-foreground">
-          {last.ok ? `Sent ${when(last.at)} to ${prettyPhone(last.to)} by ${last.by}${last.login ? ', with a login' : ''}` : `Didn’t go out ${when(last.at)}: ${last.detail ?? 'failed'}`}
+          {last.ok ? `Sent ${when(last.at)} to ${prettyPhone(last.to)} by ${last.by}${extras(!!last.packet, last.login)}` : `Didn’t go out ${when(last.at)}: ${last.detail ?? 'failed'}`}
         </p>
       ) : null}
       {open && (
@@ -64,13 +72,14 @@ export function SiteUpdateButton({ clientId }: { clientId: string }) {
 
 /**
  * Who to, the message (Alex's words to start with, and his to change: "let me edit that text message",
- * 2026-11-28), and whether their login goes after it; then the press. The login lines aren't editable:
- * their link is made only when the text goes.
+ * 2026-11-28), and whether the Delivery Packet and their login go after it; then the press. The lines
+ * added after the message aren't editable: their links are made only when the text goes.
  */
 function SendDialog({ clientId, view, onClose, onSent }: { clientId: string; view: SiteUpdateView; onClose: () => void; onSent: (msg: string) => void }) {
   const [to, setTo] = useState(view.to ? prettyPhone(view.to) : '')
   const [email, setEmail] = useState(view.email ?? '')
   const [withLogin, setWithLogin] = useState(view.canLogin && !!view.email)
+  const [withPacket, setWithPacket] = useState(true)
   const usual = siteUpdateBody({ firstName: view.firstName, siteUrl: view.siteUrl ?? '' })
   const [body, setBody] = useState(usual)
   const [busy, setBusy] = useState(false)
@@ -85,16 +94,22 @@ function SendDialog({ clientId, view, onClose, onSent }: { clientId: string; vie
     return () => window.removeEventListener('keydown', onKey)
   }, [busy, onClose])
 
-  // The login lines' link is a stand-in: the real one is made only when it's sent.
-  const loginLines = withLogin ? siteUpdateLoginLines({ link: '(their link to choose a password)', email: email.trim() || 'their email', signInUrl: view.signInUrl }) : null
+  // The links here are stand-ins: the real ones are made only when it's sent.
+  const added = [
+    withPacket ? packetLines('(the link to their packet)') : null,
+    withLogin ? siteUpdateLoginLines({ link: '(their link to choose a password)', email: email.trim() || 'their email', signInUrl: view.signInUrl }) : null,
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+  const previewHref = `/api/clients/${clientId}/delivery-packet${withLogin ? '?login=1' : ''}`
 
   async function send() {
     setBusy(true)
     setError(null)
-    const r = await postAction(`/api/clients/${clientId}/site-update`, { to, email: email.trim() || null, includeLogin: withLogin, message: body })
+    const r = await postAction(`/api/clients/${clientId}/site-update`, { to, email: email.trim() || null, includeLogin: withLogin, includePacket: withPacket, message: body })
     setBusy(false)
     if (!r.ok) return setError(r.reason)
-    onSent(`Sent to ${String(r.data.to ?? to)}${r.data.login ? `, with a login for ${String(r.data.login)}` : ''}.`)
+    onSent(`Sent to ${String(r.data.to ?? to)}${extras(r.data.packet === true, r.data.login ? String(r.data.login) : null, { named: true })}.`)
   }
 
   return (
@@ -118,6 +133,18 @@ function SendDialog({ clientId, view, onClose, onSent }: { clientId: string; vie
               className="h-9 rounded-lg border border-border bg-card px-3 text-[13px] text-foreground outline-none focus:border-foreground/40"
             />
           </label>
+          <div className="flex items-start gap-2">
+            <input id="site-update-packet" type="checkbox" checked={withPacket} onChange={(e) => setWithPacket(e.target.checked)} className="mt-0.5" />
+            <span>
+              <label htmlFor="site-update-packet">Send Delivery Packet PDF</label>
+              <span className="block text-[12px] text-muted-foreground">
+                A plain-English PDF of what we’ve built for them, how their SEO works and what the plan covers.{' '}
+                <a href={previewHref} target="_blank" rel="noreferrer" className="text-foreground/80 underline underline-offset-2 hover:text-foreground">
+                  Preview
+                </a>
+              </span>
+            </span>
+          </div>
           <label className="flex items-start gap-2">
             <input type="checkbox" checked={withLogin} disabled={!view.canLogin} onChange={(e) => setWithLogin(e.target.checked)} className="mt-0.5" />
             <span>
@@ -159,10 +186,10 @@ function SendDialog({ clientId, view, onClose, onSent }: { clientId: string; vie
               className="max-h-[360px] min-h-[160px] resize-y rounded-lg border border-border bg-card px-3 py-2.5 font-sans text-[12.5px] leading-relaxed text-foreground outline-none focus:border-foreground/40"
             />
           </label>
-          {loginLines && (
+          {added && (
             <div className="flex flex-col gap-1">
-              <span className="text-[12px] text-muted-foreground">Added after your message when it sends (the link is made then):</span>
-              <pre className="whitespace-pre-wrap break-words rounded-lg border border-dashed border-border bg-muted/40 px-3 py-2.5 font-sans text-[12.5px] leading-relaxed text-foreground/75">{loginLines}</pre>
+              <span className="text-[12px] text-muted-foreground">Added after your message when it sends (the links are made then):</span>
+              <pre className="whitespace-pre-wrap break-words rounded-lg border border-dashed border-border bg-muted/40 px-3 py-2.5 font-sans text-[12.5px] leading-relaxed text-foreground/75">{added}</pre>
             </div>
           )}
         </div>
@@ -177,7 +204,7 @@ function SendDialog({ clientId, view, onClose, onSent }: { clientId: string; vie
             disabled={busy || !to.trim() || (withLogin && !email.trim()) || 'error' in checked}
             className="inline-flex items-center gap-1.5 rounded-lg border border-foreground/20 bg-foreground px-3 py-1.5 text-[12.5px] font-medium text-background transition hover:opacity-90 disabled:opacity-50"
           >
-            {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Send the text
+            {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />} {busy && withPacket ? 'Making the packet and sending…' : 'Send the text'}
           </button>
         </div>
       </div>
