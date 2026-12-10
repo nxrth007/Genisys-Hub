@@ -53,6 +53,27 @@ test('sortFolders: the ones that need a site come first, by name; live ones last
   )
 })
 
+test('recentlyOnboarded: first onboarding form in the last 7 days, newest first; no form = not in it', () => {
+  const now = Date.parse('2026-12-10T15:00:00Z')
+  const rows = [
+    { name: 'Eight days', onboardedAt: '2026-12-02T14:59:59Z' },
+    { name: 'Monday', onboardedAt: '2026-12-07T09:00:00Z' },
+    { name: 'No form', onboardedAt: null },
+    { name: 'This morning', onboardedAt: '2026-12-10T12:30:00Z' },
+    { name: 'Exactly 7 days', onboardedAt: '2026-12-03T15:00:00Z' },
+    // The form's submittedAt can run a little ahead of the Hub's clock.
+    { name: 'Clock ahead', onboardedAt: '2026-12-10T15:00:05Z' },
+    { name: 'Garbled', onboardedAt: 'not a date' },
+  ]
+  assert.deepEqual(
+    s.recentlyOnboarded(rows, now).map((r) => r.name),
+    ['Clock ahead', 'This morning', 'Monday', 'Exactly 7 days'],
+  )
+  assert.equal(s.RECENT_DAYS, 7)
+  assert.deepEqual(s.recentlyOnboarded(rows, now, 1).map((r) => r.name), ['Clock ahead', 'This morning'])
+  assert.deepEqual(s.recentlyOnboarded([], now), [])
+})
+
 test('stageView: what the Hub knows beats a missing journey row; no row and no fact says "none"', () => {
   const none = { status: 'pending', note: null, updatedAt: null }
   const facts = { siteLive: true, ghlLinked: true, hasIntake: true, texting: 'approved' }

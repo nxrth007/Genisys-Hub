@@ -14,5 +14,6 @@ export default async function SitesPage() {
   const session = await auth()
   const role = (session?.user as { role?: string } | undefined)?.role
   if (role !== 'admin' && role !== 'member') redirect('/today')
-  return <SitesGrid folders={await listSiteFolders()} />
+  const { folders, readAt } = await listSiteFolders()
+  return <SitesGrid folders={folders} now={readAt} />
 }

@@ -69,6 +69,21 @@ export function sortFolders<T extends { status: SiteStatus; name: string }>(rows
   return [...rows].sort((a, b) => ORDER[a.status] - ORDER[b.status] || a.name.localeCompare(b.name))
 }
 
+/** How far back the Sites page's "Most Recent" view looks. */
+export const RECENT_DAYS = 7
+
+/**
+ * The Sites page's "Most Recent" view: clients whose first onboarding form arrived in the last
+ * {@link RECENT_DAYS} days (ClientIntake.receivedAt, not a later edit), newest first. A client
+ * with no onboarding form on file isn't in it.
+ */
+export function recentlyOnboarded<T extends { onboardedAt: string | null }>(rows: T[], now: number, days = RECENT_DAYS): T[] {
+  const since = now - days * 86_400_000
+  const at = (r: T) => (r.onboardedAt ? Date.parse(r.onboardedAt) : NaN)
+  // No upper bound: the form's own submittedAt can run a few seconds ahead of the Hub's clock.
+  return rows.filter((r) => at(r) >= since).sort((a, b) => at(b) - at(a))
+}
+
 export type StageFacts = {
   /** The Clients page has the site link. */
   siteLive: boolean

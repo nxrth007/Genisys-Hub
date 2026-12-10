@@ -7,14 +7,15 @@ import { cn } from '@/lib/utils'
 import { PageHeader } from '@/components/ui/page-header'
 import type { SiteFolder } from '@/lib/sites'
 import { flagLine } from '@/lib/seo/google-verdict'
-import { siteHost, type SiteStatus } from '@/lib/site-status'
+import { RECENT_DAYS, recentlyOnboarded, siteHost, type SiteStatus } from '@/lib/site-status'
 import { useClientSubscriptions } from '@/components/clients/subscriptions-panel'
 import { subscribedOnStripe, type ClientBilling } from '@/lib/stripe-billing-plan'
 
-type Filter = 'all' | 'needs' | 'live' | 'number' | 'texting' | 'google' | 'stripe'
+type Filter = 'all' | 'recent' | 'needs' | 'live' | 'number' | 'texting' | 'google' | 'stripe'
 
 const FILTERS: { id: Filter; label: string; title?: string }[] = [
   { id: 'all', label: 'All' },
+  { id: 'recent', label: 'Most Recent', title: `Onboarded in the last ${RECENT_DAYS} days (when their onboarding form came in), newest first` },
   { id: 'needs', label: 'Need a site' },
   { id: 'live', label: 'Live' },
   { id: 'number', label: 'Need a number' },
@@ -31,7 +32,8 @@ const FILTERS: { id: Filter; label: string; title?: string }[] = [
 type Billing = Record<string, ClientBilling> | undefined
 
 function matches(f: SiteFolder, filter: Filter, billing: Billing): boolean {
-  if (filter === 'all') return true
+  // 'recent' is already narrowed to the last 7 days' onboardings (recentlyOnboarded), newest first.
+  if (filter === 'all' || filter === 'recent') return true
   // GHL shows no number on their sub-account (the Hub reads it daily); Forte's is in Genisys OS.
   if (filter === 'number') return f.phone === 'needs'
   // Their GHL number shows "Verification Required": no texts go out, replies included.
@@ -44,7 +46,7 @@ function matches(f: SiteFolder, filter: Filter, billing: Billing): boolean {
 }
 
 /** The portfolio: a folder per client, ✓ when their site is live, ! when they still need one. */
-export function SitesGrid({ folders }: { folders: SiteFolder[] }) {
+export function SitesGrid({ folders, now }: { folders: SiteFolder[]; now: number }) {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
   // Who's subscribed on Stripe: the Clients page's own read (/api/clients/subscriptions, kept two minutes), not a call per site.
@@ -57,14 +59,17 @@ export function SitesGrid({ folders }: { folders: SiteFolder[] }) {
   const cantText = folders.filter((f) => f.cantText).length
   const notOnGoogle = folders.filter((f) => f.google?.flagged).length
   const onStripe = billing ? folders.filter((f) => subscribedOnStripe(billing[f.id])).length : null
+  // Their first onboarding form in the last 7 days, newest first (src/lib/site-status.ts).
+  const recent = recentlyOnboarded(folders, now)
   const count = (id: Filter): string => {
+    if (id === 'recent') return ` (${recent.length})`
     if (id === 'number') return ` (${needNumber})`
     if (id === 'texting') return ` (${cantText})`
     if (id === 'google') return ` (${notOnGoogle})`
     if (id === 'stripe') return onStripe !== null ? ` (${onStripe})` : subs.isLoading ? ' (…)' : ''
     return ''
   }
-  const shown = folders.filter((f) => matches(f, filter, billing) && (!q || f.name.toLowerCase().includes(q) || !!f.person?.toLowerCase().includes(q) || siteHost(f.siteUrl).includes(q)))
+  const shown = (filter === 'recent' ? recent : folders).filter((f) => matches(f, filter, billing) && (!q || f.name.toLowerCase().includes(q) || !!f.person?.toLowerCase().includes(q) || siteHost(f.siteUrl).includes(q)))
 
   return (
     <div className="mx-auto flex max-w-[1280px] flex-col gap-6">
@@ -113,6 +118,8 @@ export function SitesGrid({ folders }: { folders: SiteFolder[] }) {
             </span>
           ) : filter === 'stripe' && stripeError ? (
             `Stripe couldn’t be read (${stripeError}), so nobody shows here. Refresh the page to try again.`
+          ) : filter === 'recent' && !q ? (
+            `Nobody onboarded in the last ${RECENT_DAYS} days.`
           ) : (
             'No clients match.'
           )}
@@ -121,7 +128,7 @@ export function SitesGrid({ folders }: { folders: SiteFolder[] }) {
         <ul className="grid grid-cols-2 gap-x-2 gap-y-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
           {shown.map((f) => (
             <li key={f.id}>
-              <FolderTile f={f} />
+              <FolderTile f={f} showOnboarded={filter === 'recent'} />
             </li>
           ))}
         </ul>
@@ -130,7 +137,7 @@ export function SitesGrid({ folders }: { folders: SiteFolder[] }) {
   )
 }
 
-function FolderTile({ f }: { f: SiteFolder }) {
+function FolderTile({ f, showOnboarded }: { f: SiteFolder; showOnboarded?: boolean }) {
   const live = f.status === 'live'
   return (
     <Link
@@ -192,8 +199,18 @@ function FolderTile({ f }: { f: SiteFolder }) {
       <span className={cn('max-w-full truncate text-[11px]', live ? 'text-muted-foreground' : f.status === 'blocked' ? 'text-destructive' : 'text-amber-600 dark:text-amber-400')}>
         {live ? siteHost(f.siteUrl) : f.status === 'building' ? 'Being built' : f.status === 'blocked' ? 'Build blocked' : 'Needs a site'}
       </span>
+      {showOnboarded && f.onboardedAt && (
+        <time dateTime={f.onboardedAt} className="text-[11px] tabular-nums text-muted-foreground" title="When their onboarding form came in">
+          Onboarded {onboardedLabel(f.onboardedAt)}
+        </time>
+      )}
     </Link>
   )
+}
+
+/** "Dec 9, 3:42 PM" in the viewer's own time zone. Only drawn after a click on Most Recent, so the server never renders it. */
+function onboardedLabel(iso: string): string {
+  return new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 }
 
 /** ✓ on a finished site, ! on one that still needs building. */

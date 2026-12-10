@@ -38,6 +38,8 @@ export type SiteFolder = {
   cantText: boolean
   /** Google's verdict on their site, for the list: `flagged` = its domain was connected a week ago and Google still hasn't indexed it. Null without a site. */
   google: Pick<GoogleVerdict, 'state' | 'label' | 'text' | 'flagged' | 'daysConnected'> | null
+  /** When their first onboarding form arrived (ClientIntake.receivedAt), ISO; null when none is on file. */
+  onboardedAt: string | null
 }
 
 const ON_ROSTER = {
@@ -46,7 +48,8 @@ const ON_ROSTER = {
   hlAccount: { is: { archivedAt: null } },
 }
 
-export async function listSiteFolders(): Promise<SiteFolder[]> {
+/** The roster's folders, and when they were read (ms): the clock the page's "Most Recent" view counts its 7 days from, so the server and the browser agree. */
+export async function listSiteFolders(): Promise<{ folders: SiteFolder[]; readAt: number }> {
   const [clients, google] = await Promise.all([
     prisma.client.findMany({
       where: ON_ROSTER,
@@ -64,12 +67,14 @@ export async function listSiteFolders(): Promise<SiteFolder[]> {
         journeyStages: { where: { stage: 'website' }, select: { status: true } },
         seoSite: { select: { id: true, archivedAt: true, liveUrl: true, gscProperty: true, createdAt: true } },
         hlSiteRequest: { select: { domainAt: true } },
+        // The first submission is when they onboarded; a later re-submission links to the same client.
+        intakes: { orderBy: { receivedAt: 'asc' }, take: 1, select: { receivedAt: true } },
       },
     }),
     googleInputs(),
   ])
   const now = new Date()
-  return sortFolders(
+  const folders = sortFolders(
     clients.map((c) => {
       // What the Hub last read of their GHL sub-account's numbers (the daily read).
       const census = currentCensus(c.ghlNumberCensus, c.ghlLocationId)
@@ -87,9 +92,11 @@ export async function listSiteFolders(): Promise<SiteFolder[]> {
         // GHL's "Verification Required", or a Genisys OS toll-free number Twilio hasn't approved yet.
         cantText: (phone === 'ghl' && cantTextYet(readCensusNumbers(census?.numbers)).length > 0) || (phone === 'hell_level' && hlCantTextYet(hlNumbers)),
         google: c.siteUrl?.trim() ? verdictFor({ site: c.seoSite, clientSiteUrl: c.siteUrl, siteLiveAt: c.siteLiveAt, domainAt: c.hlSiteRequest?.domainAt ?? null }, google, now) : null,
+        onboardedAt: c.intakes[0]?.receivedAt.toISOString() ?? null,
       }
     }),
   )
+  return { folders, readAt: now.getTime() }
 }
 
 /** The stored Search Console results and the domain guard's dates, read once for a page. */
