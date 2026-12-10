@@ -639,6 +639,36 @@ test('marked verified while a reminder is going out: verified stays', async () =
   assert.equal(s.texts.length, 2)
 })
 
+test('the form’s “You’re in” hand-off: a No gets the setup page, Maps checked first and only once', async () => {
+  const h = hub(db, { places: [{ id: 'p1', displayName: { text: 'New Roofing' }, formattedAddress: 'Boston, MA 02108, USA', nationalPhoneNumber: '(603) 555-0142', googleMapsUri: 'https://maps.google.com/?cid=1', businessStatus: 'OPERATIONAL' }] })
+  addClient(db, 'new', { status: null, lookup: null })
+  addClient(db, 'yes', { status: null, lookup: null, answer: 'Yes' })
+  addClient(db, 'gone', { status: null, lookup: null, lifecycle: 'churned' })
+  addClient(db, 'done', { status: 'verified' })
+  const link = await h.setupLinkForNewIntake('new')
+  assert.match(link, /^https:\/\/hub\.example\/gbp-setup\/[\w-]{20,}$/)
+  assert.equal(state(db, 'new').status, 'existing', 'searched before answering, so the page says claim')
+  assert.equal((await h.publicSetup(link.split('/').pop())).mode, 'claim')
+  assert.equal(await h.setupLinkForNewIntake('new'), link, 'the same link every time')
+  assert.equal(await h.setupLinkForNewIntake('yes'), null)
+  assert.equal(await h.setupLinkForNewIntake('gone'), null)
+  assert.equal(await h.setupLinkForNewIntake('done'), null)
+  assert.equal(await h.setupLinkForNewIntake('ghost'), null)
+  const searched = h.searches.length
+  // The ingest's own step right after: no second Maps search, Scout still asks, nothing is sent.
+  await h.startGbpForNewIntake('new')
+  assert.equal(h.searches.length, searched)
+  assert.equal(open(db, 'new').status, 'ask')
+  assert.equal(h.sms.length + h.mail.length, 0)
+})
+
+test('the hand-off doesn’t wait on a slow or failing Maps search', async () => {
+  const slow = hub(db, { mapsFails: true })
+  addClient(db, 'a', { status: null, lookup: null })
+  assert.match(await slow.setupLinkForNewIntake('a', 50), /\/gbp-setup\//)
+  assert.equal((await slow.publicSetup(state(db, 'a').publicToken)).mode, 'create')
+})
+
 test('the scheduler’s Maps check landing first doesn’t lose a new client’s question', async () => {
   const h = hub(db)
   addClient(db, 'new', { status: null, lookup: null })

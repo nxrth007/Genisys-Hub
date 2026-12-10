@@ -581,8 +581,41 @@ export async function recordProfileLink(id: string, url: string, by: string | nu
 export async function startGbpForNewIntake(clientId: string): Promise<void> {
   const board = await gbpBoard(clientId)
   if (!board || !board.active || board.intake.says !== 'no' || board.state.skippedAt || sendView(board).underway) return
-  await lookupExistingListing(clientId)
+  // The form's thank-you hand-off (setupLinkForNewIntake) may have searched a moment ago.
+  if (!justLookedUp(board.state.lookup)) await lookupExistingListing(clientId)
   await openSend(clientId, { status: 'ask', at: now(), by: null, detail: null })
+}
+
+/** A good Maps check in the last few minutes: no need to search Google again. */
+function justLookedUp(lookup: MapsLookup | null, at = Date.now()): boolean {
+  return !!lookup && !lookup.error && (lookup.v ?? 1) >= LOOKUP_VERSION && at - Date.parse(lookup.at) < 10 * 60_000
+}
+
+/**
+ * The onboarding form's hand-off: a submission that says "No" to a Google Business Profile gets the
+ * owner's setup page link back, so the form's "You're in" page can send them straight there. Maps is
+ * searched first (up to `waitMs`), so a listing Google already made reads "claim this", not "create
+ * one". Null when the form didn't say No, the client is gone, or they're done. Never throws: the
+ * form's thank-you page must not wait on, or break over, this.
+ */
+export async function setupLinkForNewIntake(clientId: string, waitMs = 8_000): Promise<string | null> {
+  try {
+    const board = await gbpBoard(clientId)
+    if (!board || !board.active || board.intake.says !== 'no') return null
+    if (board.state.clientDoneAt || board.state.status === 'verified' || board.state.status === 'created') return null
+    if (!justLookedUp(board.state.lookup)) {
+      const search = lookupExistingListing(clientId).catch((err) => console.warn(`[google profile] Maps check for ${clientId}:`, err))
+      await Promise.race([search, new Promise((r) => setTimeout(r, waitMs))])
+    }
+    const link = await publicSetupLink(clientId)
+    await change(clientId, (s) => {
+      s.history.push({ at: now(), by: null, what: 'Onboarding form: the “You’re in” page offered the owner their setup page.' })
+    })
+    return link
+  } catch (err) {
+    console.warn(`[google profile] setup link for ${clientId}:`, err)
+    return null
+  }
 }
 
 /** Their last text was 3 days ago or more, and there are reminders left. */

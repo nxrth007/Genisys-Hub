@@ -3,6 +3,7 @@ import { timingSafeEqual } from 'crypto'
 import { getSecretByName } from '@/lib/vault-service'
 import { ingestIntake, intakeDataFromBody, isRecord, looksLikeIntake, str } from '@/lib/client-intake-ingest'
 import { hubAlertThrottled, hubLink } from '@/lib/hub-alerts'
+import { setupLinkForNewIntake } from '@/lib/gbp-setup'
 import { onboardingRejectedText, textTeamThrottled } from '@/lib/team-sms'
 
 /**
@@ -147,7 +148,9 @@ export async function POST(req: NextRequest) {
   }
 
   const result = await ingestIntake(body, 'webhook')
-  return NextResponse.json({ ok: true, id: result.id, clientId: result.clientId, duplicate: result.duplicate })
+  // "No" to a Google Business Profile: the form's "You're in" page links the owner to their setup page.
+  const gbpSetupUrl = result.clientId ? await setupLinkForNewIntake(result.clientId) : null
+  return NextResponse.json({ ok: true, id: result.id, clientId: result.clientId, duplicate: result.duplicate, ...(gbpSetupUrl ? { gbpSetupUrl } : {}) })
 }
 
 /** A GET here is almost always someone checking the URL is live. */
