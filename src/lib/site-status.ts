@@ -69,6 +69,26 @@ export function sortFolders<T extends { status: SiteStatus; name: string }>(rows
   return [...rows].sort((a, b) => ORDER[a.status] - ORDER[b.status] || a.name.localeCompare(b.name))
 }
 
+/** The Sites page's view pills, in order. The one showing rides in the URL as ?view=, so a folder's "All sites" and the browser's Back return to it. */
+export const SITE_VIEWS = ['all', 'recent', 'needs', 'live', 'number', 'texting', 'google', 'stripe'] as const
+export type SiteView = (typeof SITE_VIEWS)[number]
+
+/** ?view= read back: anything that isn't one of the pills (missing, repeated, typed by hand) is All. */
+export function parseSiteView(raw: unknown): SiteView {
+  return typeof raw === 'string' && (SITE_VIEWS as readonly string[]).includes(raw) ? (raw as SiteView) : 'all'
+}
+
+/** The Sites page on a view: plain /sites for All. */
+export function sitesHref(view: SiteView): string {
+  return view === 'all' ? '/sites' : `/sites?view=${view}`
+}
+
+/** One folder, opened from a view: carries the view so its "All sites" link returns to it. */
+export function folderHref(clientId: string, view: SiteView): string {
+  const path = `/sites/${encodeURIComponent(clientId)}`
+  return view === 'all' ? path : `${path}?view=${view}`
+}
+
 /** How far back the Sites page's "Most Recent" view looks. */
 export const RECENT_DAYS = 7
 

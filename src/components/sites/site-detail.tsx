@@ -777,6 +777,7 @@ export function SiteDetailView({
   canCheckGoogle = false,
   canOpenOs = false,
   openBuilder = false,
+  backHref = '/sites',
 }: {
   d: SiteDetail
   canAsk: boolean
@@ -784,6 +785,8 @@ export function SiteDetailView({
   /** The viewer can open Genisys OS (its allowlist): shows "Open Genisys Sub-Account". */
   canOpenOs?: boolean
   openBuilder?: boolean
+  /** Where "All sites" goes: the Sites view this folder was opened from. */
+  backHref?: string
 }) {
   const router = useRouter()
   // Every client's site link, repo and addresses, so the Repo dropdown greys out a repo another client
@@ -835,7 +838,7 @@ export function SiteDetailView({
 
   return (
     <div className="mx-auto flex max-w-[1080px] flex-col gap-5">
-      <Link href="/sites" className="inline-flex w-fit items-center gap-1.5 text-[12.5px] text-muted-foreground hover:text-foreground">
+      <Link href={backHref} className="inline-flex w-fit items-center gap-1.5 text-[12.5px] text-muted-foreground hover:text-foreground">
         <ArrowLeft className="h-4 w-4" /> All sites
       </Link>
 

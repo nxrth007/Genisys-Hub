@@ -7,11 +7,11 @@ import { cn } from '@/lib/utils'
 import { PageHeader } from '@/components/ui/page-header'
 import type { SiteFolder } from '@/lib/sites'
 import { flagLine } from '@/lib/seo/google-verdict'
-import { RECENT_DAYS, recentlyOnboarded, siteHost, type SiteStatus } from '@/lib/site-status'
+import { RECENT_DAYS, folderHref, recentlyOnboarded, siteHost, sitesHref, type SiteStatus, type SiteView } from '@/lib/site-status'
 import { useClientSubscriptions } from '@/components/clients/subscriptions-panel'
 import { subscribedOnStripe, type ClientBilling } from '@/lib/stripe-billing-plan'
 
-type Filter = 'all' | 'recent' | 'needs' | 'live' | 'number' | 'texting' | 'google' | 'stripe'
+type Filter = SiteView
 
 const FILTERS: { id: Filter; label: string; title?: string }[] = [
   { id: 'all', label: 'All' },
@@ -46,9 +46,15 @@ function matches(f: SiteFolder, filter: Filter, billing: Billing): boolean {
 }
 
 /** The portfolio: a folder per client, ✓ when their site is live, ! when they still need one. */
-export function SitesGrid({ folders, now }: { folders: SiteFolder[]; now: number }) {
+export function SitesGrid({ folders, now, view = 'all' }: { folders: SiteFolder[]; now: number; view?: SiteView }) {
   const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState<Filter>('all')
+  // Opens on the view in the URL (?view=), which a folder's "All sites" and the browser's Back carry.
+  const [filter, setFilter] = useState<Filter>(view)
+  const pick = (id: Filter) => {
+    setFilter(id)
+    // Into the URL without a reload, so Back from a folder lands on this view (Next keeps its router in step).
+    window.history.replaceState(null, '', sitesHref(id))
+  }
   // Who's subscribed on Stripe: the Clients page's own read (/api/clients/subscriptions, kept two minutes), not a call per site.
   const subs = useClientSubscriptions()
   const stripeError = subs.data ? subs.data.error : subs.isError ? 'the subscriptions didn’t load' : null
@@ -97,7 +103,7 @@ export function SitesGrid({ folders, now }: { folders: SiteFolder[]; now: number
               type="button"
               role="radio"
               aria-checked={filter === f.id}
-              onClick={() => setFilter(f.id)}
+              onClick={() => pick(f.id)}
               title={f.title}
               className={cn(
                 'shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-[12.5px] font-medium transition',
@@ -128,7 +134,7 @@ export function SitesGrid({ folders, now }: { folders: SiteFolder[]; now: number
         <ul className="grid grid-cols-2 gap-x-2 gap-y-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
           {shown.map((f) => (
             <li key={f.id}>
-              <FolderTile f={f} showOnboarded={filter === 'recent'} />
+              <FolderTile f={f} view={filter} />
             </li>
           ))}
         </ul>
@@ -137,11 +143,12 @@ export function SitesGrid({ folders, now }: { folders: SiteFolder[]; now: number
   )
 }
 
-function FolderTile({ f, showOnboarded }: { f: SiteFolder; showOnboarded?: boolean }) {
+function FolderTile({ f, view }: { f: SiteFolder; view: SiteView }) {
   const live = f.status === 'live'
+  const showOnboarded = view === 'recent'
   return (
     <Link
-      href={`/sites/${f.id}`}
+      href={folderHref(f.id, view)}
       className="group flex h-full flex-col items-center gap-1.5 rounded-xl p-3 text-center transition hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
     >
       <span className="relative">

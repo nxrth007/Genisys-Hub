@@ -4,6 +4,7 @@ import { getSiteDetail } from '@/lib/sites'
 import { canAccessSeo } from '@/lib/seo/access'
 import { canAccessHellLevel } from '@/lib/hl/access'
 import { SiteDetailView } from '@/components/sites/site-detail'
+import { parseSiteView, sitesHref } from '@/lib/site-status'
 
 /**
  * /sites/:clientId — one client's folder, opened: the Site and Repo pickers
@@ -28,7 +29,7 @@ export default async function SitePage({
   const detail = await getSiteDetail(clientId)
   if (!detail) notFound()
   // ?builder=1 (the Office's link for connecting a domain) opens the builder window straight away.
-  const { builder } = await searchParams
+  const { builder, view } = await searchParams
   // "Check now" on the On Google card can change the site's code: the SEO allowlist (Alex + Ethan) only.
   // "Open Genisys Sub-Account" only for those Genisys OS lets in (the same allowlist): other admins would be turned away.
   return (
@@ -38,6 +39,8 @@ export default async function SitePage({
       canCheckGoogle={canAccessSeo(session?.user?.email)}
       canOpenOs={canAccessHellLevel(session?.user?.email)}
       openBuilder={builder === '1'}
+      // Opened from a Sites view (?view=recent, …): "All sites" goes back to that view, not the unfiltered list.
+      backHref={sitesHref(parseSiteView(view))}
     />
   )
 }

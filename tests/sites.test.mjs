@@ -53,6 +53,21 @@ test('sortFolders: the ones that need a site come first, by name; live ones last
   )
 })
 
+test('Sites view in the URL: a folder opened from Most Recent goes back to Most Recent; junk is All', () => {
+  assert.equal(s.parseSiteView('recent'), 'recent')
+  assert.equal(s.parseSiteView('stripe'), 'stripe')
+  for (const junk of [undefined, '', 'RECENT', 'nope', ['recent', 'live'], 7]) assert.equal(s.parseSiteView(junk), 'all')
+  assert.equal(s.sitesHref('all'), '/sites')
+  assert.equal(s.sitesHref('recent'), '/sites?view=recent')
+  assert.equal(s.folderHref('cmabc123', 'all'), '/sites/cmabc123')
+  assert.equal(s.folderHref('cmabc123', 'recent'), '/sites/cmabc123?view=recent')
+  // Round trip: the folder's ?view= read back gives the same "All sites" link for every pill.
+  for (const v of s.SITE_VIEWS) {
+    const back = new URL(s.folderHref('c1', v), 'http://x').searchParams.get('view') ?? undefined
+    assert.equal(s.sitesHref(s.parseSiteView(back)), s.sitesHref(v))
+  }
+})
+
 test('recentlyOnboarded: first onboarding form in the last 7 days, newest first; no form = not in it', () => {
   const now = Date.parse('2026-12-10T15:00:00Z')
   const rows = [
