@@ -151,7 +151,7 @@ export async function onboardingReminders(o: { now?: number; send: boolean; catc
       }
       if (next.kind === 'wait') {
         const sent = record?.reminders.length ?? 0
-        rows.push({ ...base, status: 'waiting', why: !record && backlogBefore != null && Date.parse(s.created ?? '') < backlogBefore ? 'signed up before the reminders started: send the catch-up' : `${sent} of ${REMINDER_DAYS.length} reminders sent; the next isn't due yet` })
+        rows.push({ ...base, status: 'waiting', why: !record && backlogBefore != null && Date.parse(s.created ?? '') + REMINDER_DAYS[0] * 86_400_000 < backlogBefore ? 'signed up before the reminders started: send the catch-up' : !record ? `first reminder ${REMINDER_DAYS[0]} days after they signed up` : `${sent} of ${REMINDER_DAYS.length} reminders sent; the next isn't due yet` })
         continue
       }
       const phone = u.customer.phone ?? s.phone ?? null
