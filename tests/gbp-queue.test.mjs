@@ -600,6 +600,22 @@ test('queued, and then the form says they have one: not sent, Maps checked or no
   assert.match(open(db, 'a').detail, /already have a profile/)
 })
 
+test('the form says yes, but a person marked “needs a profile” on the board: it goes out (Mindful, 2026-12-10)', async () => {
+  const h = hub(db)
+  addClient(db, 'mindful', { answer: 'Yes' })
+  // The Hub's own status doesn't outrank the form…
+  assert.match((await h.queueSetupSends(['mindful'], null)).left[0].why, /The form says they already have a profile/)
+  // …a person picking it does, even when it's the status already there.
+  await h.saveGbpBoard('mindful', { status: state(db, 'mindful').status ?? 'needed' }, 'alex@x')
+  assert.ok(state(db, 'mindful').statusBy)
+  assert.deepEqual((await h.queueSetupSends(['mindful'], 'alex@x')).queued, ['mindful'])
+  // A pick made before statusBy existed counts too: it's in the board's history with who did it.
+  addClient(db, 'older', { answer: 'Yes' })
+  const s = state(db, 'older')
+  put('older', { status: 'needed', statusBy: undefined, history: [...s.history, { at: '2026-12-10T20:00:00Z', by: 'alex@x', what: 'Status set to needed' }] })
+  assert.deepEqual((await h.queueSetupSends(['older'], 'alex@x')).queued, ['older'])
+})
+
 test('a listing that already shows the site we built isn’t a one-tap send', async () => {
   const h = hub(db)
   const listing = { placeId: 'p', name: 'A Roofing', address: 'Boston, MA 02108, USA', phone: '(603) 555-0142', website: 'https://www.acmeroof.com/', mapsUrl: 'https://maps.google.com/?cid=1', status: 'OPERATIONAL', matches: ['same phone', 'same website', 'same name'], related: true }

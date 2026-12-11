@@ -414,6 +414,11 @@ export type SendFacts = {
   managed: boolean
   /** The onboarding form's "Do you have a Google Business Profile?". */
   says: 'yes' | 'no' | null
+  /**
+   * A person marked on their board that they need a profile ("Needs a profile" or "Has a listing to
+   * claim"): that outranks the form's Yes (Mindful, 2026-12-10: "Yes", profile link "none.com").
+   */
+  marked?: boolean
   /** The Hub checks Google Maps for them on its own (they need a profile); otherwise a person does on their board. */
   autoChecked: boolean
 }
@@ -439,7 +444,7 @@ export function sendCheck(f: SendFacts): { content: string | null; hold: string 
         : null
   const hold =
     content ??
-    (f.says === 'yes'
+    (f.says === 'yes' && !f.marked
       ? 'The form says they already have a profile. Check with them, or mark it on their board.'
       : f.managed
         ? 'Their Google listing already shows their website, so someone looks after it. Check with them, then mark it on their board.'

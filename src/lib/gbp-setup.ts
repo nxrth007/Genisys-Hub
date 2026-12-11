@@ -111,6 +111,11 @@ export type GbpState = {
   skippedAt?: string | null
   /** When a reminder was last claimed, just before it's texted. */
   remindedAt?: string | null
+  /**
+   * A person set the status (on the board, or by setting the listing by hand). The Hub's own status
+   * after a form's "No" has none, so a later form's "Yes" still holds a one-tap send for those.
+   */
+  statusBy?: { by: string | null; at: string } | null
 }
 
 const empty = (): GbpState => ({ status: null, values: {}, lookup: null, profileUrl: null, reviewUrl: null, texts: [], remind: false, history: [] })
@@ -470,7 +475,10 @@ export async function setListingByHand(
   const lookup = handSetLookup(listing, by, now())
   await change(id, (s) => {
     s.lookup = lookup
-    if (!s.status || s.status === 'needed') s.status = 'existing'
+    if (!s.status || s.status === 'needed') {
+      s.status = 'existing'
+      s.statusBy = { by, at: now() }
+    }
     const ids = [input.placeId && `place ID ${input.placeId}`, input.cid && `CID ${input.cid}`].filter(Boolean).join(', ')
     s.history.push({ at: now(), by, what: `Listing set by hand (${ids}): ${listing.name}${listing.address ? `, ${listing.address}` : ''}. Maps searches leave it alone until it’s cleared.` })
   })
@@ -517,9 +525,16 @@ export async function maybeCheckListings(nowMs = Date.now()): Promise<number> {
 export async function saveGbpBoard(id: string, patch: { values?: unknown; status?: unknown; remind?: unknown }, by: string | null): Promise<GbpState> {
   const state = await change(id, (s) => {
     if (patch.values !== undefined) s.values = cleanValues(patch.values)
-    if (typeof patch.status === 'string' && (GBP_STATUSES as readonly string[]).includes(patch.status) && patch.status !== s.status) {
-      s.status = patch.status as GbpStatus
-      s.history.push({ at: now(), by, what: `Status set to ${patch.status}` })
+    if (typeof patch.status === 'string' && (GBP_STATUSES as readonly string[]).includes(patch.status)) {
+      if (patch.status !== s.status) {
+        s.status = patch.status as GbpStatus
+        s.statusBy = { by, at: now() }
+        s.history.push({ at: now(), by, what: `Status set to ${patch.status}` })
+      } else if (!s.statusBy) {
+        // Picking the status the Hub had already set makes it a person's word too.
+        s.statusBy = { by, at: now() }
+        s.history.push({ at: now(), by, what: `Status confirmed as ${patch.status}` })
+      }
     }
     if (typeof patch.remind === 'boolean') s.remind = patch.remind
   })
@@ -841,6 +856,15 @@ async function claimSend(id: string, by: string | null): Promise<OpenRow | null>
 }
 
 /** What a send would do for a client, and what stops it. */
+/**
+ * A person set the status they're on: recorded since 2026-12-11 (statusBy), and before that only in the
+ * board's history ("Status set to needed", with who did it).
+ */
+function personSetStatus(s: GbpState): boolean {
+  if (s.statusBy) return true
+  return !!s.status && s.history.some((h) => !!h.by && h.what === `Status set to ${s.status}`)
+}
+
 function sendView(board: GbpBoard) {
   const x = { ...board.prefill, ...board.state.values }
   const verdict = listingVerdict(board.state.lookup)
@@ -859,6 +883,9 @@ function sendView(board: GbpBoard) {
     listing: verdict.kind,
     managed,
     says: board.intake.says,
+    // A person said on the board that they need one (picked the status, or set their listing by hand).
+    // The Hub's own "needs a profile" after a form's "No" doesn't count: a later form's "Yes" still holds.
+    marked: (board.state.status === 'needed' || board.state.status === 'existing') && personSetStatus(board.state),
     autoChecked: status === 'needed' || status === 'existing',
   })
   return { x, verdict, done, underway, managed, check }

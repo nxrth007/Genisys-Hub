@@ -432,3 +432,18 @@ test('Maps searching steps aside for a listing set by hand (gbp-setup.ts)', () =
   assert.match(setupSource, /export async function setListingByHand\(/)
   assert.match(setupSource, /export async function clearListingByHand\(/)
 })
+
+test('a person marking the board outranks the form’s Yes, and only for the form’s Yes', () => {
+  // Mindful Construction (2026-12-10): the form said "Yes" with "none.com"; Maps found only a California namesake.
+  const mindful = { businessName: 'Mindful Construction Corp', ownerFirstName: 'Alazar', ownerPhone: '(773) 555-0100', ownerEmail: 'owner@example.com', category: 'Painter', siteLive: true, listing: 'maybe', managed: false, says: 'yes', autoChecked: true }
+  assert.match(plan.sendCheck(mindful).hold, /already have a profile/)
+  assert.equal(plan.sendCheck({ ...mindful, marked: true }).hold, null)
+  assert.equal(plan.sendCheck({ ...mindful, marked: true }).block, null)
+  // Marking never lifts the others: a listing showing our site, a bad name, no way to reach them, Maps unchecked.
+  assert.match(plan.sendCheck({ ...mindful, marked: true, listing: 'claim', managed: true }).hold, /already shows their website/)
+  assert.match(plan.sendCheck({ ...mindful, marked: true, businessName: 'No' }).hold, /isn’t a business name/)
+  assert.match(plan.sendCheck({ ...mindful, marked: true, ownerPhone: '', ownerEmail: '' }).hold, /No owner cell or email/)
+  assert.match(plan.sendCheck({ ...mindful, marked: true, listing: 'unchecked' }).block, /Google Maps isn’t checked/)
+  // gbp-setup.ts counts only a status a person set (gbp-queue.test.mjs runs it end to end).
+  assert.match(setupSource, /marked: \(board\.state\.status === 'needed' \|\| board\.state\.status === 'existing'\) && personSetStatus\(board\.state\)/)
+})
