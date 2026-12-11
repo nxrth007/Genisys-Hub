@@ -2591,8 +2591,9 @@ model SeoSite {
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
-  runs  SeoRun[]
-  posts SeoPost[]
+  runs      SeoRun[]
+  posts     SeoPost[]
+  publishes LovablePublish[]
 
   @@index([archivedAt])
 }
@@ -2677,6 +2678,34 @@ model SeoPost {
 
   @@unique([siteId, slug])
   @@index([siteId, status])
+}
+
+/// One Lovable publish of a client site for a single commit on its default
+/// branch. Unique per site and commit, so a merge is published once
+/// (src/lib/seo/merge-publish.ts). waiting | deploying | published | failed | unmapped.
+model LovablePublish {
+  id               String    @id @default(cuid())
+  siteId           String
+  site             SeoSite   @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  repoFullName     String
+  commitSha        String
+  status           String
+  /// seo | domain-guard | poll | webhook | merge-check | api
+  source           String
+  prNumber         Int?
+  attempts         Int       @default(0)
+  publishedAt      DateTime?
+  error            String?   @db.Text
+  lovableProjectId String?
+  deploymentId     String?
+  /// When the empty "Sync to Lovable" commit was pushed for this merge.
+  nudgedAt         DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@unique([siteId, commitSha])
+  @@index([status, updatedAt])
+  @@index([repoFullName, createdAt])
 }
 
 // ---------------------------------------------------------------------------

@@ -352,6 +352,8 @@ test('billing rule: the queue imports nothing that could reach the Anthropic API
     '@/lib/pending-builds-git-plan',
     '@/lib/pending-builds-server',
     '@/lib/seo/github',
+    // Records the merge commit so the site is published in Lovable. The queue still never calls Lovable or Anthropic itself.
+    '@/lib/seo/merge-publish-queue',
   ])
   for (const file of QUEUE_FILES) {
     const text = source(file)

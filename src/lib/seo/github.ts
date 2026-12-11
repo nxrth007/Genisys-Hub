@@ -772,6 +772,33 @@ export async function getPullRequest(
 }
 
 /**
+ * Recently updated closed pull requests that were merged into `base`, newest
+ * merge first. Closed-without-merging PRs are dropped. Used to notice merges
+ * the webhook didn't deliver, including ones made through the GitHub API.
+ */
+export async function listMergedPullRequests(
+  fullName: string,
+  base: string,
+  n = 20,
+): Promise<{ number: number; mergeCommitSha: string; mergedAt: string; baseRef: string }[]> {
+  const perPage = Math.min(Math.max(Math.floor(n) || 1, 1), 30)
+  const list = await get<RawPull[]>(
+    `${repoPath(fullName)}/pulls?state=closed&base=${encodeURIComponent(base)}&sort=updated&direction=desc&per_page=${perPage}`,
+  )
+  const out: { number: number; mergeCommitSha: string; mergedAt: string; baseRef: string; at: number }[] = []
+  for (const pr of list ?? []) {
+    if (!pr.merged_at || !pr.merge_commit_sha) continue
+    const baseRef = pr.base?.ref ?? base
+    if (baseRef !== base) continue
+    const at = Date.parse(pr.merged_at)
+    if (!Number.isFinite(at)) continue
+    out.push({ number: pr.number, mergeCommitSha: pr.merge_commit_sha, mergedAt: pr.merged_at, baseRef, at })
+  }
+  out.sort((a, b) => b.at - a.at)
+  return out.map((row) => ({ number: row.number, mergeCommitSha: row.mergeCommitSha, mergedAt: row.mergedAt, baseRef: row.baseRef }))
+}
+
+/**
  * Squash-merge, pinned to `headSha`: GitHub answers 409 if anything was
  * pushed to the PR after it was reviewed, and 405 if it can't merge.
  * Returns the merge commit's sha.
