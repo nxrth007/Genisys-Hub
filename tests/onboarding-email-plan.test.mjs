@@ -81,6 +81,9 @@ test('the backlog waits for a person; the catch-up sends their first reminder, t
   assert.deepEqual(plan.nextReminder({ signedUpAt: at(0), record: after, now: T0 + 23 * DAY, backlogBefore }), { kind: 'wait' })
   assert.deepEqual(plan.nextReminder({ signedUpAt: at(0), record: after, now: T0 + 24 * DAY, backlogBefore }), { kind: 'send', step: 1 })
   assert.deepEqual(plan.nextReminder({ signedUpAt: at(0), record: after, now: T0 + 24 * DAY, backlogBefore, catchUp: true }), { kind: 'wait' }, 'the catch-up only ever sends a first reminder')
+  // Under three days in, the catch-up leaves them alone and the automation has them.
+  assert.deepEqual(plan.nextReminder({ signedUpAt: at(19), record: null, now, backlogBefore, catchUp: true }), { kind: 'wait' })
+  assert.deepEqual(plan.nextReminder({ signedUpAt: at(19), record: null, now: T0 + 22 * DAY, backlogBefore }), { kind: 'send', step: 0 })
   // Someone who signed up after it started is the automation's.
   assert.deepEqual(plan.nextReminder({ signedUpAt: at(21), record: null, now: T0 + 24 * DAY, backlogBefore }), { kind: 'send', step: 0 })
 })

@@ -158,8 +158,9 @@ export type NextReminder = { kind: 'send'; step: number } | { kind: 'wait' } | {
 /**
  * Whether a reminder is due for someone on the trial with no onboarding form in. `backlogBefore`:
  * people who signed up before then and have no record yet are a person's to start (the Hub's
- * catch-up button), so the automation never emails the whole backlog on its own. `catchUp`: that
- * button asking, which sends the first reminder whatever the day count.
+ * catch-up), so the automation never emails the whole backlog on its own; anyone who signed up
+ * under three days before then is the automation's anyway. `catchUp`: a person asking, which sends
+ * the first reminder to anyone three days or more in with none yet.
  */
 export function nextReminder(o: { signedUpAt: string; record: EmailRecord | null; now: number; backlogBefore?: number | null; catchUp?: boolean }): NextReminder {
   const r = o.record
@@ -170,8 +171,10 @@ export function nextReminder(o: { signedUpAt: string; record: EmailRecord | null
   if (!Number.isFinite(signed)) return { kind: 'wait' }
   const last = lastEmailAt(r)
   if (Number.isFinite(last) && o.now - last < MIN_GAP_DAYS * DAY) return { kind: 'wait' }
-  if (o.catchUp) return sent === 0 ? { kind: 'send', step: 0 } : { kind: 'wait' }
-  if (!r && o.backlogBefore != null && signed < o.backlogBefore) return { kind: 'wait' }
+  // Under three days in, nobody is behind yet: the normal schedule has them, backlog or not.
+  const firstDue = REMINDER_DAYS[0] * DAY
+  if (o.catchUp) return sent === 0 && o.now - signed >= firstDue ? { kind: 'send', step: 0 } : { kind: 'wait' }
+  if (!r && o.backlogBefore != null && signed + firstDue < o.backlogBefore) return { kind: 'wait' }
   if (o.now - signed < REMINDER_DAYS[sent] * DAY) return { kind: 'wait' }
   return { kind: 'send', step: sent }
 }
