@@ -4,6 +4,7 @@
  * ring, and whether its texting verification can be filed yet. The work
  * itself is in ./number-request.ts.
  */
+import { identityFix } from '../ein'
 import { firstPhone, toE164 } from './phone'
 
 /** "+18556762067" → "(855) 676-2067"; anything else comes back as it was. */
@@ -178,7 +179,9 @@ export const FILE_RETRY_MS = 6 * 60 * 60_000
 /** What a bought number's request should say once Twilio has answered its texting verification. */
 export function rejectionNote(verificationNote: string | null | undefined): string {
   const why = (verificationNote ?? '').trim()
-  return `Twilio rejected the texting verification${why ? `: ${why}` : ''}. Fix it and file it again in Genisys OS → Settings → Phone Numbers.`
+  // A rejection of who the business is says what to change (the EIN and the exact name the IRS has for it).
+  const fix = identityFix(why)
+  return `Twilio rejected the texting verification${why ? `: ${why}` : ''}. ${fix ? `${fix} Then file it again` : 'Fix it and file it again'} in Genisys OS → Settings → Phone Numbers.`
 }
 
 /**

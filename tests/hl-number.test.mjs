@@ -200,6 +200,8 @@ test('reconcileVerify: a rejection becomes the note once; a re-filing clears it;
   // A filing that couldn't go in yet keeps its note until it works.
   assert.equal(plan.reconcileVerify({ verificationStatus: 'none', verificationNote: null, currentNote: 'Add the full business address.' }), null)
   assert.match(plan.rejectionNote(null), /^Twilio rejected the texting verification\. Fix it/)
+  // Jcore and RCF, 2026-12-11: a rejection of who the business is says what to change.
+  assert.match(plan.rejectionNote('Entity Misclassification (Legal Entity Type Mismatch)'), /^Twilio rejected the texting verification: Entity Misclassification \(Legal Entity Type Mismatch\)\. It was filed as a sole proprietor, but Twilio found a registered business\..*CP 575.*Then file it again in Genisys OS → Settings → Phone Numbers\.$/)
 })
 
 test('number texts: plain, short, and each links to where to act', () => {

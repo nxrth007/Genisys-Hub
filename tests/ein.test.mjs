@@ -146,3 +146,15 @@ test('a rejection of the EIN is told apart from the sole-proprietor one, which d
   assert.equal(e.einRefused('Website Must Be Established and Active'), false)
   assert.equal(e.einRefused(null, null), false)
 })
+
+test('a registered business filed as a sole proprietor is told apart, and both identity rejections say to fix the name, never to drop the EIN', () => {
+  assert.equal(e.entityMisclassified('Entity Misclassification (Legal Entity Type Mismatch)'), true)
+  assert.equal(e.entityMisclassified('BRN Validation Failure: Invalid Sole Proprietorship Classification'), true)
+  assert.equal(e.entityMisclassified(null, 30915), true)
+  assert.equal(e.entityMisclassified('Business Registration Number Is Missing or Invalid'), false)
+  assert.equal(e.entityMisclassified('Website Must Be Established and Active'), false)
+  assert.match(e.identityFix('Entity Misclassification (Legal Entity Type Mismatch)'), /registered business.*EIN.*CP 575/)
+  assert.match(e.identityFix('Business Registration Number Is Missing or Invalid'), /couldn’t match the EIN.*CP 575/)
+  assert.equal(e.identityFix('Website Must Be Established and Active'), null)
+  for (const n of ['Entity Misclassification (Legal Entity Type Mismatch)', 'Business Registration Number Is Missing or Invalid']) assert.doesNotMatch(e.identityFix(n), /without (the|its) EIN|sole proprietor\./i)
+})

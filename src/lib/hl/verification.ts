@@ -3,7 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { parseUsAddress } from '@/lib/address-parse'
 import { GEO_RESET } from '@/lib/geocode'
 import { completeBusinessAddress } from '@/lib/intake-tidy'
-import { einProblem, einRefused, filingNames, usableEin } from '@/lib/ein'
+import { einProblem, filingNames } from '@/lib/ein'
 import { readProfile } from './accounts'
 import { HlInputError } from './http'
 import { renderTemplate } from './merge'
@@ -354,61 +354,21 @@ async function sendFiling(client: TwilioClient, request: Awaited<ReturnType<type
     : client.messaging.v1.tollfreeVerifications.create(params)
 }
 
-/** Ask Twilio where a verification stands. A new rejection of the EIN is filed again at once without it (refileWithoutEin). */
-export async function refreshVerification(numberId: string): Promise<{ status: string; note: string | null; refiled?: string }> {
+/**
+ * Ask Twilio where a verification stands. A rejection waits for a person, with what to fix (rejectionNote).
+ * Until 2026-12-11 a rejection of the EIN was filed again at once as a sole proprietor without it; Twilio
+ * refused both that ran (Jcore General Contractor, RCF Restoration LLC: "Entity Misclassification"), since a
+ * business with an EIN is registered. Such a business passes only with its EIN under the name the IRS has.
+ */
+export async function refreshVerification(numberId: string): Promise<{ status: string; note: string | null }> {
   const number = await prisma.hlPhoneNumber.findUnique({ where: { id: numberId } })
   if (!number?.verificationSid) throw new HlInputError('Nothing filed for this number yet.')
   const client = await twilioClient()
   const v = await client.messaging.v1.tollfreeVerifications(number.verificationSid).fetch()
   const status = STATUS[v.status] ?? number.verificationStatus
   const note = v.rejectionReason || (v.errorCode ? `Error ${v.errorCode}` : null)
-  if (status === 'rejected' && number.verificationStatus !== 'rejected' && number.kind === 'toll_free' && einRefused(note, v.errorCode)) {
-    const refiled = await refileWithoutEin({ id: number.id, accountId: number.accountId, verificationSid: number.verificationSid }, client, v)
-    if (refiled) return refiled
-  }
   await prisma.hlPhoneNumber.update({ where: { id: numberId }, data: { verificationStatus: status, verificationNote: note } })
   return { status, note }
-}
-
-/**
- * Twilio couldn't match the EIN on file to the business (30527: All Pro Painting's looked real, 2026-12-01).
- * Twilio's own fix is filing again without it, and Alex's rule (2026-12-02) is the same: no chasing the client.
- * So the EIN comes off the Business Profile and the rejected filing is edited into a sole proprietor's, under
- * the owner's own name (tollFreeFiling), before anyone is texted about a rejection. Only the EIN Twilio refused
- * comes off, once: a second rejection, with no EIN left, waits for a person as any other does. The EIN is still
- * in their onboarding answers, and the number request's log says what happened.
- */
-async function refileWithoutEin(
-  number: { id: string; accountId: string; verificationSid: string },
-  client: TwilioClient,
-  rejected: { businessRegistrationNumber?: string | null },
-): Promise<{ status: string; note: null; refiled: string } | null> {
-  const account = await prisma.hlAccount.findUnique({ where: { id: number.accountId }, select: { profile: true } })
-  if (!account) return null
-  const profile = readProfile(account.profile)
-  const ein = usableEin(profile.ein)
-  const filed = (rejected.businessRegistrationNumber ?? '').replace(/\D/g, '')
-  // Nothing to take off, or an EIN typed in since the filing went in (a person's fix, theirs to file).
-  if (!ein || (filed && filed !== ein)) return null
-  const saveEin = (value: string) => prisma.hlAccount.update({ where: { id: number.accountId }, data: { profile: { ...profile, ein: value } as Prisma.InputJsonValue } })
-  await saveEin('')
-  try {
-    const { request } = await verificationDraft(number.id)
-    const as = `${request.businessName}${request.doingBusinessAs ? ` DBA ${request.doingBusinessAs}` : ''}`
-    const v = await sendFiling(client, request, { editSid: number.verificationSid, editReason: `No EIN: filed as a sole proprietor, ${as}` })
-    const status = STATUS[v.status] ?? 'pending'
-    await prisma.hlPhoneNumber.update({ where: { id: number.id }, data: { verificationSid: v.sid, verificationStatus: status, verificationNote: null, verificationAt: new Date() } })
-    const said = `Twilio couldn’t match the EIN on file to ${profile.businessName}, so it came off the Business Profile and texting was filed again as a sole proprietor: ${as}.`
-    console.log(`[genisys-os] ${said}`)
-    // number-request.ts imports this file, so it's loaded when it's needed.
-    await import('./number-request').then((m) => m.noteForNumber(number.id, said)).catch(() => {})
-    return { status, note: null, refiled: said }
-  } catch (err) {
-    // It couldn't go in again: the EIN goes back, and the rejection is handled as any other.
-    await saveEin(profile.ein ?? '').catch(() => {})
-    console.warn(`[genisys-os] filing ${number.id} again without its EIN failed:`, err instanceof Error ? err.message : err)
-    return null
-  }
 }
 
 /** Every 30 minutes: check pending verifications, so a number starts texting soon after Twilio approves it. */

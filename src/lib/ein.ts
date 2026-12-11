@@ -103,3 +103,31 @@ export function einRefused(note: string | null | undefined, errorCode?: number |
   if (/sole\s*proprietor/i.test(n)) return false
   return /business registration number|\bBRN\b|\b30527\b/i.test(n)
 }
+
+/**
+ * Whether Twilio's rejection says the business type is wrong: filed as a sole
+ * proprietor when it's a registered business ("Entity Misclassification
+ * (Legal Entity Type Mismatch)", "Invalid Sole Proprietorship
+ * Classification", 30915). Jcore General Contractor and RCF Restoration LLC,
+ * 2026-12-11: both gave an EIN, Twilio couldn't match it to the name filed,
+ * the Hub then filed them as sole proprietors without it, and Twilio refused
+ * that too. A registered business can only pass with its EIN under the exact
+ * name the IRS has for it.
+ */
+export function entityMisclassified(note: string | null | undefined, errorCode?: number | null): boolean {
+  if (errorCode === 30915) return true
+  return /misclassif|entity\s*type|sole\s*propriet|\b30915\b/i.test(note ?? '')
+}
+
+/**
+ * What a person does about a rejection of the business's identity, in plain
+ * words, or null for any other rejection. Never "drop the EIN": a business
+ * that has one is registered, and Twilio refuses it as a sole proprietor.
+ */
+export function identityFix(note: string | null | undefined, errorCode?: number | null): string | null {
+  if (entityMisclassified(note, errorCode))
+    return 'It was filed as a sole proprietor, but Twilio found a registered business. In Settings → Business Profile put its EIN and, in Legal business name, the exact name on its IRS EIN letter (CP 575); keep the name it trades under in Business name.'
+  if (einRefused(note, errorCode))
+    return 'Twilio couldn’t match the EIN to the legal name. In Settings → Business Profile put the exact name on its IRS EIN letter (CP 575) in Legal business name, and check the EIN’s digits; keep the name it trades under in Business name.'
+  return null
+}
