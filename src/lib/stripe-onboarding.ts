@@ -286,6 +286,8 @@ export type StripeGateStatus = {
     livemode: boolean
     /** Their welcome text (src/lib/signup-welcome-plan.ts); null when nothing was to be texted (test mode, a dev Hub). */
     welcome?: { sent: boolean; why: string | null } | null
+    /** Their welcome email from alex@ (src/lib/onboarding-emails.ts). */
+    welcomeEmail?: { sent: boolean; why: string | null } | null
   } | null
 }
 

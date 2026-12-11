@@ -5,6 +5,7 @@ import { recordJourney, setJourneyStage } from '@/lib/client-journey'
 import { markTrackerStep } from '@/lib/onboarding-tracker'
 import { textTeam } from '@/lib/team-sms'
 import { planSignupWelcome } from '@/lib/signup-welcome-plan'
+import { sendWelcomeEmail } from '@/lib/onboarding-emails'
 import { FOLLOW_UP_DAYS, nextFollowUp, nudgeHoursOk, planSignupNudge, readNudgeSequence, signupFollowUpText, signupPhoneKey, unfinishedCheckouts, type NudgeSequence } from '@/lib/signup-nudge-plan'
 import { checkoutMember, claimStripeNudge, claimStripeSignup, customerSignedUp, noteStripeStatus, recentCheckoutSessions, rememberMember, stripeCustomer, StripeUnavailable } from '@/lib/stripe-onboarding'
 import { shortDate, signupIsLate, signupMoment, signupsFromSessions, stripeSignupText, type StripeNews } from '@/lib/stripe-onboarding-plan'
@@ -13,7 +14,9 @@ import { shortDate, signupIsLate, signupMoment, signupsFromSessions, stripeSignu
  * Telling the team about a new Stripe trial, whichever door it comes through,
  * and welcoming the person who signed up.
  *
- * The person gets their text first (Alex, 2026-11-30): thanks for signing up,
+ * The person gets their text first (Alex, 2026-11-30), then a welcome email from alex@leadgenisys.com
+ * with the same link and what the form asks for (2026-12-11, src/lib/onboarding-emails.ts, which also
+ * emails reminders to trials with no onboarding form): thanks for signing up,
  * we're looking forward to onboarding you, and the onboarding form's link for
  * coming back later (src/lib/signup-welcome-plan.ts). It goes from Lead
  * Genisys's GHL line to the phone they typed on the signup page, once per
@@ -67,7 +70,10 @@ export async function announceSignup(n: SignupNews, source: 'webhook' | 'poll', 
   // The person who signed up hears first: thanks, and the onboarding form's link for later.
   const welcome = texting ? await welcomeNewMember({ phone, name: typed?.name ?? name, signedUpAt, now }) : null
   if (welcome && !welcome.sent) console.warn(`[stripe-signups] ${n.sessionId}: no welcome text: ${welcome.why}`)
-  await noteStripeStatus('signup', { at: new Date().toISOString(), who, email, price: m?.price ?? null, trialEnd: m?.trialEnd ?? null, livemode: n.livemode, welcome: welcome && { sent: welcome.sent, why: welcome.sent ? null : welcome.why } })
+  // And the same from Alex's inbox: what the onboarding form needs, with their own sign-in link (src/lib/onboarding-emails.ts).
+  const welcomeMail = texting ? await sendWelcomeEmail({ customerId: customerId ?? null, email: email ?? null, name: typed?.name ?? name ?? null, sessionId: n.sessionId ?? null, trialEnd: m?.trialEnd ?? null, now }) : null
+  if (welcomeMail && !welcomeMail.sent) console.warn(`[stripe-signups] ${n.sessionId}: no welcome email: ${welcomeMail.why}`)
+  await noteStripeStatus('signup', { at: new Date().toISOString(), who, email, price: m?.price ?? null, trialEnd: m?.trialEnd ?? null, livemode: n.livemode, welcome: welcome && { sent: welcome.sent, why: welcome.sent ? null : welcome.why }, welcomeEmail: welcomeMail && { sent: welcomeMail.sent, why: welcomeMail.sent ? null : welcomeMail.why } })
 
   // The team's text goes before the Slack post, which has no timeout.
   if (texting) {

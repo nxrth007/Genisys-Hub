@@ -54,6 +54,7 @@ function setup({ sessions = { data: [] }, member = null, customer = MARIA, ghl =
   const slack = []
   const sms = []
   const notes = []
+  const emails = []
   const prisma = {
     appSetting: {
       findUnique: async ({ where }) => (store.has(where.key) ? { key: where.key, value: store.get(where.key) } : null),
@@ -112,6 +113,7 @@ function setup({ sessions = { data: [] }, member = null, customer = MARIA, ghl =
     '@/lib/onboarding-tracker': { markTrackerStep: async () => ({ ok: true }) },
     '@/lib/team-sms': { textTeam: async (message, label) => (texts.push({ message, label }), []) },
     '@/lib/signup-welcome-plan': welcomePlan,
+    '@/lib/onboarding-emails': { sendWelcomeEmail: async (o) => (emails.push(o), { sent: true }) },
     '@/lib/stripe-onboarding': {
       checkoutMember: async () => member ?? { valid: false, reason: 'not looked up in this test' },
       claimStripeSignup: async (id) => {
@@ -135,7 +137,7 @@ function setup({ sessions = { data: [] }, member = null, customer = MARIA, ghl =
     },
     '@/lib/stripe-onboarding-plan': plan,
   })
-  return { alerts, store, texts, slack, sms, notes, state }
+  return { alerts, store, texts, slack, sms, notes, state, emails }
 }
 
 /** The texts GHL took. */
@@ -254,6 +256,19 @@ test('the person who signed up gets one welcome text with the onboarding link, f
   assert.equal(texts.length, 1)
   assert.doesNotMatch(texts[0].message, /welcome/i, 'the team hears about the welcome text only when it did not go')
   assert.deepEqual(notes.find((n) => n.part === 'signup').data.welcome, { sent: true, why: null })
+})
+
+test('the person who signed up also gets the welcome email, with their checkout for the sign-in link; never from test mode', async () => {
+  const { alerts, emails, notes } = setup()
+  await inProduction(() => alerts.announceSignup(news(), 'webhook'))
+  assert.equal(emails.length, 1)
+  assert.equal(emails[0].sessionId, 'cs_live_1')
+  assert.equal(emails[0].name, 'Maria Lopez')
+  assert.ok(emails[0].email)
+  assert.deepEqual(notes.find((n) => n.part === 'signup').data.welcomeEmail, { sent: true, why: null })
+  const test = setup()
+  await inProduction(() => test.alerts.announceSignup(news({ livemode: false }), 'webhook'))
+  assert.equal(test.emails.length, 0)
 })
 
 test('their name and phone come from what they typed on the signup page, not the card', async () => {

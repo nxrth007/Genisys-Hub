@@ -48,6 +48,7 @@ import { sweepLeadAlertInstalls } from './lead-alert-install'
 import { maybeCheckListings, maybeSendGbpReminders, maybeSendQueuedSetups } from './gbp-setup'
 import { maybeAlertWhopSignups } from './whop-signup-alerts'
 import { maybePollStripeSignups } from './stripe-signup-alerts'
+import { maybeSendOnboardingReminders } from './onboarding-emails'
 import { maybeCheckStripeOnboarding } from './stripe-onboarding'
 import { maybeReconcileDisputes } from './disputes/run'
 import { redactSecrets } from './disputes/plan'
@@ -568,6 +569,12 @@ export function initScheduler() {
         if (n) console.log(`[scheduler] stripe: ${n} sign-up(s) the webhook missed, texted`)
       })
       .catch((err) => console.error('[scheduler] stripe sign-up poll failed:', err))
+    // Trials with no onboarding form: reminder emails from alex@leadgenisys.com on days 3, 6 and 10 (every 30 min, 9 AM–6 PM ET).
+    void maybeSendOnboardingReminders()
+      .then((n) => {
+        if (n) console.log(`[scheduler] onboarding: ${n} reminder email(s) sent`)
+      })
+      .catch((err) => console.error('[scheduler] onboarding reminder emails failed:', err))
     // Stripe sign-up gate: can the Hub ask Stripe, are the Vault entries there (every 6 h; says so in Slack once it works, and when it breaks).
     void maybeCheckStripeOnboarding().catch((err) => console.error('[stripe-onboarding] self-check:', err))
     // Render monitor: failed deploys, error logs, health check → text Ethan (every 5 min, RENDER_MONITOR_ENABLED=1).
