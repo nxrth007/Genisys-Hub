@@ -62,7 +62,7 @@ test('the detail lists the blog posts a commit published, as live URLs, and the 
     { path: 'src/content/blog/old-post.json', status: 'modified' },
     { path: 'src/lib/seo.ts', status: 'modified' },
   ]
-  const d = p.seoCommitDetail({ repo: 'nxrth007/calvinsconstruction', sha: 'abcdef1234567890abcdef1234567890abcdef12', files, siteOrigin: 'https://calvinsconstruction.org' })
+  const d = p.seoCommitDetail({ repo: 'nxrth007/calvinsconstruction', sha: 'abcdef1234567890abcdef1234567890abcdef12', files, siteOrigin: 'https://calvinsconstruction.org', live: new Set(['src/content/blog/houston-fence-permits.json', 'src/content/blog/kitchen-permits.json']) })
   assert.match(d, /^2 blog posts published: https:\/\/calvinsconstruction\.org\/blog\/houston-fence-permits, https:\/\/calvinsconstruction\.org\/blog\/kitchen-permits/)
   assert.match(d, /2 other site files changed/)
   assert.match(d, /commit abcdef1 https:\/\/github\.com\/nxrth007\/calvinsconstruction\/commit\/abcdef1234567890abcdef1234567890abcdef12$/)
@@ -99,14 +99,17 @@ test('the dispute timeline gets one SEO line; the packet itemizes it in its own 
   assert.match(readFileSync(join(root, 'src/lib/disputes/gather.ts'), 'utf8'), /kind: SEO_KIND \}, orderBy: \{ occurredAt: 'asc' \}, take: 200/)
 })
 
-test('a post added and later removed is never called published; a commit that only added removed posts is not logged', () => {
+test('a post that isn\'t live is never called published; a commit that only added such posts is not logged', () => {
   const files = [
     { path: 'src/content/blog/breaker-keeps-tripping-chicago-home.json', status: 'added' },
     { path: 'src/content/blog/composite-pool-deck-houston.json', status: 'added' },
   ]
   const present = new Set(['src/content/blog/composite-pool-deck-houston.json'])
-  const d = p.seoCommitDetail({ repo: 'nxrth007/calvinsconstruction', sha: 'abcdef1', files, siteOrigin: 'https://calvinsconstruction.org', present })
-  assert.match(d, /^1 blog post published: https:\/\/calvinsconstruction\.org\/blog\/composite-pool-deck-houston · 1 other post added then later removed/)
+  const d = p.seoCommitDetail({ repo: 'nxrth007/calvinsconstruction', sha: 'abcdef1', files, siteOrigin: 'https://calvinsconstruction.org', live: present })
+  assert.match(d, /^1 blog post published: https:\/\/calvinsconstruction\.org\/blog\/composite-pool-deck-houston · 1 other post added but not on the live site when logged/)
+  // Not checked (no site URL): "added", never "published".
+  assert.match(p.seoCommitDetail({ repo: 'nxrth007/x', sha: 'abcdef1', files: files.slice(1), siteOrigin: null, live: null }), /^1 blog post added: \/blog\/composite-pool-deck-houston/)
+  assert.equal(p.postUrl('src/content/blog/a-b.json', 'https://x.org/'), 'https://x.org/blog/a-b')
   assert.doesNotMatch(d, /chicago/)
   assert.equal(p.deliveredSomething(files, present), true)
   assert.equal(p.deliveredSomething(files.slice(0, 1), present), false)
@@ -116,4 +119,8 @@ test('a post added and later removed is never called published; a commit that on
   const src = readFileSync(join(root, 'src/lib/disputes/seo-work.ts'), 'utf8')
   assert.match(src, /REBUILD_UNTIL = new Date\('2026-12-14T12:00:00Z'\)/)
   assert.match(src, /source: SEO_COMMIT_SOURCE, createdAt: \{ lt: now \}/)
+  // Site down: wait for the next run instead of writing rows that say nothing went live.
+  assert.match(src, /if \(!\(await loads\(origin \+ '\/'\)\)\) return 0/)
+  // Site down: wait for the next run instead of writing rows that say nothing went live.
+  assert.match(src, /if \(!\(await loads\(origin \+ '\/'\)\)\) return 0/)
 })

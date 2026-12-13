@@ -50,29 +50,39 @@ export function addedPostUrls(files: ChangedFile[], siteOrigin: string | null): 
     .map((slug) => (origin ? `${origin}/blog/${slug}` : `/blog/${slug}`))
 }
 
+/** The blog post files a commit added. */
+export function addedPostPaths(files: ChangedFile[]): string[] {
+  return files.filter(isAddedPost).map((f) => f.path)
+}
+
+/** A post file's URL on the client's site. */
+export function postUrl(path: string, siteOrigin: string): string {
+  return `${siteOrigin.replace(/\/+$/, '')}/blog/${path.replace(/^src\/content\/blog\//, '').replace(/\.json$/, '')}`
+}
+
 /**
- * Should this commit be logged? Not when all it did was add posts that are no longer in the repo
- * (an October engine run whose posts were taken down): nothing of it was delivered to the client.
- * `present` = the blog files in the repo today (null when unknown: then log it).
+ * Should this commit be logged? Not when all it did was add posts that aren't on the live site (an October
+ * engine run whose posts were taken down or are hidden by the site): nothing of it reached the client.
+ * `live` = post files whose page answered 200 when checked (null when unknown: then log it).
  */
-export function deliveredSomething(files: ChangedFile[] | null, present: Set<string> | null): boolean {
-  if (!files || !present) return true
-  return files.some((f) => !isAddedPost(f) || present.has(f.path))
+export function deliveredSomething(files: ChangedFile[] | null, live: Set<string> | null): boolean {
+  if (!files || !live) return true
+  return files.some((f) => !isAddedPost(f) || live.has(f.path))
 }
 
 /**
  * The ledger detail for a commit: posts it published that are still on the site, how much it touched, and
  * where to see it on GitHub. Posts it added that were later removed are counted, never listed as published.
  */
-export function seoCommitDetail(o: { repo: string; sha: string; files: ChangedFile[] | null; siteOrigin: string | null; present?: Set<string> | null }): string {
+export function seoCommitDetail(o: { repo: string; sha: string; files: ChangedFile[] | null; siteOrigin: string | null; live?: Set<string> | null }): string {
   const parts: string[] = []
   if (o.files) {
     const added = o.files.filter(isAddedPost)
-    const kept = o.present ? added.filter((f) => o.present!.has(f.path)) : added
+    const kept = o.live ? added.filter((f) => o.live!.has(f.path)) : added
     const posts = addedPostUrls(kept, o.siteOrigin)
-    if (posts.length) parts.push(`${posts.length} blog post${posts.length === 1 ? '' : 's'} published: ${posts.join(', ')}`)
+    if (posts.length) parts.push(`${posts.length} blog post${posts.length === 1 ? '' : 's'} ${o.live ? 'published' : 'added'}: ${posts.join(', ')}`)
     const gone = added.length - kept.length
-    if (gone > 0) parts.push(`${gone} other post${gone === 1 ? '' : 's'} added then later removed`)
+    if (gone > 0) parts.push(`${gone} other post${gone === 1 ? '' : 's'} added but not on the live site when logged`)
     const other = o.files.length - added.length
     if (other > 0) parts.push(`${other} other site file${other === 1 ? '' : 's'} changed`)
   }

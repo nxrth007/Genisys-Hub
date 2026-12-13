@@ -6,13 +6,16 @@
  */
 import { createHash } from 'node:crypto'
 import { prisma } from '@/lib/prisma'
-import { commitFiles, getTree, recentCommits } from '@/lib/seo/github'
+import { commitFiles, recentCommits } from '@/lib/seo/github'
+import { isPublicEvidenceUrl } from './plan'
 import { writeLedger, type NewRow } from './ledger'
 import {
   SEO_COMMIT_SOURCE,
   SEO_KIND,
   SEO_MANUAL_SOURCE,
+  addedPostPaths,
   deliveredSomething,
+  postUrl,
   isSeoCommit,
   readManualSeo,
   seoCommitDetail,
@@ -28,6 +31,18 @@ function originOf(url: string | null | undefined): string | null {
     return url ? new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`).origin : null
   } catch {
     return null
+  }
+}
+
+/** Does this public page answer 200 (after redirects)? */
+async function loads(url: string): Promise<boolean> {
+  if (!isPublicEvidenceUrl(url)) return false
+  try {
+    const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(10_000), headers: { 'User-Agent': 'GenisysHub-evidence/1' } })
+    await res.body?.cancel().catch(() => {})
+    return res.status === 200
+  } catch {
+    return false
   }
 }
 
@@ -55,21 +70,29 @@ export async function syncSeoWork(clientId: string): Promise<number> {
     ).map((r) => r.sourceId),
   )
   const origin = originOf(client.siteUrl) ?? originOf(site.liveUrl)
-  // The blog posts in the repo today: a post that was added and later removed is never logged as published.
-  const present = await getTree(repo, branch)
-    .then((t) => (t.truncated ? null : new Set(t.entries.filter((e) => e.type === 'blob' && e.path.startsWith('src/content/blog/')).map((e) => e.path))))
-    .catch(() => null)
+  const fresh = seo.filter((c) => !have.has(seoCommitSourceId(repo, c.sha)))
+  if (!fresh.length) return 0
+  const withFiles = []
+  for (const c of fresh) withFiles.push({ c, files: await commitFiles(repo, c.sha).catch(() => null) })
+  // A post is "published" only if its page loads on the client's site now: a post later removed, or one the
+  // site hides (template posts naming another city), is never logged as published. If the site itself is
+  // down, wait for the next run rather than write rows that say nothing went live.
+  const posts = [...new Set(withFiles.flatMap((w) => (w.files ? addedPostPaths(w.files) : [])))]
+  let live: Set<string> | null = null
+  if (posts.length && origin) {
+    if (!(await loads(origin + '/'))) return 0
+    live = new Set<string>()
+    for (const p of posts) if (await loads(postUrl(p, origin))) live.add(p)
+  }
   const rows: NewRow[] = []
-  for (const c of seo) {
+  for (const { c, files } of withFiles) {
     const sourceId = seoCommitSourceId(repo, c.sha)
-    if (have.has(sourceId)) continue
-    const files = await commitFiles(repo, c.sha).catch(() => null)
-    if (!deliveredSomething(files, present)) continue
+    if (!deliveredSomething(files, live)) continue
     rows.push({
       clientId,
       kind: SEO_KIND,
       title: seoCommitTitle(c.message),
-      detail: seoCommitDetail({ repo, sha: c.sha, files, siteOrigin: origin, present }),
+      detail: seoCommitDetail({ repo, sha: c.sha, files, siteOrigin: origin, live }),
       occurredAt: new Date(c.date),
       source: SEO_COMMIT_SOURCE,
       sourceId,
