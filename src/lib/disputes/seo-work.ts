@@ -6,12 +6,13 @@
  */
 import { createHash } from 'node:crypto'
 import { prisma } from '@/lib/prisma'
-import { commitFiles, recentCommits } from '@/lib/seo/github'
+import { commitFiles, getTree, recentCommits } from '@/lib/seo/github'
 import { writeLedger, type NewRow } from './ledger'
 import {
   SEO_COMMIT_SOURCE,
   SEO_KIND,
   SEO_MANUAL_SOURCE,
+  deliveredSomething,
   isSeoCommit,
   readManualSeo,
   seoCommitDetail,
@@ -39,7 +40,8 @@ export async function syncSeoWork(clientId: string): Promise<number> {
   const site = client?.seoSite
   if (!client || !site?.repoFullName) return 0
   const repo = site.repoFullName
-  const commits = await recentCommits(repo, site.defaultBranch || 'main', 100)
+  const branch = site.defaultBranch || 'main'
+  const commits = await recentCommits(repo, branch, 100)
   // Work for this client can't predate the client: a reused or overwritten repo keeps an older client's history.
   const since = client.createdAt.getTime() - DAY
   const seo = commits.filter((c) => isSeoCommit(c) && new Date(c.date).getTime() >= since)
@@ -53,16 +55,21 @@ export async function syncSeoWork(clientId: string): Promise<number> {
     ).map((r) => r.sourceId),
   )
   const origin = originOf(client.siteUrl) ?? originOf(site.liveUrl)
+  // The blog posts in the repo today: a post that was added and later removed is never logged as published.
+  const present = await getTree(repo, branch)
+    .then((t) => (t.truncated ? null : new Set(t.entries.filter((e) => e.type === 'blob' && e.path.startsWith('src/content/blog/')).map((e) => e.path))))
+    .catch(() => null)
   const rows: NewRow[] = []
   for (const c of seo) {
     const sourceId = seoCommitSourceId(repo, c.sha)
     if (have.has(sourceId)) continue
     const files = await commitFiles(repo, c.sha).catch(() => null)
+    if (!deliveredSomething(files, present)) continue
     rows.push({
       clientId,
       kind: SEO_KIND,
       title: seoCommitTitle(c.message),
-      detail: seoCommitDetail({ repo, sha: c.sha, files, siteOrigin: origin }),
+      detail: seoCommitDetail({ repo, sha: c.sha, files, siteOrigin: origin, present }),
       occurredAt: new Date(c.date),
       source: SEO_COMMIT_SOURCE,
       sourceId,
@@ -101,6 +108,19 @@ export type SeoWorkRow = { id: string; title: string; detail: string | null; occ
 export async function listSeoWork(clientId: string): Promise<SeoWorkRow[]> {
   const rows = await prisma.serviceLedgerEntry.findMany({ where: { clientId, kind: SEO_KIND }, orderBy: { occurredAt: 'desc' }, take: 500 })
   return rows.map((r) => ({ id: r.id, title: r.title, detail: r.detail, occurredAt: r.occurredAt.toISOString(), source: r.source, loggedAt: r.createdAt.toISOString(), contentHash: r.contentHash }))
+}
+
+/**
+ * One time only: the first backfill (6acfe00, 2026-12-13) listed posts that were later removed as published.
+ * Drop the commit rows written before the fix and copy them again. Refused after REBUILD_UNTIL, so the
+ * ledger stays append-only from then on. Hand-logged rows are never touched.
+ */
+export const REBUILD_UNTIL = new Date('2026-12-14T12:00:00Z')
+export async function rebuildCommitRows(now = new Date()): Promise<{ removed: number; clients: number; added: number; failed: string[] }> {
+  if (now.getTime() > REBUILD_UNTIL.getTime()) throw new Error('The one-time rebuild window has closed; the SEO log is append-only.')
+  const { count } = await prisma.serviceLedgerEntry.deleteMany({ where: { kind: SEO_KIND, source: SEO_COMMIT_SOURCE, createdAt: { lt: now } } })
+  const r = await syncAllSeoWork()
+  return { removed: count, ...r }
 }
 
 const g = globalThis as unknown as { __seoWorkAt?: number; __seoWorkBusy?: boolean }

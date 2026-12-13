@@ -38,22 +38,42 @@ export function seoCommitTitle(message: string): string {
   return t.slice(0, 200)
 }
 
-/** Blog posts the commit added (src/content/blog/<slug>.json), as live URLs on the client's site. */
+const BLOG_POST = /^src\/content\/blog\/[^/]+\.json$/
+const isAddedPost = (f: ChangedFile) => f.status === 'added' && BLOG_POST.test(f.path)
+
+/** Blog posts the commit added (src/content/blog/<slug>.json), as URLs on the client's site. */
 export function addedPostUrls(files: ChangedFile[], siteOrigin: string | null): string[] {
   const origin = (siteOrigin ?? '').trim().replace(/\/+$/, '')
   return files
-    .filter((f) => f.status === 'added' && /^src\/content\/blog\/[^/]+\.json$/.test(f.path))
+    .filter(isAddedPost)
     .map((f) => f.path.replace(/^src\/content\/blog\//, '').replace(/\.json$/, ''))
     .map((slug) => (origin ? `${origin}/blog/${slug}` : `/blog/${slug}`))
 }
 
-/** The ledger detail for a commit: posts it published, how much it touched, and where to see it on GitHub. */
-export function seoCommitDetail(o: { repo: string; sha: string; files: ChangedFile[] | null; siteOrigin: string | null }): string {
+/**
+ * Should this commit be logged? Not when all it did was add posts that are no longer in the repo
+ * (an October engine run whose posts were taken down): nothing of it was delivered to the client.
+ * `present` = the blog files in the repo today (null when unknown: then log it).
+ */
+export function deliveredSomething(files: ChangedFile[] | null, present: Set<string> | null): boolean {
+  if (!files || !present) return true
+  return files.some((f) => !isAddedPost(f) || present.has(f.path))
+}
+
+/**
+ * The ledger detail for a commit: posts it published that are still on the site, how much it touched, and
+ * where to see it on GitHub. Posts it added that were later removed are counted, never listed as published.
+ */
+export function seoCommitDetail(o: { repo: string; sha: string; files: ChangedFile[] | null; siteOrigin: string | null; present?: Set<string> | null }): string {
   const parts: string[] = []
   if (o.files) {
-    const posts = addedPostUrls(o.files, o.siteOrigin)
+    const added = o.files.filter(isAddedPost)
+    const kept = o.present ? added.filter((f) => o.present!.has(f.path)) : added
+    const posts = addedPostUrls(kept, o.siteOrigin)
     if (posts.length) parts.push(`${posts.length} blog post${posts.length === 1 ? '' : 's'} published: ${posts.join(', ')}`)
-    const other = o.files.length - posts.length
+    const gone = added.length - kept.length
+    if (gone > 0) parts.push(`${gone} other post${gone === 1 ? '' : 's'} added then later removed`)
+    const other = o.files.length - added.length
     if (other > 0) parts.push(`${other} other site file${other === 1 ? '' : 's'} changed`)
   }
   parts.push(`commit ${o.sha.slice(0, 7)} https://github.com/${o.repo}/commit/${o.sha}`)

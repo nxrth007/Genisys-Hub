@@ -98,3 +98,22 @@ test('the dispute timeline gets one SEO line; the packet itemizes it in its own 
   // SEO rows are read apart from the rest, so a client with 200+ leads still shows its SEO work.
   assert.match(readFileSync(join(root, 'src/lib/disputes/gather.ts'), 'utf8'), /kind: SEO_KIND \}, orderBy: \{ occurredAt: 'asc' \}, take: 200/)
 })
+
+test('a post added and later removed is never called published; a commit that only added removed posts is not logged', () => {
+  const files = [
+    { path: 'src/content/blog/breaker-keeps-tripping-chicago-home.json', status: 'added' },
+    { path: 'src/content/blog/composite-pool-deck-houston.json', status: 'added' },
+  ]
+  const present = new Set(['src/content/blog/composite-pool-deck-houston.json'])
+  const d = p.seoCommitDetail({ repo: 'nxrth007/calvinsconstruction', sha: 'abcdef1', files, siteOrigin: 'https://calvinsconstruction.org', present })
+  assert.match(d, /^1 blog post published: https:\/\/calvinsconstruction\.org\/blog\/composite-pool-deck-houston · 1 other post added then later removed/)
+  assert.doesNotMatch(d, /chicago/)
+  assert.equal(p.deliveredSomething(files, present), true)
+  assert.equal(p.deliveredSomething(files.slice(0, 1), present), false)
+  assert.equal(p.deliveredSomething([...files.slice(0, 1), { path: 'src/lib/seo.ts', status: 'modified' }], present), true)
+  assert.equal(p.deliveredSomething(files.slice(0, 1), null), true)
+  // The rebuild is one-time: refused after its window.
+  const src = readFileSync(join(root, 'src/lib/disputes/seo-work.ts'), 'utf8')
+  assert.match(src, /REBUILD_UNTIL = new Date\('2026-12-14T12:00:00Z'\)/)
+  assert.match(src, /source: SEO_COMMIT_SOURCE, createdAt: \{ lt: now \}/)
+})
