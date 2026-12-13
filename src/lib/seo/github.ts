@@ -557,6 +557,13 @@ export async function recentCommits(
   }))
 }
 
+/** The files one commit changed, with GitHub's status (added | modified | removed | renamed …). GitHub lists at most 300. */
+export async function commitFiles(fullName: string, sha: string): Promise<{ path: string; status: string }[]> {
+  if (!/^[0-9a-f]{7,40}$/i.test(sha)) throw new Error(`"${sha}" is not a commit sha.`)
+  const c = await get<{ files?: { filename: string; status: string }[] }>(`${repoPath(fullName)}/commits/${sha}`)
+  return (c.files ?? []).map((f) => ({ path: f.filename, status: f.status }))
+}
+
 /**
  * GitHub Actions runs for a commit — the build gate. Fine-grained PATs
  * cannot read the Checks API, so this is the only way to see CI results.

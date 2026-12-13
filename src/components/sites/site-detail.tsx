@@ -16,6 +16,7 @@ import { ConfirmDialog, postAction } from './confirm-dialog'
 import { DomainCard } from './domain-card'
 import { ClientReportCard } from './client-report-card'
 import { SiteUpdateButton } from './site-update-button'
+import { SeoWorkCard } from './seo-work-card'
 import { RepoSelect, SiteLink, useRepoGuesses, type PickerClient, type RepoMatchClient } from '@/components/clients/site-repo-pickers'
 import { StripeStatus } from '@/components/clients/subscriptions-panel'
 
@@ -1149,6 +1150,8 @@ export function SiteDetailView({
           </ul>
         </Card>
       </div>
+
+      <SeoWorkCard clientId={d.client.id} />
     </div>
   )
 }

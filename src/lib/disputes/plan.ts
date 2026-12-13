@@ -10,6 +10,7 @@
  */
 import { createHash } from 'node:crypto'
 import { isIP } from 'node:net'
+import { SEO_KIND, seoTimelineLine } from './seo-work-plan'
 import { PRODUCT_DESCRIPTION, POLICY_EDITIONS, TERMS_CANCELLATION_CLAUSE, TERMS_REFUND_CLAUSE, currentPolicy, policyEditionForAcceptance, type PolicyEdition } from './policies'
 
 export { PRODUCT_DESCRIPTION }
@@ -1070,6 +1071,7 @@ export function serviceTimeline(ledger: { kind: string; title: string; detail: s
   const logins = ledger.filter((l) => l.kind === 'login')
   if (logins.length) lines.push(...logins.map((r) => `${when(r.occurredAt)}  ${r.title}${r.detail ? ` — ${r.detail}` : ''}`))
   else lines.push('Dashboard login: none recorded yet')
+  lines.push(seoTimelineLine(ledger, when))
   return lines.join('\n')
 }
 
@@ -1359,7 +1361,9 @@ export function buildEvidence(facts: EvidenceFacts): BuiltEvidence {
   ]
 
   const timeline = serviceTimeline(facts.ledger)
-  const usage = facts.ledger.map((l) => `${when(l.occurredAt)}  [${l.kind}] ${l.title}${l.detail ? ` — ${l.detail}` : ''}`)
+  const seoWork = facts.ledger.filter((l) => l.kind === SEO_KIND)
+  // SEO rows have their own section ("SEO work delivered"); listing them twice only lengthens the packet.
+  const usage = facts.ledger.filter((l) => l.kind !== SEO_KIND).map((l) => `${when(l.occurredAt)}  [${l.kind}] ${l.title}${l.detail ? ` — ${l.detail}` : ''}`)
   const leads = facts.ledger.filter((l) => l.kind === 'lead' || l.kind === 'appointment')
   const invoices = facts.invoices.map((inv) => `${when(inv.at)}  ${money(inv.amountCents)} covering ${inv.appointments} appointment${inv.appointments === 1 ? '' : 's'}${inv.emailSentAt ? `, emailed ${when(inv.emailSentAt)}` : ''}${inv.smsSentAt ? `, texted ${when(inv.smsSentAt)}` : ''}`)
 
@@ -1486,6 +1490,16 @@ export function buildEvidence(facts: EvidenceFacts): BuiltEvidence {
         : 'No onboarding intake is linked.',
     },
     { heading: 'Service delivery timeline', body: timeline },
+    {
+      heading: 'SEO work delivered',
+      body: seoWork.length
+        ? [
+            'Search engine optimization done for this client: our own commits on their website repository (dates from GitHub) and work done in Google Search Console, Bing Webmaster Tools and their Google profile. Each row is hashed in the service ledger.',
+            '',
+            ...seoWork.map((l) => `${when(l.occurredAt)}  ${l.title}${l.detail ? `\n  ${l.detail}` : ''}`),
+          ].join('\n')
+        : 'No SEO work is logged for this client.',
+    },
     {
       heading: 'Leads and appointments (supporting)',
       body: leads.length

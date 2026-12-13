@@ -6,6 +6,8 @@
 import { prisma } from '@/lib/prisma'
 import { syncServiceLedger } from './ledger'
 import { syncSetupMilestones } from './setup'
+import { syncSeoWork } from './seo-work'
+import { SEO_KIND } from './seo-work-plan'
 import { emailHeaderHas, parsePurchaseSignals, pickPurchaseSignals, readCharge, type EvidenceFacts, type PriorCharge } from './plan'
 import { rememberPurchase } from './purchase'
 
@@ -38,6 +40,7 @@ export async function gatherFacts(o: {
   if (o.clientId) {
     await syncServiceLedger(o.clientId).catch((err) => console.error('[disputes] ledger sync:', err instanceof Error ? err.message : 'failed'))
     await syncSetupMilestones(o.clientId).catch((err) => console.error('[disputes] setup milestones:', err instanceof Error ? err.message : 'failed'))
+    await syncSeoWork(o.clientId).catch((err) => console.error('[disputes] seo work log:', err instanceof Error ? err.message : 'failed'))
   }
 
   const client = o.clientId
@@ -66,7 +69,11 @@ export async function gatherFacts(o: {
       take: 30,
     }),
     o.clientId
-      ? prisma.serviceLedgerEntry.findMany({ where: { clientId: o.clientId }, orderBy: { occurredAt: 'asc' }, take: 200 })
+      ? // SEO rows are read on their own so a client with many leads still shows every piece of SEO work.
+        Promise.all([
+          prisma.serviceLedgerEntry.findMany({ where: { clientId: o.clientId, kind: { not: SEO_KIND } }, orderBy: { occurredAt: 'asc' }, take: 200 }),
+          prisma.serviceLedgerEntry.findMany({ where: { clientId: o.clientId, kind: SEO_KIND }, orderBy: { occurredAt: 'asc' }, take: 200 }),
+        ]).then(([rest, seo]) => [...rest, ...seo].sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime()))
       : Promise.resolve([]),
     o.clientId
       ? prisma.deliveryReceipt.findMany({ where: { clientId: o.clientId }, orderBy: { sentAt: 'desc' }, take: 30 })

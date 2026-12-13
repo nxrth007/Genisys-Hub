@@ -55,6 +55,7 @@ import { redactSecrets } from './disputes/plan'
 import { maybeRunRenderMonitor } from './render-monitor-run'
 import { maybeHealLovableSync } from './seo/lovable-sync-heal'
 import { maybeRunDomainGuard } from './seo/domain-guard'
+import { maybeSyncAllSeoWork } from './disputes/seo-work'
 import { recoverStuckRuns, resumeDueRuns } from './hl/automation'
 import { sweepScreening } from './hl/form-screen'
 import { maybeRefreshVerifications } from './hl/verification'
@@ -557,6 +558,13 @@ export function initScheduler() {
         if (r?.fixed) console.log(`[scheduler] domain guard: ${r.fixed} site(s) now name their own domain`)
       })
       .catch((err) => console.error('[scheduler] domain guard failed:', err))
+    // SEO work log: once a day, copy our SEO commits on each client's site repo into the
+    // hashed service ledger, so dispute packets can show the work (read-only on GitHub).
+    void maybeSyncAllSeoWork()
+      .then((r) => {
+        if (r?.added) console.log(`[scheduler] seo work log: ${r.added} new entr${r.added === 1 ? 'y' : 'ies'} across ${r.clients} client(s)`)
+      })
+      .catch((err) => console.error('[scheduler] seo work log failed:', err))
     // Whop: text Alex and Ethan about new memberships (checks every 5 min).
     void maybeAlertWhopSignups()
       .then((n) => {
