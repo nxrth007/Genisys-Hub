@@ -7,10 +7,13 @@
  * hour (Alex, 2026-11-27: the 9 AM to 7 PM wait was taken off this text; whoever presses decides).
  * Since 2026-12-10 it can carry their Delivery Packet's link (a box ticked by default): the PDF is
  * made and kept first (src/lib/delivery-packet/packet.ts), and nothing goes out if it can't be.
+ * Since 2026-12-14 the same message can go by email too (Alex: "Yes, add email"), from Alex's inbox;
+ * the text still decides whether the send counts, and a failed email is reported, not retried.
  */
 import { makePacket } from '@/lib/delivery-packet/packet'
 import { prisma } from '@/lib/prisma'
 import { sendSmsToPhone } from '@/lib/ghl'
+import { sendEmail } from '@/lib/gmail'
 import { EMAIL_RE, digits10 } from '@/lib/gbp-plan'
 import { TEAM_ALERT_PHONES } from '@/lib/team-sms'
 import { siteHref } from '@/lib/site-status'
@@ -18,7 +21,7 @@ import { readProfile } from './accounts'
 import { HlInputError } from './http'
 import { inviteLogin, ownerStaffId } from './logins'
 import { publicBase } from './twilio'
-import { checkBody, ownerContact, prettyPhone, readSentLog, SITE_UPDATE_LOG_KEY, siteUpdateBody, siteUpdateReady, siteUpdateText, type SiteUpdateLogin, type SiteUpdateSent, type SiteUpdateView } from './site-update-plan'
+import { checkBody, checkEmailTo, ownerContact, prettyPhone, readSentLog, SITE_UPDATE_EMAIL_FROM, SITE_UPDATE_EMAIL_FROM_NAME, SITE_UPDATE_LOG_KEY, siteUpdateBody, siteUpdateEmailSubject, siteUpdateReady, siteUpdateText, type SiteUpdateEmailed, type SiteUpdateLogin, type SiteUpdateSent, type SiteUpdateView } from './site-update-plan'
 
 /** Lead Genisys's GHL sub-account, where the team's own texts to clients go out from. */
 const SMS_VAULT_ENTRY = 'GHL Genisys Token'
@@ -120,7 +123,8 @@ async function textClient(to: string, text: string, o: { firstName: string; busi
   if (bad) throw new Error(bad.refused ? bad.why : `${bad.why} (it may have gone out)`)
 }
 
-export type SendSiteUpdateResult = { ok: true; to: string; login: string | null; packet: boolean } | { ok: false; reason: string }
+/** `emailed`: the email copy's address when it went; `emailError`: why it didn't, when it was asked for. */
+export type SendSiteUpdateResult = { ok: true; to: string; login: string | null; packet: boolean; emailed: string | null; emailError: string | null } | { ok: false; reason: string }
 
 /**
  * The press: checked again, then texted once and kept in the log. `to` is the owner's number as typed;
@@ -129,7 +133,7 @@ export type SendSiteUpdateResult = { ok: true; to: string; login: string | null;
  */
 export async function sendSiteUpdate(
   clientId: string,
-  o: { to: string; email: string | null; includeLogin: boolean; includePacket?: boolean; by: string; message?: string | null },
+  o: { to: string; email: string | null; includeLogin: boolean; includePacket?: boolean; emailToo?: boolean; by: string; message?: string | null },
   at = new Date(),
 ): Promise<SendSiteUpdateResult> {
   const c = await gather(clientId)
@@ -150,6 +154,13 @@ export async function sendSiteUpdate(
     const checked = checkBody(o.message)
     if ('error' in checked) return { ok: false, reason: checked.error }
     body = checked.body
+  }
+  // The email copy's address is checked up front too (Alex, 2026-12-14: the same message by email).
+  let emailTo: string | null = null
+  if (o.emailToo) {
+    const checked = checkEmailTo(o.email)
+    if ('error' in checked) return { ok: false, reason: checked.error }
+    emailTo = checked.email
   }
   if (o.includeLogin) {
     if (!a) return { ok: false, reason: 'They have no Genisys OS sub-account yet, so there’s no login to send. Untick the login, or set the sub-account up first.' }
@@ -185,11 +196,22 @@ export async function sendSiteUpdate(
     ok = false
     detail = message(err)
   }
+  // The same message by email, whatever the text did: from Alex's inbox, so their reply (photos too) reaches him.
+  let emailed: SiteUpdateEmailed | null = null
+  if (emailTo) {
+    try {
+      await sendEmail({ accountEmail: SITE_UPDATE_EMAIL_FROM, fromName: SITE_UPDATE_EMAIL_FROM_NAME, to: emailTo, subject: siteUpdateEmailSubject(business), body: text })
+      emailed = { to: emailTo, ok: true, detail: null }
+    } catch (err) {
+      emailed = { to: emailTo, ok: false, detail: message(err) }
+    }
+  }
   // A changed message is kept as written (what was said to them); the login link never is.
-  const entry: SiteUpdateSent = { at: at.toISOString(), to: `+1${to}`, by: o.by, login: login?.email ?? null, ok, detail, ...(body !== usual ? { message: body } : {}), ...(packet ? { packet: true } : {}) }
+  const entry: SiteUpdateSent = { at: at.toISOString(), to: `+1${to}`, by: o.by, login: login?.email ?? null, ok, detail, ...(body !== usual ? { message: body } : {}), ...(packet ? { packet: true } : {}), ...(emailed ? { email: emailed } : {}) }
   const key = SITE_UPDATE_LOG_KEY + clientId
   const log = JSON.stringify([...(await sentLog(clientId)), entry].slice(-20))
   await prisma.appSetting.upsert({ where: { key }, create: { key, value: log }, update: { value: log } })
-  console.log(`[site-update] ${o.by} texted ${business}'s site update to +1${to}: ${ok ? 'sent' : `failed (${detail})`}${packet ? ' (with the Delivery Packet)' : ''}${login ? ` (with a login for ${login.email})` : ''}`)
-  return ok ? { ok: true, to: prettyPhone(to), login: login?.email ?? null, packet: !!packet } : { ok: false, reason: `The text didn’t go out: ${detail}` }
+  console.log(`[site-update] ${o.by} texted ${business}'s site update to +1${to}: ${ok ? 'sent' : `failed (${detail})`}${packet ? ' (with the Delivery Packet)' : ''}${login ? ` (with a login for ${login.email})` : ''}${emailed ? `; email to ${emailed.to}: ${emailed.ok ? 'sent' : `failed (${emailed.detail})`}` : ''}`)
+  if (!ok) return { ok: false, reason: `The text didn’t go out: ${detail}${emailed?.ok ? ` The email did go to ${emailed.to}.` : ''}` }
+  return { ok: true, to: prettyPhone(to), login: login?.email ?? null, packet: !!packet, emailed: emailed?.ok ? emailed.to : null, emailError: emailed && !emailed.ok ? emailed.detail : null }
 }

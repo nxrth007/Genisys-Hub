@@ -120,6 +120,22 @@ export function checkBody(raw: string): { body: string } | { error: string } {
 }
 
 /**
+ * The email copy (Alex, 2026-12-14: "Yes, add email"): the same words as the text, from Alex's own inbox
+ * (the onboarding emails' sender), so a reply with photos of their work reaches him.
+ */
+export const SITE_UPDATE_EMAIL_FROM = 'alex@leadgenisys.com'
+export const SITE_UPDATE_EMAIL_FROM_NAME = 'Alex at Lead Genisys'
+export const siteUpdateEmailSubject = (business: string): string => `Your website update for ${business}`
+
+/** Where the email copy goes: a real address, and never one of ours. */
+export function checkEmailTo(raw: string | null | undefined): { email: string } | { error: string } {
+  const email = (raw ?? '').trim().toLowerCase()
+  if (!EMAIL_RE.test(email)) return { error: 'Add the owner’s email for the email copy, or untick it.' }
+  if (OUR_EMAIL.test(email)) return { error: `${email} is a Genisys address, not the owner’s.` }
+  return { email }
+}
+
+/**
  * The text: the message (Alex's words unless someone wrote their own), then the Delivery Packet's link
  * when it goes, then their login when one goes with it.
  */
@@ -132,7 +148,10 @@ export function siteUpdateText(o: { firstName: string; siteUrl: string; login: S
  * One send. `message` is the message as written when someone changed it (never the login link);
  * `packet`: the Delivery Packet went with it.
  */
-export type SiteUpdateSent = { at: string; to: string; by: string; login: string | null; ok: boolean; detail: string | null; message?: string; packet?: boolean }
+export type SiteUpdateSent = { at: string; to: string; by: string; login: string | null; ok: boolean; detail: string | null; message?: string; packet?: boolean; email?: SiteUpdateEmailed }
+
+/** The email copy of a send: where it went, and whether it did. */
+export type SiteUpdateEmailed = { to: string; ok: boolean; detail: string | null }
 
 export function readSentLog(raw: string | null | undefined): SiteUpdateSent[] {
   try {

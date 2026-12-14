@@ -120,7 +120,7 @@ test('the send log reads back what it can, and nothing from a bad row', () => {
 // ---- the press, against stand-ins ----
 
 function handler(o = {}) {
-  const calls = { sms: [], invites: [], staff: [], packets: [] }
+  const calls = { sms: [], invites: [], staff: [], packets: [], emails: [] }
   const settings = new Map(o.settings ?? [])
   const client = {
     id: 'cli1',
@@ -151,6 +151,13 @@ function handler(o = {}) {
         calls.sms.push({ vault, ...params })
         if (o.smsFails) throw new Error(o.smsFails)
         return { contactId: 'c', messageId: 'm' }
+      },
+    },
+    '@/lib/gmail': {
+      sendEmail: async (params) => {
+        calls.emails.push(params)
+        if (o.emailFails) throw new Error(o.emailFails)
+        return { id: 'e1' }
       },
     },
     '@/lib/team-sms': { TEAM_ALERT_PHONES: [{ name: 'Alex', phone: '+16035550199' }] },
@@ -200,7 +207,7 @@ test('the view: ready and who it goes to (no waiting for daytime: Alex, 2026-11-
 test('the press texts the owner from Lead Genisys’s line, with a fresh login link, and keeps the send', async () => {
   const h = handler()
   const r = await h.mod.sendSiteUpdate('cli1', { to: '(719) 974-4712', email: 'Chris@Example.com', includeLogin: true, by: 'Alex' }, DAY)
-  assert.deepEqual(r, { ok: true, to: '(719) 974-4712', login: 'chris@example.com', packet: false })
+  assert.deepEqual(r, { ok: true, to: '(719) 974-4712', login: 'chris@example.com', packet: false, emailed: null, emailError: null })
   assert.equal(h.calls.sms.length, 1)
   assert.equal(h.calls.sms[0].vault, 'GHL Genisys Token')
   assert.equal(h.calls.sms[0].phone, '+17199744712')
@@ -313,7 +320,7 @@ test('the packet’s link goes after the message and before the login, and the l
 test('the press makes the packet first and texts its link; a packet that can’t be made sends nothing', async () => {
   const h = handler()
   const r = await h.mod.sendSiteUpdate('cli1', { to: '7199744712', email: 'chris@example.com', includeLogin: true, includePacket: true, by: 'Alex' }, DAY)
-  assert.deepEqual(r, { ok: true, to: '(719) 974-4712', login: 'chris@example.com', packet: true })
+  assert.deepEqual(r, { ok: true, to: '(719) 974-4712', login: 'chris@example.com', packet: true, emailed: null, emailError: null })
   assert.deepEqual(h.calls.packets, [{ clientId: 'cli1', by: 'Alex', loginSending: true, invitesBefore: 0 }], 'made before the login, knowing a login goes with it')
   const sent = h.calls.sms[0].message
   assert.ok(sent.includes("\n\nYour Delivery Packet, a plain-English PDF of everything we've built for you:\nhttps://hub.example/packet/abcdefghijklmnopqrstuv\n\nYour Genisys OS login"))
@@ -342,4 +349,50 @@ test('the press makes the packet first and texts its link; a packet that can’t
   await early.mod.sendSiteUpdate('cli1', { to: '7199744712', email: null, includeLogin: false, includePacket: true, by: 'Alex', message: '  ' }, DAY)
   await early.mod.sendSiteUpdate('cli1', { to: '7199744712', email: 'not-an-email', includeLogin: true, includePacket: true, by: 'Alex' }, DAY)
   assert.equal(early.calls.packets.length, 0)
+})
+
+// ---- the email copy (Alex, 2026-12-14: "Yes, add email") ----
+
+test('ticked, the same message goes by email from Alex’s inbox, links and all', async () => {
+  const h = handler()
+  const r = await h.mod.sendSiteUpdate('cli1', { to: '7199744712', email: ' Chris@Example.com ', includeLogin: true, includePacket: true, emailToo: true, by: 'Alex' }, DAY)
+  assert.equal(r.ok, true)
+  assert.equal(r.emailed, 'chris@example.com')
+  assert.equal(r.emailError, null)
+  assert.equal(h.calls.emails.length, 1)
+  const mail = h.calls.emails[0]
+  assert.equal(mail.accountEmail, 'alex@leadgenisys.com')
+  assert.equal(mail.fromName, 'Alex at Lead Genisys')
+  assert.equal(mail.to, 'chris@example.com')
+  assert.equal(mail.subject, 'Your website update for A1M Construction')
+  assert.equal(mail.body, h.calls.sms[0].message, 'word for word the text')
+  assert.ok(mail.body.includes('showcase on your site'))
+  assert.deepEqual(JSON.parse(h.settings.get('hl.siteUpdate:cli1'))[0].email, { to: 'chris@example.com', ok: true, detail: null })
+
+  // Unticked: no email, nothing about it in the log.
+  const textOnly = handler()
+  await textOnly.mod.sendSiteUpdate('cli1', { to: '7199744712', email: 'chris@example.com', includeLogin: false, by: 'Alex' }, DAY)
+  assert.equal(textOnly.calls.emails.length, 0)
+  assert.equal(JSON.parse(textOnly.settings.get('hl.siteUpdate:cli1'))[0].email, undefined)
+})
+
+test('a bad or Genisys address is refused before anything goes; a failed email leaves the text sent', async () => {
+  for (const email of [null, 'not-an-email', 'ethan@leadgenisys.com']) {
+    const h = handler()
+    const r = await h.mod.sendSiteUpdate('cli1', { to: '7199744712', email, includeLogin: false, includePacket: true, emailToo: true, by: 'Alex' }, DAY)
+    assert.equal(r.ok, false, String(email))
+    assert.equal(h.calls.sms.length + h.calls.emails.length + h.calls.packets.length, 0, 'nothing made or sent')
+  }
+  const h = handler({ emailFails: 'Gmail said no' })
+  const r = await h.mod.sendSiteUpdate('cli1', { to: '7199744712', email: 'chris@example.com', includeLogin: false, emailToo: true, by: 'Alex' }, DAY)
+  assert.equal(r.ok, true, 'the text went')
+  assert.equal(r.emailed, null)
+  assert.equal(r.emailError, 'Gmail said no')
+  assert.deepEqual(JSON.parse(h.settings.get('hl.siteUpdate:cli1'))[0].email, { to: 'chris@example.com', ok: false, detail: 'Gmail said no' })
+
+  // The text failing doesn't stop the email, and the answer says it went.
+  const both = handler({ smsFails: 'GHL API error 400: bad number' })
+  const b = await both.mod.sendSiteUpdate('cli1', { to: '7199744712', email: 'chris@example.com', includeLogin: false, emailToo: true, by: 'Alex' }, DAY)
+  assert.equal(b.ok, false)
+  assert.match(b.reason, /The email did go to chris@example\.com/)
 })

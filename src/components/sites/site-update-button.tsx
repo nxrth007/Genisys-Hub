@@ -4,10 +4,13 @@ import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Loader2, MessageSquareShare, X } from 'lucide-react'
 import { packetLines } from '@/lib/delivery-packet/plan'
-import { checkBody, prettyPhone, SITE_UPDATE_BODY_MAX, siteUpdateBody, siteUpdateLoginLines, type SiteUpdateView } from '@/lib/hl/site-update-plan'
+import { checkBody, checkEmailTo, prettyPhone, SITE_UPDATE_BODY_MAX, SITE_UPDATE_EMAIL_FROM, siteUpdateBody, siteUpdateLoginLines, type SiteUpdateSent, type SiteUpdateView } from '@/lib/hl/site-update-plan'
 import { postAction } from './confirm-dialog'
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+
+/** " and owner@example.com" when the email copy went; a note when it was asked for and didn't. */
+const emailNote = (e: SiteUpdateSent['email']) => (!e ? '' : e.ok ? ` and ${e.to}` : ` (the email to ${e.to} didn’t go: ${e.detail ?? 'failed'})`)
 
 /** ", with the packet and a login" for a send's line; blank when neither went. */
 const extras = (packet: boolean, login: string | null, o: { named?: boolean } = {}) => {
@@ -51,7 +54,7 @@ export function SiteUpdateButton({ clientId }: { clientId: string }) {
         <p className="text-[11.5px] text-foreground/90">{msg}</p>
       ) : last ? (
         <p className="max-w-[320px] text-right text-[11.5px] text-muted-foreground">
-          {last.ok ? `Sent ${when(last.at)} to ${prettyPhone(last.to)} by ${last.by}${extras(!!last.packet, last.login)}` : `Didn’t go out ${when(last.at)}: ${last.detail ?? 'failed'}`}
+          {last.ok ? `Sent ${when(last.at)} to ${prettyPhone(last.to)}${emailNote(last.email)} by ${last.by}${extras(!!last.packet, last.login)}` : `Didn’t go out ${when(last.at)}: ${last.detail ?? 'failed'}`}
         </p>
       ) : null}
       {open && (
@@ -80,6 +83,7 @@ function SendDialog({ clientId, view, onClose, onSent }: { clientId: string; vie
   const [email, setEmail] = useState(view.email ?? '')
   const [withLogin, setWithLogin] = useState(view.canLogin && !!view.email)
   const [withPacket, setWithPacket] = useState(true)
+  const [withEmail, setWithEmail] = useState(!!view.email)
   const usual = siteUpdateBody({ firstName: view.firstName, siteUrl: view.siteUrl ?? '' })
   const [body, setBody] = useState(usual)
   const [busy, setBusy] = useState(false)
@@ -87,6 +91,8 @@ function SendDialog({ clientId, view, onClose, onSent }: { clientId: string; vie
   const hasLogin = view.logins.includes(email.trim().toLowerCase())
   const checked = checkBody(body)
   const tooLong = body.trim().length > SITE_UPDATE_BODY_MAX
+  const emailCheck = withEmail ? checkEmailTo(email) : null
+  const emailError = emailCheck && 'error' in emailCheck && email.trim() ? emailCheck.error : null
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !busy && onClose()
@@ -106,23 +112,26 @@ function SendDialog({ clientId, view, onClose, onSent }: { clientId: string; vie
   async function send() {
     setBusy(true)
     setError(null)
-    const r = await postAction(`/api/clients/${clientId}/site-update`, { to, email: email.trim() || null, includeLogin: withLogin, includePacket: withPacket, message: body })
+    const r = await postAction(`/api/clients/${clientId}/site-update`, { to, email: email.trim() || null, includeLogin: withLogin, includePacket: withPacket, emailToo: withEmail, message: body })
     setBusy(false)
     if (!r.ok) return setError(r.reason)
-    onSent(`Sent to ${String(r.data.to ?? to)}${extras(r.data.packet === true, r.data.login ? String(r.data.login) : null, { named: true })}.`)
+    const emailed = r.data.emailed ? { to: String(r.data.emailed), ok: true, detail: null } : r.data.emailError ? { to: email.trim(), ok: false, detail: String(r.data.emailError) } : undefined
+    onSent(`Sent to ${String(r.data.to ?? to)}${emailNote(emailed)}${extras(r.data.packet === true, r.data.login ? String(r.data.login) : null, { named: true })}.`)
   }
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-4 pt-[6vh] backdrop-blur-sm" onMouseDown={() => !busy && onClose()}>
       <div role="dialog" aria-modal="true" aria-label="Send the site update" className="w-full max-w-xl rounded-xl border border-border bg-popover text-left shadow-pop" onMouseDown={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-4 px-5 pt-4">
-          <h2 className="text-[15px] font-semibold text-foreground">Text {view.business} their site update?</h2>
+          <h2 className="text-[15px] font-semibold text-foreground">Send {view.business} their site update?</h2>
           <button type="button" onClick={onClose} disabled={busy} className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40" aria-label="Close">
             <X className="h-4 w-4" />
           </button>
         </div>
         <div className="flex flex-col gap-3 px-5 py-3 text-[13px] text-foreground/90">
-          <p className="text-[12.5px] text-muted-foreground">Goes out from Lead Genisys’s GHL sub-account, the line our texts to clients come from.</p>
+          <p className="text-[12.5px] text-muted-foreground">
+            The text goes out from Lead Genisys’s GHL sub-account, the line our texts to clients come from{withEmail ? `; the email from ${SITE_UPDATE_EMAIL_FROM}, so their replies come to you` : ''}.
+          </p>
           <label className="flex flex-col gap-1">
             <span className="text-[12px] text-muted-foreground">To (the owner’s cell)</span>
             <input
@@ -132,6 +141,21 @@ function SendDialog({ clientId, view, onClose, onSent }: { clientId: string; vie
               placeholder="(555) 123-4567"
               className="h-9 rounded-lg border border-border bg-card px-3 text-[13px] text-foreground outline-none focus:border-foreground/40"
             />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-[12px] text-muted-foreground">Their email (the email copy goes here, and it’s what they sign in with)</span>
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="owner@example.com"
+              className="h-9 rounded-lg border border-border bg-card px-3 text-[13px] text-foreground outline-none focus:border-foreground/40"
+            />
+            {emailError && <span className="text-[12px] text-red-500">{emailError}</span>}
+          </label>
+          <label className="flex items-start gap-2">
+            <input type="checkbox" checked={withEmail} onChange={(e) => setWithEmail(e.target.checked)} className="mt-0.5" />
+            <span>Email it to them too (the same message, with the same links)</span>
           </label>
           <div className="flex items-start gap-2">
             <input id="site-update-packet" type="checkbox" checked={withPacket} onChange={(e) => setWithPacket(e.target.checked)} className="mt-0.5" />
@@ -153,18 +177,6 @@ function SendDialog({ clientId, view, onClose, onSent }: { clientId: string; vie
               {hasLogin && withLogin && <span className="block text-[12px] text-muted-foreground">{email.trim()} already has a login: this sends a fresh link and the old one stops working.</span>}
             </span>
           </label>
-          {withLogin && (
-            <label className="flex flex-col gap-1">
-              <span className="text-[12px] text-muted-foreground">Their email (what they sign in with)</span>
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="owner@example.com"
-                className="h-9 rounded-lg border border-border bg-card px-3 text-[13px] text-foreground outline-none focus:border-foreground/40"
-              />
-            </label>
-          )}
           <label className="flex flex-col gap-1">
             <span className="flex items-baseline justify-between gap-3 text-[12px] text-muted-foreground">
               <span>The message (change it to say what you need)</span>
@@ -201,10 +213,10 @@ function SendDialog({ clientId, view, onClose, onSent }: { clientId: string; vie
           <button
             type="button"
             onClick={send}
-            disabled={busy || !to.trim() || (withLogin && !email.trim()) || 'error' in checked}
+            disabled={busy || !to.trim() || (withLogin && !email.trim()) || (!!emailCheck && 'error' in emailCheck) || 'error' in checked}
             className="inline-flex items-center gap-1.5 rounded-lg border border-foreground/20 bg-foreground px-3 py-1.5 text-[12.5px] font-medium text-background transition hover:opacity-90 disabled:opacity-50"
           >
-            {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />} {busy && withPacket ? 'Making the packet and sending…' : 'Send the text'}
+            {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />} {busy && withPacket ? 'Making the packet and sending…' : withEmail ? 'Send the text and email' : 'Send the text'}
           </button>
         </div>
       </div>
