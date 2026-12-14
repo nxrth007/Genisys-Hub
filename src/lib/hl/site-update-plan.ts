@@ -85,6 +85,8 @@ export function siteUpdateBody(o: { firstName: string; siteUrl: string }): strin
     '',
     'We are working on your SEO (which will drive leads to your site) and will keep you updated.',
     '',
+    'If you want to send any images of your work to showcase on your site, please text them here, or email them to alex@leadgenisys.com.',
+    '',
     'Please text us all changes, questions, and concerns. Thanks!',
   ].join('\n')
 }
