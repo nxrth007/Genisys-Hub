@@ -14,29 +14,34 @@ import { askForClientDomain, decideClientDomain } from './domain-request'
 import { folderBuild, folderDomain, folderNumber } from './folder-plan'
 import { askForClientNumber, decideClientNumber } from './number-request'
 import { siteQuestionDetail } from './site-plan'
-import { askForClientSite, decideClientSite, gatherSite } from './site-request'
+import { askForClientSite, copySourceFor, copySources, decideClientSite, gatherSite, type CopySource } from './site-request'
 import { staysOnGhl } from './widget-swap-plan'
 
 export type FolderResult = { ok: true; status: string; detail: string | null } | { ok: false; reason: string }
 
 const sentence = (s: string) => `${s.charAt(0).toUpperCase()}${s.slice(1)}${/[.!?]$/.test(s) ? '' : '.'}`
 
-/** What a build would use (photos, domain, phone) and what stops it, before anyone spends anything. */
-export async function sitePreflight(clientId: string): Promise<{ text: string; missing: string[] }> {
+/**
+ * What a build would use (photos, domain, phone) and what stops it, before anyone spends anything;
+ * and the other clients' sites it could start from instead of the template.
+ */
+export async function sitePreflight(clientId: string): Promise<{ text: string; missing: string[]; copySources: Pick<CopySource, 'clientId' | 'name'>[] }> {
   const g = await gatherSite(clientId)
-  if (!g) return { text: 'They have no Genisys OS sub-account, which the site’s form and chat need.', missing: ['Genisys OS sub-account'] }
+  if (!g) return { text: 'They have no Genisys OS sub-account, which the site’s form and chat need.', missing: ['Genisys OS sub-account'], copySources: [] }
   const text = siteQuestionDetail(
     { photos: g.facts.photos.length, skipped: g.facts.skipped.length, domain: g.facts.domain, phoneSource: g.facts.phoneSource, numberAsked: g.numberAsked, domainAsked: g.domainAsked, missing: g.missing },
     'folder',
   )
-  return { text, missing: g.missing }
+  const sources = await copySources(clientId).catch(() => [])
+  return { text, missing: g.missing, copySources: sources.map((s) => ({ clientId: s.clientId, name: s.name })) }
 }
 
 /**
  * Build their website now. `overrideGhl` is the person agreeing, for a client set up in GHL, that
- * the site gets Genisys OS's form and chat.
+ * the site gets Genisys OS's form and chat. `copyFrom`: another client's finished site to start
+ * from instead of the template (Southern X Customs got Resurrection's, 2026-12-14).
  */
-export async function buildSiteNow(clientId: string, by: string, overrideGhl: boolean): Promise<FolderResult> {
+export async function buildSiteNow(clientId: string, by: string, overrideGhl: boolean, copyFrom: string | null = null): Promise<FolderResult> {
   const c = await prisma.client.findUnique({
     where: { id: clientId },
     select: { archivedAt: true, ghlLocationId: true, hlAccount: { select: { archivedAt: true } }, hlSiteRequest: { select: { id: true, status: true } } },
@@ -50,13 +55,18 @@ export async function buildSiteNow(clientId: string, by: string, overrideGhl: bo
   if (!lovable.connected) return { ok: false, reason: 'The Hub isn’t signed in to Lovable. Connect it on the SEO page (Setup card), then press Build site again.' }
   const pre = await sitePreflight(clientId)
   if (pre.missing.length) return { ok: false, reason: pre.text }
+  // A site that can't be copied stops it before Forge's question is asked.
+  if (copyFrom) {
+    const src = await copySourceFor(clientId, copyFrom)
+    if (!src.ok) return { ok: false, reason: src.reason }
+  }
   let id = plan.answersOffice ? c.hlSiteRequest!.id : null
   if (!id) {
     const asked = await askForClientSite(clientId, 'manual', { overrideGhl: plan.overrideGhl, by })
     if (!asked.ok) return { ok: false, reason: sentence(asked.reason) }
     id = asked.id
   }
-  return decideClientSite(id, 'build', by)
+  return decideClientSite(id, 'build', by, { copyFrom })
 }
 
 /** Buy their Genisys OS toll-free number now, on Genisys's Twilio. */

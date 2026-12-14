@@ -11,10 +11,13 @@ import { buildSiteNow, sitePreflight } from '@/lib/hl/folder-actions'
  * stands, the Lovable copy, the one-shot that was sent, and the log.
  * ?preflight=1 — what a build would use (photos, domain, phone) and what stops it.
  *
- * POST { action: 'build', overrideGhl? } — admin only: their Sites folder's
- * Build site, the same as Build it in the Office (Forge's open question is
- * answered; otherwise it's asked and answered at once). Claude and Lovable
- * credits, nothing published. A client set up in GHL needs overrideGhl.
+ * POST { action: 'build', overrideGhl?, copyFrom? } — admin only: their Sites
+ * folder's Build site, the same as Build it in the Office (Forge's open
+ * question is answered; otherwise it's asked and answered at once). Claude
+ * and Lovable credits, nothing published. A client set up in GHL needs
+ * overrideGhl. copyFrom: another client's id, to copy their finished site
+ * instead of Forge's template (?preflight=1 lists them); the one-shot then
+ * also says what of that business to remove.
  *
  * POST { action: 'ask', overrideGhl? } — admin only: put Forge's question
  * ("Build X's website?") in the Office by hand: an older client, again after
@@ -83,7 +86,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 }
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const body = (await req.json().catch(() => null)) as { action?: unknown; overrideGhl?: unknown; text?: unknown; eventId?: unknown; decision?: unknown; answers?: unknown } | null
+  const body = (await req.json().catch(() => null)) as { action?: unknown; overrideGhl?: unknown; copyFrom?: unknown; text?: unknown; eventId?: unknown; decision?: unknown; answers?: unknown } | null
   const { id } = await params
   // What Lovable paused the build on, answered from the folder: staff (Ethan builds sites); approving a tool Lovable wants to run is admin only.
   if (body?.action === 'answer') {
@@ -123,7 +126,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (denied) return denied
   if (body?.action === 'build') {
     const session = await auth()
-    const res = await buildSiteNow(id, session?.user?.name || session?.user?.email || 'an admin', body.overrideGhl === true)
+    const copyFrom = typeof body.copyFrom === 'string' && body.copyFrom.trim() ? body.copyFrom.trim() : null
+    const res = await buildSiteNow(id, session?.user?.name || session?.user?.email || 'an admin', body.overrideGhl === true, copyFrom)
     return NextResponse.json(res, { status: res.ok ? 200 : 409 })
   }
   if (body?.action === 'ask' || body?.action === 'publish' || body?.action === 'connect') {

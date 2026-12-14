@@ -598,14 +598,18 @@ function SiteBuildCard({ d, canAct, onOpenBuilder }: { d: SiteDetail; canAct: bo
   const build = d.actions.build
   const [buildOpen, setBuildOpen] = useState(false)
   // What the build would use, read when its confirmation opens (no cost): photos, domain, phone, and what stops it.
-  const [pre, setPre] = useState<{ text: string; missing: string[] } | null>(null)
+  const [pre, setPre] = useState<{ text: string; missing: string[]; copySources?: { clientId: string; name: string }[] } | null>(null)
+  // Another client's finished site to start from instead of the template ('' = the template).
+  const [copyFrom, setCopyFrom] = useState('')
+  const copyName = pre?.copySources?.find((s) => s.clientId === copyFrom)?.name ?? null
 
   async function openBuild() {
     setPre(null)
+    setCopyFrom('')
     setBuildOpen(true)
     try {
       const res = await fetch(`/api/clients/${d.client.id}/hl-site?preflight=1`, { cache: 'no-store' })
-      const out = (await res.json().catch(() => ({}))) as { preflight?: { text: string; missing: string[] } }
+      const out = (await res.json().catch(() => ({}))) as { preflight?: { text: string; missing: string[]; copySources?: { clientId: string; name: string }[] } }
       setPre(out.preflight ?? { text: 'Couldn’t read what the build would use; the Hub checks again when you press Build it.', missing: [] })
     } catch {
       setPre({ text: 'Couldn’t read what the build would use; the Hub checks again when you press Build it.', missing: [] })
@@ -615,7 +619,7 @@ function SiteBuildCard({ d, canAct, onOpenBuilder }: { d: SiteDetail; canAct: bo
   /** Build site: Forge's Build it, from here (Claude and Lovable credits; nothing is published). */
   async function startBuild(): Promise<string | null> {
     if (build.kind !== 'build') return null
-    const r = await postAction(`/api/clients/${d.client.id}/hl-site`, { action: 'build', overrideGhl: build.overrideGhl })
+    const r = await postAction(`/api/clients/${d.client.id}/hl-site`, { action: 'build', overrideGhl: build.overrideGhl, copyFrom: copyFrom || undefined })
     router.refresh()
     if (!r.ok) return r.reason
     setMsg(typeof r.data.detail === 'string' && r.data.detail ? r.data.detail : 'Started.')
@@ -751,9 +755,31 @@ function SiteBuildCard({ d, canAct, onOpenBuilder }: { d: SiteDetail; canAct: bo
         onClose={() => setBuildOpen(false)}
       >
         <p>
-          Claude fills Ethan’s one-shot from their onboarding answers and photos (about $0.50), with their Genisys OS quote form and chat widget. Then the Hub copies Robert Taylor’s site in
-          Lovable (free) and sends it the one-shot: Lovable credits (the last build used about 19) and about 20 minutes.
+          Claude fills Ethan’s one-shot from their onboarding answers and photos (about $0.50), with their Genisys OS quote form and chat widget. Then the Hub copies{' '}
+          {copyName ? `${copyName}’s site` : 'Robert Taylor’s site'} in Lovable (free) and sends it the one-shot: Lovable credits (the last build used about 19) and about 20 minutes.
         </p>
+        {!!pre?.copySources?.length && (
+          <label className="flex flex-col gap-1">
+            <span className="text-[12px] text-muted-foreground">Start from</span>
+            <select
+              value={copyFrom}
+              onChange={(e) => setCopyFrom(e.target.value)}
+              className="rounded-lg border border-border bg-background px-2.5 py-1.5 text-[12.5px] text-foreground"
+            >
+              <option value="">Forge’s template (Robert Taylor’s site)</option>
+              {pre.copySources.map((s) => (
+                <option key={s.clientId} value={s.clientId}>
+                  {s.name}’s site
+                </option>
+              ))}
+            </select>
+            {copyName && (
+              <span className="text-[12px] leading-snug text-muted-foreground">
+                Keeps {copyName}’s design. The one-shot also tells Lovable to remove everything of theirs: words, photos, articles, domain, form and chat. Their own site isn’t touched.
+              </span>
+            )}
+          </label>
+        )}
         <p className={pre?.missing.length ? 'rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2' : 'text-muted-foreground'}>
           {pre ? pre.text : 'Checking what it would use…'}
         </p>

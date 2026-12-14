@@ -93,6 +93,7 @@ import {
   type SitePause,
 } from './site-pause'
 import { readPauseAgainstBrief } from './site-pause-read'
+import { COPYABLE_STATUSES, copiedSiteFrom, copySourceProblem, withCopiedSite } from './site-copy-plan'
 import { isNonAnswer } from './non-answer'
 import {
   allPhotosLeftOut,
@@ -164,7 +165,54 @@ class SiteStop extends Error {}
 
 const describe = (err: unknown) => (err instanceof Error ? err.message : String(err))
 const templateProject = () => process.env.HL_SITE_TEMPLATE_PROJECT?.trim() || DEFAULT_TEMPLATE_PROJECT
+/** Forge's template, which every build copies unless a person picked another client's site. */
+const isForgeTemplate = (projectId: string) => projectId === templateProject() || projectId === DEFAULT_TEMPLATE_PROJECT
 const sitesFolder = (clientId: string) => hubLink(`/sites/${clientId}`)
+
+export type CopySource = { clientId: string; name: string; projectId: string; status: string }
+
+/** The other clients' Forge sites a new build can start from instead of the template (the Build site confirmation). */
+export async function copySources(clientId: string): Promise<CopySource[]> {
+  const rows = await prisma.hlSiteRequest.findMany({
+    where: { clientId: { not: clientId }, status: { in: COPYABLE_STATUSES }, projectId: { not: null }, prompt: { not: null } },
+    select: { clientId: true, status: true, projectId: true, client: { select: { name: true } } },
+  })
+  return rows
+    .filter((r) => r.projectId && !isForgeTemplate(r.projectId))
+    .map((r) => ({ clientId: r.clientId, name: r.client.name, projectId: r.projectId!, status: r.status }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/** Another client's site to copy for this client's build: its Lovable project, or why it can't be. */
+export async function copySourceFor(clientId: string, fromClientId: string): Promise<{ ok: true; projectId: string; name: string } | { ok: false; reason: string }> {
+  const src = await prisma.hlSiteRequest.findUnique({
+    where: { clientId: fromClientId },
+    select: { status: true, projectId: true, prompt: true, client: { select: { name: true } } },
+  })
+  const problem = copySourceProblem({
+    sameClient: fromClientId === clientId,
+    status: src?.status ?? null,
+    projectId: src?.projectId ?? null,
+    prompt: src?.prompt ?? null,
+    isTemplate: !!src?.projectId && isForgeTemplate(src.projectId),
+  })
+  if (problem || !src?.projectId) return { ok: false, reason: problem ?? 'Forge never built that client’s site.' }
+  return { ok: true, projectId: src.projectId, name: src.client.name }
+}
+
+/** The copy's cleanup in the one-shot, read from the one-shot the copied site was built with. */
+async function copiedPrompt(r: SiteRow, prompt: string): Promise<string> {
+  const src = await prisma.hlSiteRequest.findFirst({
+    where: { projectId: r.templateId, id: { not: r.id } },
+    select: { prompt: true, domain: true, liveUrl: true, client: { select: { name: true, siteUrl: true } } },
+  })
+  if (!src?.prompt) throw new SiteStop('The site picked to copy has no one-shot on file any more, so Forge can’t say what of it to remove. Ask again from their folder in Sites.')
+  try {
+    return withCopiedSite(prompt, copiedSiteFrom(src.prompt, { domains: [src.domain, src.liveUrl, src.client.siteUrl], names: [src.client.name] }))
+  } catch (err) {
+    throw new SiteStop(`Couldn’t add what to remove from ${src.client.name}’s site: ${describe(err)}`)
+  }
+}
 
 /** When the website question started: the sweep only asks sub-accounts made since. */
 async function siteSince(now = new Date()): Promise<Date> {
@@ -448,7 +496,7 @@ export type SiteDecision = { ok: true; status: string; detail: string | null } |
  * "Connect acme.com to X's website?" once it's published: Connect it, or Not
  * now (also from their folder later).
  */
-export async function decideClientSite(id: string, decision: 'build' | 'publish' | 'connect' | 'no', by: string): Promise<SiteDecision> {
+export async function decideClientSite(id: string, decision: 'build' | 'publish' | 'connect' | 'no', by: string, opts: { copyFrom?: string | null } = {}): Promise<SiteDecision> {
   const r = await prisma.hlSiteRequest.findUnique({ where: { id }, select: { id: true, clientId: true, status: true, projectId: true } })
   if (!r) return { ok: false, reason: 'That question is gone.' }
   if (decision === 'publish' || (decision === 'no' && r.status === 'built')) return decidePublish(r, decision, by)
@@ -464,17 +512,25 @@ export async function decideClientSite(id: string, decision: 'build' | 'publish'
   if (g?.missing.length) {
     return { ok: false, reason: siteQuestionDetail({ photos: 0, skipped: 0, domain: null, phoneSource: null, numberAsked: false, domainAsked: false, missing: g.missing }) }
   }
+  // Another client's finished site to start from instead of the template (their Sites folder's Build site).
+  const copy = opts.copyFrom ? await copySourceFor(r.clientId, opts.copyFrom) : null
+  if (copy && !copy.ok) return { ok: false, reason: copy.reason }
   const lovable = await lovableMcpStatus()
   if (!lovable.connected) return { ok: false, reason: 'The Hub isn’t signed in to Lovable. Connect it on the SEO page (Setup card), then press Build it again.' }
   const now = new Date()
   const claimed = await prisma.hlSiteRequest.updateMany({
     where: { id: r.id, status: 'awaiting_approval' },
-    data: { status: 'filling', decidedBy: by, decidedAt: now, stepAt: now, leaseUntil: null, detail: null },
+    // The copy step copies templateId when it's set (workspaceId still blank: nothing copied yet).
+    data: { status: 'filling', decidedBy: by, decidedAt: now, stepAt: now, leaseUntil: null, detail: null, ...(copy?.ok ? { templateId: copy.projectId, workspaceId: null } : {}) },
   })
   if (!claimed.count) return { ok: false, reason: 'Someone else just answered it.' }
-  await note(r.id, `${by} answered Build it.`)
+  await note(r.id, copy?.ok ? `${by} answered Build it, starting from ${copy.name}’s site instead of the template.` : `${by} answered Build it.`)
   void advanceSiteBuild(r.id).catch((err) => console.error(`[hl-site] build ${r.id}:`, err))
-  return { ok: true, status: 'filling', detail: 'Started. Claude fills the one-shot, then the Hub copies the template in Lovable and sends it. Forge shows how it’s going.' }
+  return {
+    ok: true,
+    status: 'filling',
+    detail: `Started. Claude fills the one-shot, then the Hub copies ${copy?.ok ? `${copy.name}’s site` : 'the template'} in Lovable and sends it. Forge shows how it’s going.`,
+  }
 }
 
 /** Forge's second question, once Lovable built the site: Publish it, or Not now. A domain they already have is connected straight after. */
@@ -705,6 +761,8 @@ async function fillStep(r: SiteRow): Promise<boolean> {
     const notes = res.fill.notes.length ? ` Claude’s notes: ${res.fill.notes.join(' ')}` : ''
     throw new SiteStop(`${describe(err)} Add it in their Genisys OS → Settings → Business Profile (Legal business name, Services, About the business, Business address with city, state and ZIP, Service area), then ask again from their folder in Sites.${notes}`)
   }
+  // Built from another client's site: the one-shot also says what of that business to remove.
+  if (r.templateId && !isForgeTemplate(r.templateId)) prompt = await copiedPrompt(r, prompt)
   const kept = prompt.match(/^- https:\/\/\S+/gm)?.length ?? 0
   // The uploads Claude left out, by name and reason. When that is all of them, the
   // one-shot says the client supplied no photos and Lovable makes every image: the
@@ -766,7 +824,7 @@ async function copyStep(r: SiteRow): Promise<boolean> {
   if (!t) throw new SiteStop(`The Hub’s Lovable sign-in can’t see the template project (${template}).`)
   if (!t.workspaceId) throw new SiteStop('Lovable didn’t say which workspace the template project is in.')
   // Recorded before asking, so a restart mid-copy looks for the copy instead of making a second one.
-  await note(r.id, `Copying the template (${t.name ?? template}) in Lovable as “${name}”.`, { templateId: template, workspaceId: t.workspaceId, stepAt: new Date() })
+  await note(r.id, `Copying ${isForgeTemplate(template) ? 'the template' : 'another client’s site'} (${t.name ?? template}) in Lovable as “${name}”.`, { templateId: template, workspaceId: t.workspaceId, stepAt: new Date() })
   let res: Awaited<ReturnType<typeof lovableMcpRemix>>
   try {
     res = await lovableMcpRemix({ projectId: template, workspaceId: t.workspaceId, name, timeoutSeconds: REMIX_WAIT_S })
