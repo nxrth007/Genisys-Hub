@@ -10,12 +10,17 @@
  *   node scripts/hub.mjs GET /api/clients/roster
  *   node scripts/hub.mjs POST /api/admin/widget-swap '{"clientIds":["cm..."]}'
  *   node scripts/hub.mjs PATCH /api/hl/accounts/<id> @body.json
+ *   node scripts/hub.mjs POST /api/hl/accounts/<id>/media --file logo.png setLogo=1
+ *
+ * --file <path> sends the file as a form upload (field "file"), with any key=value after the
+ * path as more fields: the last line above makes logo.png the Genisys OS logo, so every form
+ * and the chat bubble show it.
  *
  * Prints the response body; exits 0 on a 2xx, 1 otherwise. GENISYS_HUB_URL points it elsewhere.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 
 const BASE = (process.env.GENISYS_HUB_URL || 'https://genisys-hub.onrender.com').replace(/\/+$/, '')
 const FILE = process.env.GENISYS_HUB_SESSION_FILE || join(homedir(), '.genisys', 'hub-session')
@@ -39,15 +44,24 @@ if ((process.argv[2] || '').toLowerCase() === 'claim') {
   process.exit(0)
 }
 
-const [rawMethod, rawPath, bodyArg] = process.argv.slice(2)
+const [rawMethod, rawPath, ...rest] = process.argv.slice(2)
 const method = (rawMethod || '').toUpperCase()
+const USAGE = 'Usage: node scripts/hub.mjs <GET|POST|PATCH|PUT|DELETE> </api/...> [json | @file.json | --file <path> [key=value ...]]'
+// `--file <path> [key=value ...]`: a form upload instead of a JSON body.
+const fileAt = rest.indexOf('--file')
+const upload = fileAt >= 0 ? { path: rest[fileAt + 1], fields: rest.filter((_, i) => i !== fileAt && i !== fileAt + 1) } : null
+const bodyArg = upload ? undefined : rest[0]
+if (upload && (!upload.path || upload.fields.some((f) => !/^[^=\s]+=/.test(f)))) {
+  console.error(USAGE)
+  process.exit(2)
+}
 // Git Bash turns a leading "/api/..." into "C:/Program Files/Git/api/...": take it back. "api/..." works too.
 let path = rawPath || ''
 const rewritten = /^[A-Za-z]:[\\/].*?([\\/]api[\\/].*)$/.exec(path)
 if (rewritten) path = rewritten[1].replace(/\\/g, '/')
 if (path && !path.startsWith('/')) path = `/${path}`
 if (!['GET', 'POST', 'PATCH', 'PUT', 'DELETE'].includes(method) || !path.startsWith('/api/')) {
-  console.error('Usage: node scripts/hub.mjs <GET|POST|PATCH|PUT|DELETE> </api/...> [json | @file.json]')
+  console.error(USAGE)
   process.exit(2)
 }
 
@@ -65,10 +79,23 @@ if (!/^(__Secure-)?authjs\.session-token=\S+$/.test(cookie)) {
 
 let body
 if (bodyArg !== undefined) body = bodyArg.startsWith('@') ? readFileSync(bodyArg.slice(1), 'utf8') : bodyArg
+if (upload) {
+  let bytes
+  try {
+    bytes = readFileSync(upload.path)
+  } catch {
+    console.error(`Can't read ${upload.path}.`)
+    process.exit(2)
+  }
+  // fetch sets the multipart content-type (with its boundary) itself.
+  body = new FormData()
+  body.append('file', new Blob([bytes]), basename(upload.path))
+  for (const f of upload.fields) body.append(f.slice(0, f.indexOf('=')), f.slice(f.indexOf('=') + 1))
+}
 
 const res = await fetch(BASE + path, {
   method,
-  headers: { cookie, accept: 'application/json', origin: BASE, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
+  headers: { cookie, accept: 'application/json', origin: BASE, ...(typeof body === 'string' ? { 'content-type': 'application/json' } : {}) },
   body,
   redirect: 'manual',
 })

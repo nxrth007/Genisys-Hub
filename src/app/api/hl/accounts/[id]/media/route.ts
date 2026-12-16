@@ -1,8 +1,11 @@
 import { NextResponse } from 'next/server'
 import { hlAccountOr404, hlError, hlGuard, HlInputError, jsonBody, str } from '@/lib/hl/http'
-import { copyMediaFromUrl, deleteMedia, listMedia, logoPrompt, MAX_MEDIA_BYTES, PEAKFINITY_STUDIO_URL, saveMedia, setLogo } from '@/lib/hl/media'
+import { copyMediaFromUrl, deleteMedia, listMedia, logoPrompt, MAX_MEDIA_BYTES, PEAKFINITY_STUDIO_URL, saveMedia, setLogo, type MediaItem } from '@/lib/hl/media'
 
 type Ctx = { params: Promise<{ id: string }> }
+
+/** A form field or JSON value that means yes: true, "1", "true", "yes". */
+const isYes = (v: unknown) => v === true || (typeof v === 'string' && /^(1|true|yes)$/i.test(v.trim()))
 
 /**
  * GET: the sub-account's own media (src/lib/hl/media.ts).
@@ -24,9 +27,11 @@ export async function GET(req: Request, { params }: Ctx) {
 }
 
 /**
- * POST multipart { file }: upload an image.
- * POST { url }: copy the image at a link (Peakfinity Studio's and ChatGPT's expire).
+ * POST multipart { file, setLogo? }: upload an image.
+ * POST { url, setLogo? }: copy the image at a link (Peakfinity Studio's and ChatGPT's expire).
  * POST { action: 'set-logo', mediaId }: make it the Business Profile logo.
+ * With setLogo ("1" / true) the new image becomes the logo in the same call: every form
+ * and the chat bubble show it (the form editor's Replace, `scripts/hub.mjs … --file`).
  */
 export async function POST(req: Request, { params }: Ctx) {
   const guard = await hlGuard()
@@ -35,13 +40,14 @@ export async function POST(req: Request, { params }: Ctx) {
   const account = await hlAccountOr404(id)
   if (account instanceof NextResponse) return account
   try {
+    const andLogo = async (media: MediaItem, wanted: boolean) => NextResponse.json({ media, ...(wanted ? { logoUrl: await setLogo(id, media.id) } : {}) })
     if ((req.headers.get('content-type') ?? '').startsWith('multipart/form-data')) {
       const form = await req.formData()
       const file = form.get('file')
       if (!(file instanceof File)) throw new HlInputError('Choose an image to upload.')
       if (file.size > MAX_MEDIA_BYTES) throw new HlInputError('That image is over 5 MB. A logo needs far less: export a smaller one.')
       const media = await saveMedia({ accountId: id, bytes: new Uint8Array(await file.arrayBuffer()), name: file.name, by: guard.email })
-      return NextResponse.json({ media })
+      return andLogo(media, isYes(form.get('setLogo')))
     }
     const body = await jsonBody(req)
     if (body.action === 'set-logo') {
@@ -51,7 +57,7 @@ export async function POST(req: Request, { params }: Ctx) {
     }
     const url = str(body.url)
     if (!url) throw new HlInputError('Paste a link to the image, or upload the file.')
-    return NextResponse.json({ media: await copyMediaFromUrl({ accountId: id, url, by: guard.email }) })
+    return andLogo(await copyMediaFromUrl({ accountId: id, url, by: guard.email }), isYes(body.setLogo))
   } catch (err) {
     return hlError(err, 'save media')
   }

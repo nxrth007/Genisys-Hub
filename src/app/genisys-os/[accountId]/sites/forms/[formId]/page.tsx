@@ -1,10 +1,10 @@
 'use client'
 
 import Link from 'next/link'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowDown, ArrowUp, Plus, RefreshCw, Trash2, TriangleAlert } from 'lucide-react'
+import { ArrowDown, ArrowUp, Plus, RefreshCw, Trash2, TriangleAlert, Upload } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { MARKETING_CONSENT_TEXT, SMS_CONSENT_TEXT } from '@/lib/hl/templates'
 import type { HlConsentBox, HlField, HlFieldType, HlFormSettings } from '@/lib/hl/types'
@@ -81,6 +81,26 @@ function FormEditor({ accountId, formId, data }: { accountId: string; formId: st
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['hl', 'forms', accountId] })
       setVersion((v) => v + 1)
+    },
+  })
+  // Replace the logo: the sub-account's one logo (Business Profile), so it's set now, not on Save.
+  const logoFile = useRef<HTMLInputElement>(null)
+  const [logoLink, setLogoLink] = useState('')
+  const replaceLogo = useMutation({
+    mutationFn: (from: File | string) => {
+      const url = `/api/hl/accounts/${accountId}/media`
+      if (typeof from === 'string') return hlFetch<{ logoUrl: string }>(url, { method: 'POST', json: { url: from, setLogo: true } })
+      const form = new FormData()
+      form.append('file', from)
+      form.append('setLogo', '1')
+      return hlFetch<{ logoUrl: string }>(url, { method: 'POST', body: form })
+    },
+    onSuccess: (r) => {
+      setDefaults((d) => ({ ...d, logo: r.logoUrl }))
+      setLogoLink('')
+      setVersion((v) => v + 1)
+      qc.invalidateQueries({ queryKey: ['hl', 'account', accountId] })
+      qc.invalidateQueries({ queryKey: ['hl', 'media', accountId] })
     },
   })
   const lookAgain = useMutation({
@@ -310,7 +330,7 @@ function FormEditor({ accountId, formId, data }: { accountId: string; formId: st
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <p className="text-[15px] font-semibold text-foreground">Logo</p>
-                  <p className="text-[12.5px] text-muted-foreground">The business logo at the top of the form, from Settings → Business Profile.</p>
+                  <p className="text-[12.5px] text-muted-foreground">{`${defaults.business}’s logo, at the top of the form. It’s one logo for the whole sub-account: replacing it here changes it at once on all their forms, the chat bubble and Settings → Business Profile.`}</p>
                 </div>
                 <Toggle checked={settings.showLogo !== false} onChange={(v) => setSettings({ ...settings, showLogo: v })} label="Show the logo" />
               </div>
@@ -318,14 +338,39 @@ function FormEditor({ accountId, formId, data }: { accountId: string; formId: st
                 // eslint-disable-next-line @next/next/no-img-element -- the client's own image, from their website
                 <img src={defaults.logo} alt={`${defaults.business} logo`} className={cn('h-16 w-auto self-start rounded-md bg-white object-contain p-1.5', settings.showLogo === false && 'opacity-40')} />
               ) : (
-                <p className="text-[12.5px] text-muted-foreground">
-                  No logo yet: add one under{' '}
-                  <Link className="underline" href={`/genisys-os/${accountId}/settings?tab=business-profile`}>
-                    Settings → Business Profile
-                  </Link>{' '}
-                  (it can find it on their website).
-                </p>
+                <p className="text-[12.5px] text-muted-foreground">No logo yet: upload one, paste a link to one, or let Settings → Business Profile find it on their website.</p>
               )}
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={logoFile}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0]
+                    if (f) replaceLogo.mutate(f)
+                    e.target.value = ''
+                  }}
+                />
+                <Button size="sm" icon={<Upload className="h-3.5 w-3.5" />} loading={replaceLogo.isPending && replaceLogo.variables instanceof File} disabled={replaceLogo.isPending} onClick={() => logoFile.current?.click()}>
+                  {defaults.logo ? 'Replace logo' : 'Upload a logo'}
+                </Button>
+                {/* The link box and its button wrap together onto their own line when the card is narrow. */}
+                <div className="flex min-w-56 flex-1 items-center gap-2">
+                  <Input value={logoLink} onChange={(e) => setLogoLink(e.target.value)} placeholder="or paste an image link" className="h-8 min-w-0 flex-1 text-[13px]" />
+                  <Button size="sm" disabled={!logoLink.trim() || replaceLogo.isPending} loading={replaceLogo.isPending && typeof replaceLogo.variables === 'string'} onClick={() => replaceLogo.mutate(logoLink.trim())}>
+                    Use link
+                  </Button>
+                </div>
+              </div>
+              <p className="text-[12px] text-muted-foreground">
+                PNG, JPEG, WebP or GIF, up to 5 MB (no SVG). The old one stays in{' '}
+                <Link className="underline" href={`/genisys-os/${accountId}/media-storage`}>
+                  Media Storage
+                </Link>
+                {' '}to switch back. The chat bubble on their site catches up within 5 minutes.
+              </p>
+              <ErrorNote error={replaceLogo.error} />
             </Card>
 
             <Card className="flex flex-col gap-4 p-5">
