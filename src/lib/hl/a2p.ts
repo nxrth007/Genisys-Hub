@@ -10,6 +10,7 @@ import { prettyPhone } from './merge'
 import { firstPhone, splitName, toE164 } from './phone'
 import { individualProfileProblem, primaryProfile, readTwilioSettings } from './verification'
 import { publicBase, twilioAccountType, twilioClient, type TwilioClient } from './twilio'
+import { accountOnHold, requestRefused } from './twilio-errors'
 import {
   ACTIVE_STAGES,
   LIMITS,
@@ -534,11 +535,14 @@ function problem(err: unknown): string {
   return `${e.message ?? String(err)}${e.code ? ` (Twilio ${e.code})` : ''}`
 }
 
-/** 4xx from Twilio means the request itself is wrong; anything else is worth retrying. */
-const refused = (err: unknown) => {
-  const s = (err as { status?: number }).status
-  return err instanceof StepError || err instanceof HlInputError || (typeof s === 'number' && s >= 400 && s < 500)
-}
+/** Twilio refused the step itself; anything else (our account on hold, too many requests, an outage) is worth retrying. */
+const refused = (err: unknown) => err instanceof StepError || err instanceof HlInputError || requestRefused(err)
+
+/** Why a check got no answer, for the registration's card: it stays where it was. */
+const noAnswer = (err: unknown) =>
+  accountOnHold(err)
+    ? `Twilio has our account on hold (${problem(err)}). Usually its balance ran out: add funds in the Twilio Console. This registration isn’t affected, and Genisys OS checks it again by itself.`
+    : `Couldn’t reach Twilio (${problem(err)}); trying again shortly.`
 
 /** What a noncompliant Trust Hub evaluation says is wrong. */
 function evaluationProblems(results: unknown[]): string {
@@ -747,6 +751,7 @@ async function attachNumbers(client: TwilioClient, row: HlA2p, meta: Meta): Prom
     try {
       await ms.phoneNumbers.create({ phoneNumberSid: n.providerSid! })
     } catch (err) {
+      if (!requestRefused(err)) throw err
       throw new StepError(`${prettyPhone(n.number)} couldn’t join the campaign: ${problem(err)}. If it’s on another Messaging Service in Twilio, remove it there first.`, 'numbers')
     }
   }
@@ -1019,14 +1024,16 @@ export async function fileA2p(accountId: string, raw: unknown, by: string, deps:
 export async function advanceA2p(accountId: string, deps: Deps = {}): Promise<A2pView | null> {
   const now = deps.now ?? new Date()
   let row = await prisma.hlA2p.findUnique({ where: { accountId } })
-  // A campaign the carriers turned down can also be fixed and resubmitted in Twilio's console: keep watching it.
-  const rejectedCampaign = row?.stage === 'failed' && row.campaignStatus === 'FAILED' && !!row.campaignSid && !!row.messagingServiceSid
-  if (!row || row.stage === 'draft' || (row.stage === 'failed' && !rejectedCampaign)) return row ? a2pView(accountId) : null
+  // A campaign the carriers turned down can also be fixed and resubmitted in Twilio's console, and one that stopped
+  // for another reason may be fine at Twilio: keep watching any failed registration that has a campaign.
+  const watched = row?.stage === 'failed' && !!row.campaignSid && !!row.messagingServiceSid
+  if (!row || row.stage === 'draft' || (row.stage === 'failed' && !watched)) return row ? a2pView(accountId) : null
   if (!(await claim(row.id, now))) return a2pView(accountId)
   const client = deps.client ?? (await twilioClient())
   const meta = readMeta(row.meta)
   const d = cleanDetails(row.details)
-  const data: Prisma.HlA2pUpdateInput = { checkedAt: now }
+  // A check that gets through clears what the last one couldn't reach; a failed registration keeps its reason.
+  const data: Prisma.HlA2pUpdateInput = { checkedAt: now, ...(row.stage === 'failed' ? {} : { note: null }) }
   try {
     if (row.stage === 'profile') {
       if (!row.nextAt || row.nextAt <= now) {
@@ -1060,21 +1067,25 @@ export async function advanceA2p(accountId: string, deps: Deps = {}): Promise<A2
         }
       }
     } else if (row.stage === 'failed') {
-      // Resubmitted outside Genisys OS: back in review, or through.
+      // Resubmitted outside Genisys OS, or never really turned down: back in review, or through.
       const campaign = await client.messaging.v1.services(row.messagingServiceSid!).usAppToPerson(row.campaignSid!).fetch()
       if (campaign.campaignStatus !== 'FAILED' && campaign.campaignStatus !== 'SUSPENDED') {
+        const through = campaign.campaignStatus === 'VERIFIED'
+        // First, so a number that still can't join leaves the registration failed, with its reason.
+        if (through && row.path !== 'sole_prop') await attachNumbers(client, row, meta)
         delete meta.failedStep
         delete meta.rejectedAt
-        const through = campaign.campaignStatus === 'VERIFIED'
-        Object.assign(data, { stage: through ? 'approved' : 'campaign', campaignStatus: campaign.campaignStatus, note: null, ...(through ? { approvedAt: now } : {}) })
-        if (through && row.path !== 'sole_prop') await attachNumbers(client, row, meta)
+        // Approval never lapsed if the carriers' last word was already yes: keep its date.
+        const approvedAt = row.campaignStatus === 'VERIFIED' && row.approvedAt ? row.approvedAt : now
+        Object.assign(data, { stage: through ? 'approved' : 'campaign', campaignStatus: campaign.campaignStatus, note: null, ...(through ? { approvedAt } : {}) })
+        console.log(`[genisys-os] A2P for ${accountId}: Twilio says ${campaign.campaignStatus}, so it's no longer marked failed`)
       }
     } else if (row.stage === 'campaign' || row.stage === 'approved') {
       const campaign = await client.messaging.v1.services(row.messagingServiceSid!).usAppToPerson(row.campaignSid!).fetch()
       Object.assign(data, { campaignStatus: campaign.campaignStatus })
       if (campaign.campaignStatus === 'VERIFIED') {
-        if (row.stage !== 'approved') Object.assign(data, { stage: 'approved', approvedAt: now, note: null })
         if (row.path !== 'sole_prop') await attachNumbers(client, row, meta)
+        if (row.stage !== 'approved') Object.assign(data, { stage: 'approved', approvedAt: now })
       } else if (campaign.campaignStatus === 'FAILED' || campaign.campaignStatus === 'SUSPENDED') {
         meta.failedStep = 'campaign'
         meta.rejectedAt = now.toISOString()
@@ -1083,12 +1094,12 @@ export async function advanceA2p(accountId: string, deps: Deps = {}): Promise<A2
     }
   } catch (err) {
     if (row.stage === 'failed') {
-      // Only watching a rejected campaign: its rejection reason stays on show.
+      // Only watching a failed registration: its reason stays on show.
     } else if (refused(err)) {
       meta.failedStep = err instanceof StepError ? err.step : row.stage === 'profile' ? 'brand' : 'campaign'
       Object.assign(data, { stage: 'failed', note: problem(err) })
     } else {
-      Object.assign(data, { note: `Couldn’t reach Twilio (${problem(err)}); trying again shortly.` })
+      Object.assign(data, { note: noAnswer(err) })
     }
     console.warn(`[genisys-os] A2P step for ${accountId}: ${problem(err)}`)
   }
@@ -1131,7 +1142,7 @@ export async function maybeAdvanceA2p(deps: Deps = {}): Promise<number> {
   if (!deps.now && now.getTime() - lastSweep < 60_000) return 0
   lastSweep = now.getTime()
   const rows = await prisma.hlA2p.findMany({
-    where: { OR: [{ stage: { in: [...ACTIVE_STAGES, 'approved'] } }, { stage: 'failed', campaignStatus: 'FAILED', campaignSid: { not: null } }] },
+    where: { OR: [{ stage: { in: [...ACTIVE_STAGES, 'approved'] } }, { stage: 'failed', campaignSid: { not: null }, messagingServiceSid: { not: null } }] },
     select: { accountId: true, stage: true, nextAt: true, checkedAt: true },
   })
   let moved = 0
