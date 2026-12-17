@@ -191,9 +191,22 @@ export type StripeNews =
   /** customer.subscription.updated: trialing → active, past_due, … */
   | { kind: 'status'; eventId: string; customerId: string | null; subscriptionId: string | null; status: string; previousStatus: string | null; trialEnd: string | null; periodEnd: string | null; price: string | null; livemode: boolean }
   | { kind: 'canceled'; eventId: string; customerId: string | null; subscriptionId: string | null; livemode: boolean }
-  | { kind: 'payment_failed'; eventId: string; customerId: string | null; email: string | null; name: string | null; amount: string | null; attempt: number | null; nextAttempt: string | null; livemode: boolean }
+  /** invoice.payment_failed. The invoice facts ride along so the win-back can judge the failure (src/lib/winback). */
+  | { kind: 'payment_failed'; eventId: string; customerId: string | null; email: string | null; name: string | null; amount: string | null; attempt: number | null; nextAttempt: string | null; livemode: boolean; invoiceId: string | null; subscriptionId: string | null; billingReason: string | null; amountDueCents: number | null; periodStart: string | null; createdAt: string | null }
+  /** invoice.paid: a win-back campaign on this invoice stops. The endpoint must subscribe to it in Stripe. */
+  | { kind: 'invoice_paid'; eventId: string; invoiceId: string | null; customerId: string | null; subscriptionId: string | null; billingReason: string | null; livemode: boolean }
   | { kind: 'trial_ending'; eventId: string; customerId: string | null; subscriptionId: string | null; trialEnd: string | null; livemode: boolean }
   | { kind: 'ignored'; type: string }
+
+/** The subscription an invoice bills: the old shape (invoice.subscription) or the new one (invoice.parent.subscription_details). */
+export function invoiceSubscription(invoice: unknown): string | null {
+  if (!isObj(invoice)) return null
+  const direct = idOf(invoice.subscription)
+  if (direct) return direct
+  const parent = isObj(invoice.parent) ? invoice.parent : null
+  const details = parent && isObj(parent.subscription_details) ? parent.subscription_details : null
+  return details ? idOf(details.subscription) : null
+}
 
 /** A Stripe event, read for what the team should hear about. */
 export function describeEvent(event: unknown): StripeNews {
@@ -220,8 +233,26 @@ export function describeEvent(event: unknown): StripeNews {
       return { kind: 'trial_ending', eventId, customerId: idOf(obj.customer), subscriptionId: str(obj.id), trialEnd: iso(obj.trial_end), livemode }
     case 'invoice.payment_failed': {
       const due = num(obj.amount_due)
-      return { kind: 'payment_failed', eventId, customerId: idOf(obj.customer), email: email(obj.customer_email), name: str(obj.customer_name), amount: due === null ? null : moneyLabel(due, str(obj.currency) ?? 'USD'), attempt: num(obj.attempt_count), nextAttempt: iso(obj.next_payment_attempt), livemode }
+      return {
+        kind: 'payment_failed',
+        eventId,
+        customerId: idOf(obj.customer),
+        email: email(obj.customer_email),
+        name: str(obj.customer_name),
+        amount: due === null ? null : moneyLabel(due, str(obj.currency) ?? 'USD'),
+        attempt: num(obj.attempt_count),
+        nextAttempt: iso(obj.next_payment_attempt),
+        livemode,
+        invoiceId: str(obj.id),
+        subscriptionId: invoiceSubscription(obj),
+        billingReason: str(obj.billing_reason),
+        amountDueCents: due,
+        periodStart: iso(obj.period_start),
+        createdAt: iso(event.created),
+      }
     }
+    case 'invoice.paid':
+      return { kind: 'invoice_paid', eventId, invoiceId: str(obj.id), customerId: idOf(obj.customer), subscriptionId: invoiceSubscription(obj), billingReason: str(obj.billing_reason), livemode }
     default:
       return { kind: 'ignored', type }
   }

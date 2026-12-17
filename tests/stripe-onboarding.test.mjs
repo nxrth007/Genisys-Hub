@@ -20,6 +20,7 @@ function loadTs(absPath) {
 const plan = loadTs(join(root, 'src/lib/stripe-onboarding-plan.ts'))
 
 const TRIAL_END = Math.floor(new Date('2026-12-17T15:00:00Z').getTime() / 1000)
+const NOV_1 = Math.floor(new Date('2026-11-01T15:00:00Z').getTime() / 1000)
 const price = { id: 'price_live297', object: 'price', unit_amount: 29700, currency: 'usd', recurring: { interval: 'month', interval_count: 1 } }
 const subscription = (over = {}) => ({
   id: 'sub_1', object: 'subscription', status: 'trialing', customer: 'cus_1', livemode: true, created: 1_700_000_000, trial_end: TRIAL_END,
@@ -100,11 +101,18 @@ test('the events the team hears about, and the ones it does not', () => {
   assert.deepEqual(signup, { kind: 'signup', eventId: 'evt_1', sessionId: 'cs_live_a1B2c3', customerId: 'cus_1', subscriptionId: 'sub_1', email: 'maria@example.com', name: 'Maria Lopez', phone: '+15125550123', livemode: true, at: null })
   assert.deepEqual(plan.describeEvent({ id: 'evt_2', type: 'checkout.session.completed', data: { object: session({ mode: 'payment' }) } }), { kind: 'ignored', type: 'checkout.session.completed' })
 
-  const failed = plan.describeEvent({ id: 'evt_3', type: 'invoice.payment_failed', livemode: true, data: { object: { object: 'invoice', customer: 'cus_1', customer_email: 'Maria@Example.com', customer_name: 'Maria Lopez', amount_due: 29700, currency: 'usd', attempt_count: 1, next_payment_attempt: TRIAL_END } } })
+  const failed = plan.describeEvent({ id: 'evt_3', type: 'invoice.payment_failed', livemode: true, created: NOV_1, data: { object: { object: 'invoice', id: 'in_1', customer: 'cus_1', customer_email: 'Maria@Example.com', customer_name: 'Maria Lopez', amount_due: 29700, currency: 'usd', attempt_count: 1, next_payment_attempt: TRIAL_END, billing_reason: 'subscription_cycle', period_start: NOV_1, parent: { subscription_details: { subscription: 'sub_1' } } } } })
   assert.equal(failed.kind, 'payment_failed')
   assert.equal(failed.amount, '$297')
   assert.equal(failed.email, 'maria@example.com')
   assert.equal(failed.nextAttempt, '2026-12-17T15:00:00.000Z')
+  // The invoice facts the win-back needs ride along.
+  assert.equal(failed.invoiceId, 'in_1')
+  assert.equal(failed.subscriptionId, 'sub_1')
+  assert.equal(failed.billingReason, 'subscription_cycle')
+  assert.equal(failed.amountDueCents, 29700)
+  assert.equal(failed.periodStart, '2026-11-01T15:00:00.000Z')
+  assert.equal(failed.createdAt, '2026-11-01T15:00:00.000Z')
 
   const status = plan.describeEvent({ id: 'evt_4', type: 'customer.subscription.updated', livemode: true, data: { object: subscription({ status: 'active', trial_end: null }), previous_attributes: { status: 'trialing' } } })
   assert.equal(status.kind, 'status')
@@ -114,7 +122,8 @@ test('the events the team hears about, and the ones it does not', () => {
 
   assert.equal(plan.describeEvent({ id: 'evt_5', type: 'customer.subscription.deleted', data: { object: subscription({ status: 'canceled' }) } }).kind, 'canceled')
   assert.equal(plan.describeEvent({ id: 'evt_6', type: 'customer.subscription.trial_will_end', data: { object: subscription() } }).trialEnd, '2026-12-17T15:00:00.000Z')
-  assert.deepEqual(plan.describeEvent({ id: 'evt_7', type: 'invoice.paid', data: { object: {} } }), { kind: 'ignored', type: 'invoice.paid' })
+  // invoice.paid stops a win-back campaign on that invoice (the Hub endpoint must subscribe to it in Stripe).
+  assert.deepEqual(plan.describeEvent({ id: 'evt_7', type: 'invoice.paid', livemode: true, data: { object: { id: 'in_1', customer: 'cus_1', subscription: 'sub_1', billing_reason: 'subscription_cycle' } } }), { kind: 'invoice_paid', eventId: 'evt_7', invoiceId: 'in_1', customerId: 'cus_1', subscriptionId: 'sub_1', billingReason: 'subscription_cycle', livemode: true })
   assert.deepEqual(plan.describeEvent('nonsense'), { kind: 'ignored', type: 'unknown' })
 })
 

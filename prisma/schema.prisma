@@ -793,6 +793,118 @@ model Client {
 
   /// The Delivery Packets sent with "Send Site Update", the newest few (src/lib/delivery-packet).
   deliveryPackets         DeliveryPacket[]
+
+  /// Win-back sequences run after a failed trial-end charge (src/lib/winback).
+  winbackCampaigns        WinbackCampaign[]
+}
+
+// -----------------------------------------------------------------------------
+// Win-back: a trial ends, the first $297 charge declines, and the Hub runs a
+// three-message recovery sequence (SEO proof + a $150/month two-month offer)
+// behind approval, dry-run and kill-switch rails. One campaign per failed
+// Stripe invoice; src/lib/winback holds the rules, /winback the controls.
+// -----------------------------------------------------------------------------
+
+/// One failed trial-end conversion and the recovery sequence around it.
+model WinbackCampaign {
+  id                   String    @id @default(cuid())
+  clientId             String?
+  client               Client?   @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  /// The trial-end invoice that declined. One campaign per invoice, ever.
+  stripeInvoiceId      String    @unique
+  stripeSubscriptionId String
+  stripeCustomerId     String
+  /// Who they are, as Stripe has them (the campaign renders even with no Hub client match).
+  customerEmail        String?
+  customerName         String?
+  customerPhone        String?
+  failedAt             DateTime
+  amountDueCents       Int?
+  declineCode          String?
+  attemptCount         Int       @default(1)
+  billingReason        String?
+  /// active | completed | stopped_paid | stopped_canceled | stopped_replied |
+  /// stopped_optout | stopped_manual
+  status               String    @default("active")
+  /// Nothing sends until Alex approves the campaign (or a single message).
+  approved             Boolean   @default(false)
+  approvedBy           String?
+  approvedAt           DateTime?
+  /// The $150/month-for-two-months offer: the Stripe coupon and per-campaign
+  /// promotion code (made with the write key when the Vault has one), and the
+  /// public redirect the messages link (/api/public/winback-offer/<token>).
+  offerCouponId        String?
+  offerPromoCodeId     String?
+  offerPromoCode       String?
+  offerToken           String    @unique @default(cuid())
+  /// When the discount was applied in Stripe (coupon on the subscription +
+  /// credit note on the open invoice), and what went wrong when it couldn't be.
+  offerAppliedAt       DateTime?
+  offerError           String?   @db.Text
+  /// The SEO facts all three messages cite (src/lib/winback/proof.ts), frozen
+  /// at enrollment so the story never shifts mid-sequence. seoTier: 1 GSC
+  /// data, 2 built pages, 3 live site only.
+  seoSnapshot          Json?
+  seoTier              Int?
+  stoppedReason        String?
+  /// The GHL contact and conversation of the first SMS, for the reply check.
+  ghlContactId         String?
+  ghlConversationId    String?
+  /// webhook | backfill
+  source               String    @default("webhook")
+  livemode             Boolean   @default(true)
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  messages WinbackMessage[]
+  logs     WinbackLog[]
+
+  @@index([status])
+  @@index([stripeCustomerId])
+}
+
+/// One message of a campaign's sequence (step 1–3, sms or email). dueAt is
+/// null until the step before it has gone out (follow-ups anchor on the real
+/// send time, not the failure).
+model WinbackMessage {
+  id                 String          @id @default(cuid())
+  campaignId         String
+  campaign           WinbackCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  step               Int
+  /// sms | email
+  channel            String
+  dueAt              DateTime?
+  /// queued | sending | sent | skipped | canceled | failed. A queued message
+  /// the gates hold shows why in the UI; it never changes status to wait.
+  status             String          @default("queued")
+  approved           Boolean         @default(false)
+  renderedSubject    String?
+  renderedBody       String?         @db.Text
+  providerId         String?
+  ghlConversationId  String?
+  /// Dry run saw it ready to go (logged once; the row stays queued).
+  dryRunAt           DateTime?
+  sentAt             DateTime?
+  error              String?         @db.Text
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  @@unique([campaignId, step, channel])
+  @@index([status, dueAt])
+}
+
+/// What happened, when: created, rendered, dry_run, sent, blocked, deferred,
+/// stopped, offer_click, offer_applied. The dry-run review reads this.
+model WinbackLog {
+  id         String           @id @default(cuid())
+  campaignId String?
+  campaign   WinbackCampaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  messageId  String?
+  action     String
+  detail     Json             @default("{}")
+  createdAt  DateTime         @default(now())
+
+  @@index([campaignId, createdAt])
 }
 
 /// One press of Churn or Un-churn on the Clients page (src/lib/churn.ts, rules in churn-plan.ts):

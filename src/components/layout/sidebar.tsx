@@ -33,6 +33,7 @@ import {
   Bot,
   ListChecks,
   AppWindow,
+  RotateCcw,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { canAccessPayments } from '@/lib/payments-access'
@@ -211,6 +212,8 @@ export function Sidebar({
     ...(canAccessHellLevel(email) ? [{ href: '/genisys-os?enter=1', match: '/genisys-os', label: 'Genisys OS', icon: Flame }] : []),
     ...(canAccessSeo(email) ? [{ href: '/seo', label: 'SEO', icon: TrendingUp }] : []),
     ...(canAccessPayments(email) ? [{ href: '/payments', label: 'Payments', icon: Wallet }] : []),
+    // Win-back: failed trial-end charges and the recovery sequences (same allowlist as Payments).
+    ...(canAccessPayments(email) ? [{ href: '/winback', label: 'Win-back', icon: RotateCcw }] : []),
   ]
 
   // ⌘K (or Ctrl+K) toggles the global search anywhere in the Hub. The

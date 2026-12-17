@@ -33,6 +33,9 @@ const PUBLIC_PATHS = [
   '/login',
   '/api/auth', // NextAuth's own routes
   '/api/health',
+  // Win-back offer links texted and emailed to past-due clients: a token-scoped
+  // redirect to Stripe's own payment pages (src/lib/winback). No Hub data in it.
+  '/api/public/winback-offer',
   // Agent registration endpoint needs to be reachable anonymously.
   '/api/agent/register',
   // Client self-registration — anonymous email + password POST that

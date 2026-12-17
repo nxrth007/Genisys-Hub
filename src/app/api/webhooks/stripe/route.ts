@@ -6,6 +6,7 @@ import { describeEvent, shortDate, verifyStripeSignature, type StripeNews } from
 import { announceSignup } from '@/lib/stripe-signup-alerts'
 import { classifyStripeSideEffect, redactSecrets } from '@/lib/disputes/plan'
 import { handleStripeSideEffect } from '@/lib/disputes/run'
+import { enrollWinback, stopWinback } from '@/lib/winback/engine'
 
 /**
  * POST /api/webhooks/stripe
@@ -83,6 +84,8 @@ async function handle(news: Exclude<StripeNews, { kind: 'ignored' }>) {
       return handleCanceled(news)
     case 'payment_failed':
       return handlePaymentFailed(news)
+    case 'invoice_paid':
+      return handleInvoicePaid(news)
     case 'trial_ending':
       return handleTrialEnding(news)
   }
@@ -114,13 +117,45 @@ async function handleStatus(n: Extract<StripeNews, { kind: 'status' }>) {
 async function handleCanceled(n: Extract<StripeNews, { kind: 'canceled' }>) {
   if (n.customerId) await rememberMember({ customerId: n.customerId, subscriptionId: n.subscriptionId, status: 'canceled', trialEnd: null, livemode: n.livemode }).catch((err) => console.error('[stripe-webhook] remember:', err))
   if (!n.livemode) return
+  // A canceled subscription stops its win-back sequence for good.
+  await stopWinback(n.subscriptionId ? { subscriptionId: n.subscriptionId } : { customerId: n.customerId ?? undefined }, 'stopped_canceled', 'the subscription was canceled').catch((err) => console.error('[stripe-webhook] winback stop:', err))
   await hubAlert(`:no_entry_sign: *Subscription ended* — ${await whoIs(n.customerId)} canceled. <${clientsLink()}|Clients>`).catch(() => {})
 }
 
 async function handlePaymentFailed(n: Extract<StripeNews, { kind: 'payment_failed' }>) {
   if (!n.livemode) return
+  // A failed trial-end conversion starts (or updates) its win-back campaign; sends stay behind the gates.
+  let winback = ''
+  if (n.invoiceId) {
+    try {
+      const out = await enrollWinback({
+        invoiceId: n.invoiceId,
+        subscriptionId: n.subscriptionId,
+        customerId: n.customerId,
+        amountDueCents: n.amountDueCents,
+        billingReason: n.billingReason,
+        periodStartMs: n.periodStart ? Date.parse(n.periodStart) : null,
+        attempt: n.attempt,
+        failedAtMs: n.createdAt ? Date.parse(n.createdAt) : Date.now(),
+        livemode: n.livemode,
+        source: 'webhook',
+      })
+      if (out.outcome === 'created') winback = ` Win-back queued (SEO proof tier ${out.tier}): review it at <${hubLink('/winback')}|Win-back>.`
+      else if (out.outcome === 'needs_review') winback = ` Win-back needs a look (${out.why}): <${hubLink('/winback')}|Win-back>.`
+    } catch (err) {
+      console.error('[stripe-webhook] winback enroll:', err)
+    }
+  }
   const next = shortDate(n.nextAttempt)
-  await hubAlert(`:credit_card: *Payment failed* — ${await whoIs(n.customerId, { email: n.email, name: n.name })}${n.amount ? `, ${n.amount}` : ''}${n.attempt ? ` (attempt ${n.attempt})` : ''}${next ? `; Stripe retries ${next}` : ''}. <${clientsLink()}|Clients>`).catch(() => {})
+  await hubAlert(`:credit_card: *Payment failed* — ${await whoIs(n.customerId, { email: n.email, name: n.name })}${n.amount ? `, ${n.amount}` : ''}${n.attempt ? ` (attempt ${n.attempt})` : ''}${next ? `; Stripe retries ${next}` : ''}. <${clientsLink()}|Clients>${winback}`).catch(() => {})
+}
+
+async function handleInvoicePaid(n: Extract<StripeNews, { kind: 'invoice_paid' }>) {
+  if (!n.livemode || !n.invoiceId) return
+  const stopped = await stopWinback({ invoiceId: n.invoiceId }, 'stopped_paid', 'the invoice was paid').catch(() => 0)
+  if (stopped) {
+    await hubAlert(`:tada: *Win-back recovered a client* — ${await whoIs(n.customerId)} paid the failed invoice; the sequence stopped itself. <${hubLink('/winback')}|Win-back>`).catch(() => {})
+  }
 }
 
 async function handleTrialEnding(n: Extract<StripeNews, { kind: 'trial_ending' }>) {

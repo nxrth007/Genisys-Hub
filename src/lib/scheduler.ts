@@ -77,6 +77,7 @@ import { maybeSyncGoogleCalendars } from './hl/google-sync'
 import { maybeFillLogos } from './hl/logo'
 import { checkPendingEmail } from './hl/email'
 import { maybeRefreshDomains } from './hl/domains'
+import { maybeRunWinback } from './winback/dispatch'
 
 let initialized = false
 
@@ -585,6 +586,13 @@ export function initScheduler() {
       .catch((err) => console.error('[scheduler] onboarding reminder emails failed:', err))
     // Stripe sign-up gate: can the Hub ask Stripe, are the Vault entries there (every 6 h; says so in Slack once it works, and when it breaks).
     void maybeCheckStripeOnboarding().catch((err) => console.error('[stripe-onboarding] self-check:', err))
+    // Win-back: messages due on failed trial-end conversions, behind every gate
+    // (approval, dry run, kill switch, 9 AM–7 PM ET). A no-op until WINBACK_ENABLED=true.
+    void maybeRunWinback()
+      .then((r) => {
+        if (r && (r.sent || r.dryRun)) console.log(`[scheduler] winback: ${r.sent} sent, ${r.dryRun} dry-run, ${r.deferred} deferred, ${r.held} held`)
+      })
+      .catch((err) => console.error('[scheduler] winback failed:', err))
     // Render monitor: failed deploys, error logs, health check → text Ethan (every 5 min, RENDER_MONITOR_ENABLED=1).
     void maybeRunRenderMonitor()
       .then((r) => {
