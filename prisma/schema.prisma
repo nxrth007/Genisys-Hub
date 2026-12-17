@@ -2496,6 +2496,9 @@ model ClientIntake {
   ein             String?
   fullName        String?
   businessName    String?
+  /// "Business Name for Your Website (DBA)" (added 2026-12-17): the name
+  /// customers see, asked under the legal name. Forge puts it on the site.
+  dbaName         String?
   businessContact String?
   businessAddress String?
   customerPhone   String?

@@ -382,6 +382,28 @@ test('Claude may fix the legal name’s capitals, never its words', () => {
   assert.equal(plan.oneShotVars(facts(), fill({ legalName: 'Panacea Kitchens LLC' }), embeds, { shown: [] }).LEGAL_NAME, 'Panacea homes llc.')
 })
 
+test('the name they asked for on the website (DBA) is the display name; the legal name stays on the legal pages', () => {
+  const vars = plan.oneShotVars(facts({ dbaName: 'Panacea Kitchen & Bath' }), fill(), embeds, { shown: [] })
+  assert.equal(vars.DISPLAY_NAME, 'Panacea Kitchen & Bath')
+  assert.equal(vars.DBA_NAME, 'Panacea Kitchen & Bath')
+  assert.equal(vars.LEGAL_NAME, 'Panacea Homes LLC')
+
+  const out = plan.buildOneShot(facts({ dbaName: 'Panacea Kitchen & Bath' }), fill(), embeds, { shown: [] })
+  assert.match(out, /^# LOVABLE ONE-SHOT — Panacea Homes LLC$/m)
+  assert.match(out, /^- \*\*Business name:\*\* Panacea Homes LLC$/m)
+  assert.match(out, /^- \*\*Display name:\*\* Panacea Kitchen & Bath$/m)
+  assert.match(out, /^- \*\*Name on the website:\*\* the client does business as "Panacea Kitchen & Bath"/m)
+  assert.match(out, /"Panacea Homes LLC" is the legal name: use it only in the Terms of Service, Privacy Policy and SMS program text below and in the footer ©/)
+  assert.equal(out.split('Panacea Homes LLC does business as Panacea Kitchen & Bath.').length - 1, 2, 'both legal pages say it')
+  assert.match(out, /Page title: "Panacea Kitchen & Bath \| /)
+  assert.match(out, /^- © Panacea Homes LLC$/m)
+
+  // Without one, Claude's short form of the legal name is shown, and none of the DBA lines appear.
+  const plain = plan.buildOneShot(facts(), fill(), embeds, { shown: [] })
+  assert.match(plain, /^- \*\*Display name:\*\* Panacea Homes$/m)
+  assert.doesNotMatch(plain, /Name on the website|does business as/)
+})
+
 test('uploads: EIN letters, documents and HEIC files are left out by name', () => {
   const { photos, skipped } = plan.pickPhotos([
     photo('IMG_5618.jpeg'),

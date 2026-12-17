@@ -32,7 +32,7 @@ export type FillResult = {
 const text = z.string()
 const SiteFillSchema = z.object({
   legalName: text.describe('The legal business name as supplied, with proper capitals and suffix (LLC, Inc.). Same words: add or drop nothing.'),
-  displayName: text.describe('Short brand name for the header and marketing, usually the legal name without LLC/Inc.'),
+  displayName: text.describe('The name for the header and marketing: the name the client wants on the website, exactly, when supplied. Otherwise a short brand name, usually the legal name without LLC/Inc.'),
   cityState: text.describe('Home base as "City, ST", e.g. "Tampa, FL".'),
   fullAddress: text.describe('Full street address for the legal pages only, cleaned up. Empty when incomplete, a PO box or an apartment.'),
   serviceAreaSummary: text.describe('One line, e.g. "Tampa Bay and surrounding communities".'),
@@ -89,6 +89,7 @@ Rules:
 - An empty answer, or a non-answer like "no", "none", "N/A", "idk" or "no answer", means not supplied: leave that field empty, or follow the field's own fallback.
 - Fix obvious typos in city names and services. Keep names, emails, phone numbers and license text exactly as entered.
 - Call the business an LLC, Inc. or Corp. only when its legal business name says so, whatever another answer says.
+- When the client gave a name for the website (their DBA), call the business by that name in everything you write. The legal name is only for the legal pages.
 - Free estimates, financing, warranties, same-day or emergency service appear only when the client said so.
 - Answers sometimes sit in the wrong box (an address as the business name, a phone number as the email). Use each fact where it belongs, and say so in notes.
 - Photos: you see the client's uploads, numbered. Keep real photos of their work, jobs, crew, vehicles and equipment. Leave out logos, documents, letters (EIN/IRS), ID cards, and screenshots of text, messages or apps. Describe only what a photo actually shows; never guess a customer, city or project.
@@ -99,6 +100,7 @@ function factsText(f: SiteFacts): string {
   return [
     'The client’s onboarding answers, as they typed them:',
     line('Legal business name', f.legalName),
+    line('Name the client wants on the website (their DBA)', f.dbaName),
     line('Business name the Hub uses', f.businessName),
     line('Owner', f.ownerName),
     line('Business address', f.address),
@@ -137,6 +139,9 @@ async function photoBytes(url: string): Promise<number | null> {
 /** Fill the one-shot's judgment fields. Throws (Claude declined, ran out, or isn't reachable) without a partial answer. */
 export async function fillOneShot(facts: SiteFacts): Promise<FillResult> {
   if (fillHooks.fill) return fillHooks.fill(facts)
+  // The name they asked for on the website is the display name (and the published address), whatever Claude wrote.
+  const dba = (facts.dbaName ?? '').trim()
+  const pinned = (fill: SiteFill): SiteFill => (dba ? { ...fill, displayName: dba } : fill)
   // Only photos Claude can read go in; the others are still listed for Lovable.
   const sizes = await Promise.all(facts.photos.map((p) => photoBytes(p.url)))
   const shown = facts.photos.map((_, i) => i).filter((i) => (sizes[i] ?? Infinity) <= MAX_IMAGE_BYTES)
@@ -155,12 +160,12 @@ export async function fillOneShot(facts: SiteFacts): Promise<FillResult> {
       maxTokens: 32_000,
     })
   try {
-    const fill = await ask(shown.length > 0)
+    const fill = pinned(await ask(shown.length > 0))
     return { fill, shown, costUsd: session.spentUsd, note: shown.length < facts.photos.length ? `${facts.photos.length - shown.length} photo(s) too big for Claude to look at were passed on as they are.` : null }
   } catch (err) {
     // A photo Claude couldn't fetch or read fails the whole request: try once without them.
     if (!(err instanceof FatalClaudeError) || !shown.length || /spend limit|budget|401|403/i.test(err.message)) throw err
-    const fill = await ask(false)
+    const fill = pinned(await ask(false))
     return { fill, shown: [], costUsd: session.spentUsd, note: `Claude couldn’t look at the photos (${err.message.slice(0, 160)}), so they go to Lovable unchecked.` }
   }
 }

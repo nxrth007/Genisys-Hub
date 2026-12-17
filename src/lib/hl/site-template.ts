@@ -40,6 +40,12 @@
  *     <aside id="lovable-badge"> styled with a plain `display: flex`, so one
  *     `display: none !important` rule in the site's own stylesheet hides
  *     it. The workspace's paid plan includes hiding the badge.
+ *   - a line for the name the client wants on the website, when it isn't
+ *     their legal name (the form's "Business Name for Your Website (DBA)",
+ *     2026-12-17): it becomes the display name, the legal name stays on the
+ *     legal pages and the footer ©, and each legal page's contact line says
+ *     the one does business as the other. Clients had been putting that name
+ *     in Legal Business Name instead of what's on their CP-575.
  *
  * Fill it with renderOneShot(vars): {{NAME}} takes a value, and
  * [IF NAME] … [/IF] / [IF NO NAME] … [/IF] / [IF A OR B] … [/IF] keep their
@@ -70,6 +76,7 @@ Keep this project exactly the same, but swap out the current information with th
 
 - **Business name:** {{LEGAL_NAME}}
 - **Display name:** {{DISPLAY_NAME}}
+[IF DBA_NAME] - **Name on the website:** the client does business as "{{DBA_NAME}}" and wants that name on the site. Use "{{DBA_NAME}}" everywhere a visitor reads the business's name: the header, logo, page titles, hero, About, services, blog posts, footer and structured data. "{{LEGAL_NAME}}" is the legal name: use it only in the Terms of Service, Privacy Policy and SMS program text below and in the footer ©. Spell both exactly as written here. [/IF]
 - **Owner/contact:** {{OWNER_NAME}}
 - **Phone:** {{PHONE_DISPLAY}} (tel:{{PHONE_E164}})
 - **Email:** {{EMAIL}}
@@ -259,6 +266,7 @@ We may update these terms and will post the revised date above.
 
 **Contact and support**
 {{LEGAL_NAME}}, {{FULL_ADDRESS}}. {{PHONE_DISPLAY}}. Email: {{EMAIL}}. Support hours: by appointment, Monday through Saturday.
+[IF DBA_NAME] {{LEGAL_NAME}} does business as {{DBA_NAME}}. [/IF]
 
 ### Privacy Policy
 
@@ -312,6 +320,7 @@ If we update this policy we will change the date above and post the new version 
 
 **Contact**
 {{LEGAL_NAME}}, {{FULL_ADDRESS}}. {{PHONE_DISPLAY}}. Email: {{EMAIL}}
+[IF DBA_NAME] {{LEGAL_NAME}} does business as {{DBA_NAME}}. [/IF]
 
 ## 7. SEO
 
@@ -345,6 +354,7 @@ If we update this policy we will change the date above and post the new version 
 export const ONE_SHOT_VARIABLES = [
   'LEGAL_NAME',
   'DISPLAY_NAME',
+  'DBA_NAME',
   'OWNER_NAME',
   'PHONE_DISPLAY',
   'PHONE_E164',

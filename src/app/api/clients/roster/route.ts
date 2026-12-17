@@ -108,6 +108,7 @@ export async function GET() {
           ein: true,
           fullName: true,
           businessName: true,
+          dbaName: true,
           businessContact: true,
           businessAddress: true,
           customerPhone: true,

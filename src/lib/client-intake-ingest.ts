@@ -36,6 +36,7 @@ export const INTAKE_FIELDS = [
   'aboutBusiness', 'mainServices', 'promotions', 'socialLinks', 'whyChooseYou',
   'brandColors', 'faqs', 'bringingOwnDomain', 'domainName',
   'hasGoogleProfile', 'googleProfileLink', 'yearStarted', 'licenseInfo', 'reviewLinks',
+  'dbaName',
 ] as const
 
 export const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -80,6 +81,8 @@ export function intakeDataFromBody(body: Record<string, unknown>) {
     ein: str(answers.ein),
     fullName: str(answers.fullName),
     businessName: str(answers.businessName),
+    // The name customers see (the form's DBA question, since 2026-12-17); the legal name stays businessName.
+    dbaName: str(answers.dbaName),
     businessContact: str(answers.businessContact),
     businessAddress: str(answers.businessAddress),
     customerPhone: str(answers.customerPhone),

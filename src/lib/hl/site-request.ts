@@ -294,6 +294,7 @@ export async function gatherSite(clientId: string): Promise<Gathered | null> {
         select: {
           fullName: true,
           businessName: true,
+          dbaName: true,
           businessAddress: true,
           customerPhone: true,
           businessContact: true,
@@ -350,6 +351,12 @@ export async function gatherSite(clientId: string): Promise<Gathered | null> {
   const soleProp = !usableEin(p.ein)
   const named = realName(p.legalName) || realName(i?.businessName) || realName(c.name)
   const legalName = soleProp ? withoutEntityWord(named) : named
+  // The name they asked for on the website (the form's DBA question, since 2026-12-17): from the same submission,
+  // else their newest one that has it. Left out when it's only the legal name again, with or without LLC.
+  const dbaAnswer = realName(i?.dbaName) || realName(c.intakes.find((x) => realName(x.dbaName))?.dbaName)
+  const dba = soleProp ? withoutEntityWord(dbaAnswer) : dbaAnswer
+  const sameWords = (a: string, b: string) => a.toLowerCase().replace(/[^a-z0-9]/g, '') === b.toLowerCase().replace(/[^a-z0-9]/g, '')
+  const dbaName = dba && !sameWords(withoutEntityWord(dba), withoutEntityWord(legalName)) ? dba : ''
   const { photos, skipped } = pickPhotos(i?.files ?? [])
 
   // Their Google Business Profile: the link saved on their Business Profile (staff correct it there), else the onboarding answer.
@@ -364,6 +371,7 @@ export async function gatherSite(clientId: string): Promise<Gathered | null> {
   const facts: SiteFacts = {
     clientName: c.name,
     legalName,
+    dbaName,
     businessName: (soleProp ? withoutEntityWord(realName(p.businessName)) : realName(p.businessName)) || legalName,
     ownerName: clean(p.ownerName) || clean(i?.fullName) || clean(c.contactName),
     phone,

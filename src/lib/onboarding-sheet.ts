@@ -27,6 +27,7 @@ type ColumnId =
   | 'aboutBusiness' | 'mainServices' | 'promotions' | 'socialLinks' | 'whyChooseYou'
   | 'brandColors' | 'faqs' | 'files' | 'bringingOwnDomain' | 'domainName'
   | 'hasGoogleProfile' | 'googleProfileLink' | 'yearStarted' | 'licenseInfo' | 'reviewLinks'
+  | 'dbaName'
 
 /** The order the form writes columns in — the fallback when a header isn't recognised. */
 const COLUMN_ORDER: ColumnId[] = [
@@ -35,6 +36,8 @@ const COLUMN_ORDER: ColumnId[] = [
   'aboutBusiness', 'mainServices', 'promotions', 'socialLinks', 'whyChooseYou',
   'brandColors', 'faqs', 'files', 'bringingOwnDomain', 'domainName',
   'hasGoogleProfile', 'googleProfileLink', 'yearStarted', 'licenseInfo', 'reviewLinks',
+  // Asked under the legal name since 2026-12-17, but written in the last column so earlier rows keep theirs.
+  'dbaName',
 ]
 
 /** Header wording changes ("Business Name" became "Legal Business Name"); match on what stays. */
@@ -42,6 +45,8 @@ const HEADER_HINTS: [RegExp, ColumnId][] = [
   [/^timestamp/i, 'timestamp'],
   [/\bein\b/i, 'ein'],
   [/^full name/i, 'fullName'],
+  // "Business Name for Your Website (DBA)": before the legal name's hint, which its words would match too.
+  [/\bdba\b|doing business as/i, 'dbaName'],
   [/business name/i, 'businessName'],
   [/business contact/i, 'businessContact'],
   [/business address/i, 'businessAddress'],

@@ -262,6 +262,8 @@ export type SiteFacts = {
   clientName: string
   /** As typed on the form (possibly lower case, "llc."). */
   legalName: string
+  /** The form's "Business Name for Your Website (DBA)" answer, when it isn't just the legal name again; '' otherwise. */
+  dbaName: string
   businessName: string
   ownerName: string
   phone: { display: string; e164: string } | null
@@ -419,6 +421,8 @@ export function oneShotVars(facts: SiteFacts, fill: SiteFill, embeds: SiteEmbeds
   if (!facts.email) throw new Error('No email address on file for the site.')
   // Claude may fix the capitals and dots of the legal name, never its words.
   const legal = one(fill.legalName) && words(fill.legalName) === words(facts.legalName) ? one(fill.legalName) : one(facts.legalName)
+  // The name they asked for on the website goes on it as they typed it, not Claude's short form of the legal name.
+  const dba = one(facts.dbaName)
   const cityState = one(fill.cityState)
   // An empty list makes the template say the client supplied no photos. That
   // reaches Lovable only when nothing usable was uploaded: every image Claude
@@ -432,7 +436,8 @@ export function oneShotVars(facts: SiteFacts, fill: SiteFill, embeds: SiteEmbeds
   const phones = [...new Set([facts.phone.display, ...facts.listingHints.phones])].slice(0, 4)
   return {
     LEGAL_NAME: legal,
-    DISPLAY_NAME: one(fill.displayName) || legal,
+    DISPLAY_NAME: dba || one(fill.displayName) || legal,
+    DBA_NAME: dba,
     OWNER_NAME: one(facts.ownerName),
     PHONE_DISPLAY: facts.phone.display,
     PHONE_E164: facts.phone.e164,

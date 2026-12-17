@@ -66,6 +66,7 @@ type Intake = {
   ein: string | null
   fullName: string | null
   businessName: string | null
+  dbaName: string | null
   businessContact: string | null
   businessAddress: string | null
   customerPhone: string | null
@@ -220,6 +221,7 @@ function exportOnboardingCsv(client: RosterClient): void {
   const i = client.intake
   const rows: Array<[string, string | null | undefined]> = [
     ['Business name', i?.businessName ?? client.name],
+    ['Name on website (DBA)', i?.dbaName],
     ['Contact name', client.contactName ?? i?.fullName],
     ['Business contact', i?.businessContact],
     ['Email', client.contactEmail ?? i?.leadEmail],
@@ -1065,6 +1067,7 @@ function ClientDetailDialog({
         <Section label="Onboarding answers" hint={i ? `submitted ${dateFmt.format(new Date(i.receivedAt))}` : 'no intake linked'}>
           {i ? (
             <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+              {i.dbaName && <Row label="Name on their website (DBA)" value={i.dbaName} span />}
               <Row label="Cities served" value={i.cities} span />
               <Row label="Main services" value={i.mainServices} span />
               <Row label="About the business" value={i.aboutBusiness} span />
