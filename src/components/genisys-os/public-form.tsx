@@ -3,6 +3,7 @@
 import { Fragment, useState } from 'react'
 import { formStyle } from '@/lib/hl/form-style'
 import type { HlConsentBox, HlField, HlFormSettings } from '@/lib/hl/types'
+import { LogoImg } from './logo-img'
 
 /** The client's own policy pages; null where there's none (the words then show without a link). */
 export type PolicyLinks = { privacy: string | null; terms: string | null }
@@ -104,8 +105,7 @@ export function PublicForm({
   return (
     <form onSubmit={submit} className="flex flex-col gap-3.5" style={formStyle(settings)} noValidate>
       {logo && variant === 'form' && (
-        // eslint-disable-next-line @next/next/no-img-element -- the client's own image, from their website
-        <img src={logo} alt={business ? `${business} logo` : 'Logo'} className="mx-auto mb-1 max-h-24 w-auto max-w-[70%] object-contain" />
+        <LogoImg src={logo} alt={business ? `${business} logo` : 'Logo'} className="mx-auto mb-1 max-h-24 w-auto max-w-[70%] object-contain" />
       )}
       {settings.heading && (
         <h2 className={variant === 'chat' ? 'text-[15px] font-medium text-[color-mix(in_srgb,var(--hl-text)_85%,transparent)]' : 'text-[20px] font-semibold text-[var(--hl-text)]'}>{settings.heading}</h2>

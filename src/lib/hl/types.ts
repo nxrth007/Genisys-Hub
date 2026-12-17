@@ -46,7 +46,7 @@ export type HlProfile = {
   /** The client's own privacy policy and terms pages (their website's /privacy and /terms when it has them). Blank = the pages the Hub hosts. */
   privacyUrl?: string
   termsUrl?: string
-  /** The business's logo (an image link): forms show it at the top. A client's is found on their website. */
+  /** The business's logo (an image link): forms show it at the top. A client's is found on their website and kept as the Hub's own copy (./logo.ts). */
   logoUrl?: string
   /** The business's colour (#hex): forms and the chat widget use it unless a form picks its own. Found on their website. */
   brandColor?: string

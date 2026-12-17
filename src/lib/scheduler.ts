@@ -674,10 +674,10 @@ export function initScheduler() {
       .catch((err) => console.error('[scheduler] genisys-os webhook trigger upgrade failed:', err))
     // Email set up on a domain whose records aren't through yet: checked every 5 minutes.
     void checkPendingEmail().catch((err) => console.error('[scheduler] genisys-os email check failed:', err))
-    // Sub-accounts with a website and no logo get their site's (twice a day).
+    // Sub-accounts with a website and no logo get their site's, and every logo is kept the Hub's own copy (twice a day).
     void maybeFillLogos()
       .then((n) => {
-        if (n) console.log(`[scheduler] genisys-os: found ${n} logo(s) on client websites`)
+        if (n) console.log(`[scheduler] genisys-os: ${n} logo(s) found or copied from client websites`)
       })
       .catch((err) => console.error('[scheduler] genisys-os logos failed:', err))
     void maybeRefreshVerifications()

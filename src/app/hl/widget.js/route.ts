@@ -68,6 +68,7 @@ const SCRIPT = `(function () {
     var head = el('div', 'height:92px;box-sizing:border-box;padding:16px;display:flex;align-items:flex-start;gap:12px;background:linear-gradient(135deg,' + mix(color, '#FFFFFF', 0.14) + ' 0%,' + color + ' 46%,' + mix(color, '#000000', 0.16) + ' 100%);color:' + ink + ';font:600 16px/1.25 ' + font);
     if (cfg.logo) {
       var mark = el('img', 'width:48px;height:48px;flex:none;border-radius:50%;background:#fff;object-fit:contain;padding:5px;box-sizing:border-box;box-shadow:0 2px 10px rgba(16,24,40,.2)');
+      mark.onerror = function () { mark.style.display = 'none'; };
       mark.src = cfg.logo;
       mark.alt = '';
       head.appendChild(mark);
@@ -178,6 +179,7 @@ const SCRIPT = `(function () {
         bubble.appendChild(tail);
         if (cfg.logo) {
           var img = el('img', 'width:40px;height:40px;border-radius:50%;object-fit:contain;background:#fff;flex:none;padding:2px;box-sizing:border-box;box-shadow:0 0 0 1px rgba(16,24,40,.08)');
+          img.onerror = function () { img.style.display = 'none'; };
           img.src = cfg.logo;
           img.alt = '';
           bubble.appendChild(img);

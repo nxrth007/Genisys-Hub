@@ -3,6 +3,7 @@ import type { Prisma } from '@/generated/prisma/client'
 import { readProfile } from './accounts'
 import { fillLegalLinksFromSite } from './legal-links'
 import { fillBrandFromSite } from './logo'
+import { logoCopyOf } from './media'
 import { fileNumberVerification } from './number-request'
 import { queueGhlRegistration } from '@/lib/ghl-number/queue'
 
@@ -34,7 +35,9 @@ export async function syncClientSite(clientId: string, siteUrl: string, priorSit
   }
   await fillLegalLinksFromSite(account.id, { force: true })
   // A logo the old site gave way to the new site's; one set by hand (from elsewhere) stays.
-  const logoFromOldSite = !!p.logoUrl && !!priorSiteUrl && host(p.logoUrl) === host(priorSiteUrl)
+  const copy = p.logoUrl ? await logoCopyOf(account.id, p.logoUrl) : null
+  const logoFrom = copy ? copy.sourceUrl : p.logoUrl
+  const logoFromOldSite = !!logoFrom && !!priorSiteUrl && host(logoFrom) === host(priorSiteUrl)
   await fillBrandFromSite(account.id, logoFromOldSite)
   // A toll-free number bought after an Office Yes gets its texting verification filed now that the site is in.
   await fileNumberVerification(clientId).catch((err) => console.warn('[genisys-os] toll-free verification after the site link:', err))

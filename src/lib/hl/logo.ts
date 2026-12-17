@@ -2,6 +2,8 @@ import { prisma } from '@/lib/prisma'
 import type { Prisma } from '@/generated/prisma/client'
 import { readProfile } from './accounts'
 import { isBrandish, parseCssColor } from './color'
+import { FROM_WEBSITE, logoToCopy } from './logo-plan'
+import { copyLogoOrLink, logoCopyOf } from './media'
 import type { HlProfile } from './types'
 
 /**
@@ -13,7 +15,8 @@ import type { HlProfile } from './types'
  *     (their header), else the site's touch icon;
  *   - the colour: the template's accent (--accent-gold, whatever its hue),
  *     else a colourful --accent / --primary, else the theme-color meta.
- * Both can be set by hand too.
+ * Both can be set by hand too. The logo is kept as the Hub's own copy
+ * (./media.ts): the file on the site gets a new address whenever it changes.
  */
 
 const UA = 'Mozilla/5.0 (compatible; GenisysHub/1.0; +https://genisys-hub.onrender.com)'
@@ -24,14 +27,26 @@ const attr = (tag: string, name: string) => {
   return m ? (m[2] ?? m[3] ?? m[4] ?? '').trim() : ''
 }
 
+const siteAddress = (site: string) => httpUrl(site) ?? (site.trim() ? `https://${site.trim().replace(/^\/+/, '')}` : null)
+const hostOf = (url: string | null | undefined) => {
+  try {
+    return url ? new URL(url).hostname.replace(/^www\./, '').toLowerCase() : null
+  } catch {
+    return null
+  }
+}
+
 export type SiteBrand = { logo: string | null; color: string | null }
 
-/** The logo and brand colour on a website's home page (absolute address, hex), each null when not found. */
-export async function findSiteBrand(site: string): Promise<SiteBrand> {
-  const start = httpUrl(site) ?? (site.trim() ? `https://${site.trim().replace(/^\/+/, '')}` : null)
-  if (!start) return { logo: null, color: null }
+/**
+ * A website's home page: what it says, how to read an address on it, whether it's a site we built, and whether
+ * the address now goes to another site (a client who left goes to ours).
+ */
+async function homePage(site: string): Promise<{ html: string; abs: (src: string) => string | null; ours: boolean; elsewhere: boolean } | null> {
+  const start = siteAddress(site)
+  if (!start) return null
   const res = await fetch(start, { headers: { 'user-agent': UA, accept: 'text/html' }, redirect: 'follow', signal: AbortSignal.timeout(12_000) })
-  if (!res.ok) return { logo: null, color: null }
+  if (!res.ok) return null
   const page = res.url || start
   const html = (await res.text()).slice(0, 600_000)
   const abs = (src: string) => {
@@ -41,7 +56,15 @@ export async function findSiteBrand(site: string): Promise<SiteBrand> {
       return null
     }
   }
-  const [logo, color] = await Promise.all([logoOf(html, abs), colorOf(html, abs)])
+  // Lovable stamps every response.
+  return { html, abs, ours: /^psr/i.test(res.headers.get('x-deployment-id') ?? ''), elsewhere: hostOf(page) !== hostOf(start) }
+}
+
+/** The logo and brand colour on a website's home page (absolute address, hex), each null when not found. */
+export async function findSiteBrand(site: string): Promise<SiteBrand> {
+  const page = await homePage(site)
+  if (!page) return { logo: null, color: null }
+  const [logo, color] = await Promise.all([logoOf(page.html, page.abs), colorOf(page.html, page.abs)])
   return { logo, color }
 }
 
@@ -121,7 +144,7 @@ export async function fillBrandFromSite(accountId: string, force = false): Promi
     console.warn(`[genisys-os] brand for ${accountId}:`, err instanceof Error ? err.message : err)
     return { logo: null, color: null }
   })
-  const logo = (force ? found.logo : had.logo) ?? had.logo ?? found.logo
+  const logo = found.logo && (force || !had.logo) ? await copyLogoOrLink({ accountId, url: found.logo, by: FROM_WEBSITE }) : had.logo
   const color = (force ? found.color : had.color) ?? had.color ?? found.color
   if (logo === had.logo && color === had.color) return had
   const fresh = readProfile((await prisma.hlAccount.findUniqueOrThrow({ where: { id: accountId }, select: { profile: true } })).profile)
@@ -131,9 +154,40 @@ export async function fillBrandFromSite(accountId: string, force = false): Promi
 }
 
 /**
+ * Keep a sub-account's logo the Hub's own copy, and the one on the client's
+ * site now (./logo-plan.ts says which). True when it changed.
+ */
+export async function refreshLogo(accountId: string): Promise<boolean> {
+  const select = { profile: true, client: { select: { siteUrl: true } } } as const
+  const account = await prisma.hlAccount.findUnique({ where: { id: accountId }, select })
+  if (!account) return false
+  const p = readProfile(account.profile)
+  const url = httpUrl(p.logoUrl)
+  if (!url) return false
+  const site = httpUrl(account.client?.siteUrl) ?? p.website ?? ''
+  const copy = await logoCopyOf(accountId, url)
+  const onSite = async () => {
+    // A copy follows only the site it came from, and only one we built: another's home page may show any picture.
+    if (copy && hostOf(copy.sourceUrl) !== hostOf(siteAddress(site))) return null
+    const page = await homePage(site).catch(() => null)
+    return page && !page.elsewhere && (page.ours || !copy) ? logoOf(page.html, page.abs) : null
+  }
+  const next = await logoToCopy({ url, copy, siteLogo: onSite, loads: isImage })
+  if (!next) return false
+  const logoUrl = await copyLogoOrLink({ accountId, url: next, by: FROM_WEBSITE })
+  if (logoUrl === url) return false
+  // A logo someone set while this was reading stays.
+  const fresh = await prisma.hlAccount.findUnique({ where: { id: accountId }, select })
+  if (!fresh || httpUrl(readProfile(fresh.profile).logoUrl) !== url) return false
+  await prisma.hlAccount.update({ where: { id: accountId }, data: { profile: { ...readProfile(fresh.profile), logoUrl } as Prisma.InputJsonValue } })
+  return true
+}
+
+/**
  * Twice a day: a sub-account with a website (its own, or its client's live
  * site) and no logo or brand colour gets its site's. Catches clients who
- * onboarded before their site was built, and sites that were down.
+ * onboarded before their site was built, and sites that were down. Then each
+ * logo is kept the Hub's own copy of the one on the site (refreshLogo).
  */
 let lastSweep = 0
 export async function maybeFillLogos(): Promise<number> {
@@ -143,10 +197,20 @@ export async function maybeFillLogos(): Promise<number> {
   let filled = 0
   for (const a of accounts) {
     const p = readProfile(a.profile)
-    if ((httpUrl(p.logoUrl) && parseCssColor(p.brandColor ?? '')) || !(p.website?.trim() || a.client?.siteUrl)) continue
-    const before = `${p.logoUrl}|${p.brandColor}`
-    const after = await fillBrandFromSite(a.id)
-    if (`${after.logo ?? p.logoUrl}|${after.color ?? p.brandColor}` !== before) filled++
+    const changed = await (async () => {
+      let found = false
+      if (!(httpUrl(p.logoUrl) && parseCssColor(p.brandColor ?? '')) && (p.website?.trim() || a.client?.siteUrl)) {
+        const before = `${p.logoUrl}|${p.brandColor}`
+        const after = await fillBrandFromSite(a.id)
+        found = `${after.logo ?? p.logoUrl}|${after.color ?? p.brandColor}` !== before
+      }
+      return (await refreshLogo(a.id)) || found
+    })().catch((err) => {
+      // One account's trouble never stops the rest.
+      console.warn(`[genisys-os] logo for ${a.id}:`, err instanceof Error ? err.message : err)
+      return false
+    })
+    if (changed) filled++
   }
   return filled
 }

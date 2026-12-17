@@ -1,4 +1,5 @@
 import { inkOn } from '@/lib/hl/color'
+import { LogoImg } from './logo-img'
 
 /**
  * Small pieces the client-facing widgets share (the chat widget, the booking
@@ -8,14 +9,13 @@ import { inkOn } from '@/lib/hl/color'
 
 export function BrandAvatar({ logo, business, size, color }: { logo: string | null; business: string; size: number; color: string }) {
   const initial = business.trim().charAt(0).toUpperCase() || '•'
-  return logo ? (
-    // eslint-disable-next-line @next/next/no-img-element -- the client's own logo, from their website
-    <img src={logo} alt="" width={size} height={size} className="shrink-0 rounded-full bg-white object-contain" style={{ width: size, height: size, padding: size > 36 ? 3 : 2 }} />
-  ) : (
+  const letter = (
     <span className="grid shrink-0 place-items-center rounded-full font-semibold" style={{ width: size, height: size, background: color, color: inkOn(color), fontSize: size * 0.42 }}>
       {initial}
     </span>
   )
+  if (!logo) return letter
+  return <LogoImg src={logo} alt="" width={size} height={size} className="shrink-0 rounded-full bg-white object-contain" style={{ width: size, height: size, padding: size > 36 ? 3 : 2 }} instead={letter} />
 }
 
 /** The US flag, drawn (Windows shows the flag emoji as the letters "US"). */

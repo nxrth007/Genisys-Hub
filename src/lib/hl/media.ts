@@ -2,12 +2,15 @@ import { prisma } from '@/lib/prisma'
 import type { Prisma } from '@/generated/prisma/client'
 import { readProfile } from './accounts'
 import { HlInputError } from './http'
+import type { LogoCopy } from './logo-plan'
 import { publicBase } from './twilio'
 
 /**
  * Images a sub-account keeps itself (Media Storage, beside what came over
  * from GoHighLevel): a logo uploaded here, or copied in from a link that won't
- * last. Peakfinity Studio's links expire after a week, and so do ChatGPT's.
+ * last. Peakfinity Studio's links expire after a week, and so do ChatGPT's. A
+ * logo on the client's website is copied too (./logo.ts): the file there gets
+ * a new address whenever it changes.
  * They're kept in the database and served publicly at /hl/media/<id>.<ext>,
  * so forms and the chat bubble on client websites can show them.
  *
@@ -95,11 +98,20 @@ async function readCapped(res: Response, max: number): Promise<Uint8Array> {
   return out
 }
 
-/** Copy the image at a link into the sub-account's media. */
-export async function copyMediaFromUrl(o: { accountId: string; url: string; by: string }): Promise<MediaItem> {
+const lastPart = (u: URL) => {
+  const last = u.pathname.split('/').pop() ?? ''
+  try {
+    return decodeURIComponent(last)
+  } catch {
+    return last
+  }
+}
+
+/** The image at a link: its bytes, its file name, and the link as fetched. */
+async function download(url: string): Promise<{ bytes: Uint8Array; name: string; sourceUrl: string }> {
   let u: URL
   try {
-    u = new URL(o.url.trim())
+    u = new URL(url.trim())
   } catch {
     throw new HlInputError('That isn’t a link.')
   }
@@ -107,14 +119,69 @@ export async function copyMediaFromUrl(o: { accountId: string; url: string; by: 
   const res = await fetch(u, { redirect: 'follow', signal: AbortSignal.timeout(20_000), headers: { accept: 'image/*', 'user-agent': 'Mozilla/5.0 (compatible; GenisysHub/1.0; +https://genisys-hub.onrender.com)' } }).catch(() => null)
   if (!res?.ok) throw new HlInputError(`Couldn’t download the image at that link${res ? ` (${res.status})` : ''}. If it came from Peakfinity Studio or ChatGPT it may have expired: download it there and upload the file instead.`)
   const bytes = await readCapped(res, MAX_MEDIA_BYTES)
-  const last = decodeURIComponent(u.pathname.split('/').pop() ?? '')
-  return saveMedia({ accountId: o.accountId, bytes, name: last, sourceUrl: u.toString(), by: o.by })
+  return { bytes, name: lastPart(u), sourceUrl: u.toString() }
+}
+
+/** Copy the image at a link into the sub-account's media. */
+export async function copyMediaFromUrl(o: { accountId: string; url: string; by: string }): Promise<MediaItem> {
+  return saveMedia({ accountId: o.accountId, by: o.by, ...(await download(o.url)) })
+}
+
+/** The most a form shows a logo at is 96 px high; this is over three times that, for sharp screens. */
+const LOGO_WIDTH = 640
+const LOGO_HEIGHT = 320
+/** Small enough as it is. */
+const LOGO_BYTES = 60 * 1024
+
+/**
+ * A website's logo at the size forms show it: every visitor to the client's site loads it, and the sites'
+ * own files run to a megabyte and more. As it was when sharp (Next's own image library) can't take it.
+ */
+async function logoSized(bytes: Uint8Array): Promise<Uint8Array> {
+  const kind = KINDS.find((k) => k.is(bytes))
+  if (kind && (bytes.length <= LOGO_BYTES || kind.ext === 'gif')) return bytes
+  try {
+    const sharp = (await import('sharp')).default
+    const image = sharp(Buffer.from(bytes))
+    const { format } = await image.metadata()
+    // Never an SVG, drawn or not (see above): saveMedia turns it away.
+    if (format === 'svg') return bytes
+    const sized = image.rotate().resize({ width: LOGO_WIDTH, height: LOGO_HEIGHT, fit: 'inside', withoutEnlargement: true })
+    const out = await (format === 'jpeg' ? sized.jpeg({ quality: 85, mozjpeg: true }) : sized.png({ palette: true, quality: 95, effort: 8 })).toBuffer()
+    return kind && out.length >= bytes.length ? bytes : new Uint8Array(out)
+  } catch (err) {
+    console.warn('[genisys-os] logo: sharp couldn’t take it; kept as it is:', err instanceof Error ? err.message : err)
+    return bytes
+  }
 }
 
 /**
- * A logo link as the profile should keep it: links on the client's own
- * website stay as they are; anything else (Peakfinity Studio, ChatGPT, a
- * file host) is copied here first, since those links expire or move.
+ * The Hub's own copy of a logo on a website, at form size; the link itself when it can't be copied (an SVG, over
+ * 5 MB, a site that's down). Their full-size one stays where it was.
+ */
+export async function copyLogoOrLink(o: { accountId: string; url: string; by: string }): Promise<string> {
+  try {
+    const d = await download(o.url)
+    return (await saveMedia({ accountId: o.accountId, by: o.by, name: d.name, sourceUrl: d.sourceUrl, bytes: await logoSized(d.bytes) })).url
+  } catch (err) {
+    if (!(err instanceof HlInputError)) throw err
+    return o.url
+  }
+}
+
+/** What's behind a logo on a profile: where the Hub's copy came from and who made it, or null when it's a link. */
+export async function logoCopyOf(accountId: string, url: string): Promise<LogoCopy | null> {
+  if (!isMediaUrl(url)) return null
+  const id = url.slice(`${publicBase()}/hl/media/`.length).replace(/\.[a-z0-9]+$/i, '')
+  const row = await prisma.hlMedia.findFirst({ where: { id, accountId }, select: { sourceUrl: true, createdBy: true } })
+  return row ?? { sourceUrl: null, createdBy: null }
+}
+
+/**
+ * A logo link as the profile should keep it: one of the Hub's copies. One on
+ * the client's own website is copied at form size, and stays a link only when
+ * it can't be; anything else (Peakfinity Studio, ChatGPT, a file host) is
+ * copied whole, since those links expire or move.
  */
 export async function keepLogo(o: { accountId: string; url: string; website: string | null | undefined; by: string }): Promise<string> {
   const url = o.url.trim()
@@ -128,7 +195,7 @@ export async function keepLogo(o: { accountId: string; url: string; website: str
   }
   const site = host(o.website ?? '')
   const from = host(url)
-  if (site && (from === site || from.endsWith(`.${site}`))) return url
+  if (site && (from === site || from.endsWith(`.${site}`))) return copyLogoOrLink({ accountId: o.accountId, url, by: o.by })
   return (await copyMediaFromUrl({ accountId: o.accountId, url, by: o.by })).url
 }
 

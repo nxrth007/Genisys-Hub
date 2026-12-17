@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation'
+import { LogoImg } from '@/components/genisys-os/logo-img'
 import { inkOn } from '@/lib/hl/color'
 import { workFeed } from '@/lib/hl/work-photos'
 
@@ -27,8 +28,7 @@ export default async function WorkPage({ params }: Props) {
       <header className="px-5 py-5" style={{ background: feed.color, color: ink }}>
         <div className="mx-auto flex max-w-4xl items-center gap-3">
           {feed.logo && (
-            // eslint-disable-next-line @next/next/no-img-element -- the client's logo, wherever it's kept
-            <img src={feed.logo} alt="" className="h-11 w-11 rounded-full bg-white object-contain p-1" />
+            <LogoImg src={feed.logo} alt="" className="h-11 w-11 rounded-full bg-white object-contain p-1" />
           )}
           <div className="min-w-0">
             <p className="truncate text-[17px] font-semibold leading-tight">{feed.business}</p>
