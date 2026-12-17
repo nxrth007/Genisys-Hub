@@ -101,7 +101,7 @@ test('the events the team hears about, and the ones it does not', () => {
   assert.deepEqual(signup, { kind: 'signup', eventId: 'evt_1', sessionId: 'cs_live_a1B2c3', customerId: 'cus_1', subscriptionId: 'sub_1', email: 'maria@example.com', name: 'Maria Lopez', phone: '+15125550123', livemode: true, at: null })
   assert.deepEqual(plan.describeEvent({ id: 'evt_2', type: 'checkout.session.completed', data: { object: session({ mode: 'payment' }) } }), { kind: 'ignored', type: 'checkout.session.completed' })
 
-  const failed = plan.describeEvent({ id: 'evt_3', type: 'invoice.payment_failed', livemode: true, created: NOV_1, data: { object: { object: 'invoice', id: 'in_1', customer: 'cus_1', customer_email: 'Maria@Example.com', customer_name: 'Maria Lopez', amount_due: 29700, currency: 'usd', attempt_count: 1, next_payment_attempt: TRIAL_END, billing_reason: 'subscription_cycle', period_start: NOV_1, parent: { subscription_details: { subscription: 'sub_1' } } } } })
+  const failed = plan.describeEvent({ id: 'evt_3', type: 'invoice.payment_failed', livemode: true, created: NOV_1, data: { object: { object: 'invoice', id: 'in_1', customer: 'cus_1', customer_email: 'Maria@Example.com', customer_name: 'Maria Lopez', amount_due: 29700, currency: 'usd', attempt_count: 1, next_payment_attempt: TRIAL_END, billing_reason: 'subscription_cycle', period_start: NOV_1, lines: { data: [{ period: { start: TRIAL_END } }] }, parent: { subscription_details: { subscription: 'sub_1' } } } } })
   assert.equal(failed.kind, 'payment_failed')
   assert.equal(failed.amount, '$297')
   assert.equal(failed.email, 'maria@example.com')
@@ -111,7 +111,9 @@ test('the events the team hears about, and the ones it does not', () => {
   assert.equal(failed.subscriptionId, 'sub_1')
   assert.equal(failed.billingReason, 'subscription_cycle')
   assert.equal(failed.amountDueCents, 29700)
-  assert.equal(failed.periodStart, '2026-11-01T15:00:00.000Z')
+  // The billing period comes from the line item: the invoice's own period_start
+  // reaches back to the subscription's start and would call every conversion a renewal.
+  assert.equal(failed.periodStart, '2026-12-17T15:00:00.000Z')
   assert.equal(failed.createdAt, '2026-11-01T15:00:00.000Z')
 
   const status = plan.describeEvent({ id: 'evt_4', type: 'customer.subscription.updated', livemode: true, data: { object: subscription({ status: 'active', trial_end: null }), previous_attributes: { status: 'trialing' } } })

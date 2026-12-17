@@ -15,6 +15,7 @@
 import { prisma } from '@/lib/prisma'
 import { hubLink } from '@/lib/hub-alerts'
 import { firstSecret, stripeCustomer } from '@/lib/stripe-onboarding'
+import { invoicePeriodStart } from '@/lib/stripe-onboarding-plan'
 import { billingSnapshot, paymentsStripeKey, stripeRead } from '@/lib/stripe-billing'
 import {
   nextSendTime,
@@ -173,7 +174,8 @@ export async function enrollWinback(o: EnrollInput): Promise<EnrollOutcome> {
       subscriptionId = subscriptionId ?? invoiceSubscriptionId(invoice)
       customerId = customerId ?? idOf(invoice.customer)
       billingReason = billingReason ?? str(invoice.billing_reason)
-      periodStartMs = periodStartMs ?? ms(invoice.period_start)
+      const lineStart = invoicePeriodStart(invoice)
+      periodStartMs = periodStartMs ?? (lineStart ? Date.parse(lineStart) : null)
       amountDueCents = amountDueCents ?? num(invoice.amount_due)
     }
   }
@@ -381,13 +383,14 @@ export async function backfillWinback(): Promise<{ rows: BackfillRow[]; error: s
       continue
     }
     const failedAtMs = ms(isObj(invoice.status_transitions) ? invoice.status_transitions.finalized_at : null) ?? ms(invoice.created) ?? Date.now()
+    const lineStart = invoicePeriodStart(invoice)
     const out = await enrollWinback({
       invoiceId: s.latestInvoiceId,
       subscriptionId: s.id,
       customerId: s.customerId,
       amountDueCents: num(invoice.amount_due),
       billingReason: str(invoice.billing_reason),
-      periodStartMs: ms(invoice.period_start),
+      periodStartMs: lineStart ? Date.parse(lineStart) : null,
       attempt: num(invoice.attempt_count),
       failedAtMs,
       livemode: true,

@@ -198,6 +198,23 @@ export type StripeNews =
   | { kind: 'trial_ending'; eventId: string; customerId: string | null; subscriptionId: string | null; trialEnd: string | null; livemode: boolean }
   | { kind: 'ignored'; type: string }
 
+/**
+ * When the period an invoice bills starts (ISO). The real billing period lives
+ * on the line items; the invoice's own top-level period_start reaches back to
+ * the subscription's start (the whole trial included), which made the win-back
+ * read every trial-end conversion as "a later renewal" on 2026-12-17.
+ */
+export function invoicePeriodStart(invoice: unknown): string | null {
+  if (!isObj(invoice)) return null
+  const lines = isObj(invoice.lines) && Array.isArray(invoice.lines.data) ? invoice.lines.data.filter(isObj) : []
+  for (const line of lines) {
+    const period = isObj(line.period) ? line.period : null
+    const start = period ? iso(period.start) : null
+    if (start) return start
+  }
+  return iso(invoice.period_start)
+}
+
 /** The subscription an invoice bills: the old shape (invoice.subscription) or the new one (invoice.parent.subscription_details). */
 export function invoiceSubscription(invoice: unknown): string | null {
   if (!isObj(invoice)) return null
@@ -247,7 +264,7 @@ export function describeEvent(event: unknown): StripeNews {
         subscriptionId: invoiceSubscription(obj),
         billingReason: str(obj.billing_reason),
         amountDueCents: due,
-        periodStart: iso(obj.period_start),
+        periodStart: invoicePeriodStart(obj),
         createdAt: iso(event.created),
       }
     }
