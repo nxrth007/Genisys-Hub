@@ -11,7 +11,8 @@ import { splitHost } from './hl/dns-lookup'
  *  2. Saves every DNS record on the domain and www, and the redirects there, before touching them.
  *  3. Removes the A, ALIAS, CNAME and AAAA records on the domain and www (Lovable's). MX, TXT (SPF,
  *     DKIM, verification) and everything else stay.
- *  4. Adds a 301 from the domain and from www to https://free.leadgenisys.com (no path, no wildcard).
+ *  4. Adds a 302 (temporary, since 2026-12-18; a 301 before) from the domain and from www to
+ *     https://free.leadgenisys.com (no path, no wildcard).
  *  5. Reads the redirects back to confirm both exist, and records their ids and Porkbun's warnings
  *     word for word.
  *  6. Sets the client's status to churned.
@@ -23,8 +24,15 @@ import { splitHost } from './hl/dns-lookup'
 
 /** Where a canceled client's domain sends visitors (Ethan's free sign-up page). */
 export const REDIRECT_TO = 'https://free.leadgenisys.com'
-/** The redirect: a 301, the address only (no path), not for subdomains. */
-export const REDIRECT = { location: REDIRECT_TO, permanent: true, includePath: false, wildcard: false } as const
+/**
+ * The redirect: a 302, the address only (no path), not for subdomains. Temporary on purpose
+ * (Alex, 2026-12-18): Google treats a 301 as "this site moved for good" and drops the client's
+ * pages, and browsers keep a 301 long after Un-churn. A 302 leaves the SEO work in place for a
+ * client who comes back. Churns run before then made 301s (their logs say permanent: true).
+ */
+export const REDIRECT = { location: REDIRECT_TO, permanent: false, includePath: false, wildcard: false } as const
+/** "301" or "302". */
+export const redirectCode = (permanent: boolean) => (permanent ? '301' : '302')
 /** The names a churn touches: the domain itself ("") and www. */
 export const SITE_HOSTS = ['', 'www'] as const
 /** The record types that would fight a redirect on those names (Lovable's A records among them). */
@@ -58,7 +66,7 @@ export function describeRecord(r: Pick<ChurnRecord, 'host' | 'type' | 'content' 
 }
 
 export function describeForward(f: Pick<ChurnForward, 'host' | 'location' | 'permanent'>, domain: string): string {
-  return `${f.permanent ? '301' : '302'} ${fqdn(domain, f.host)} → ${f.location}`
+  return `${redirectCode(f.permanent)} ${fqdn(domain, f.host)} → ${f.location}`
 }
 
 const value = (r: ChurnRecord) => (r.type.toUpperCase() === 'TXT' ? r.content.trim() : r.content.trim().toLowerCase().replace(/\.$/, ''))
@@ -436,7 +444,7 @@ export async function runChurn(runId: string, log: ChurnLog, deps: RunDeps): Pro
         `Adding the redirect from ${fqdn(domain, host)} failed`,
       )
       if (res) warn(`Add the redirect from ${fqdn(domain, host)}`, res.warnings)
-      step(`Added a 301 from ${fqdn(domain, host)} to ${REDIRECT_TO}`)
+      step(`Added a ${redirectCode(REDIRECT.permanent)} from ${fqdn(domain, host)} to ${REDIRECT_TO}`)
       await deps.save()
     }
     // 5. Porkbun lists both, with their ids.
@@ -759,7 +767,7 @@ export function runChecklist(run: ChurnRunView): CheckItem[] {
       }
       for (const host of SITE_HOSTS) {
         const f = (log.forwardsAdded ?? []).find((x) => x.host === host)
-        items.push({ ok: !!f, text: f ? `Redirect ${fqdn(d, host)} → ${REDIRECT_TO} (301, Porkbun id ${f.id || 'none given'})` : `No redirect confirmed for ${fqdn(d, host)}` })
+        items.push({ ok: !!f, text: f ? `Redirect ${fqdn(d, host)} → ${REDIRECT_TO} (${redirectCode(f.permanent)}, Porkbun id ${f.id || 'none given'})` : `No redirect confirmed for ${fqdn(d, host)}` })
       }
       if (log.plan.keep.length) items.push({ ok: true, text: `Left alone: ${log.plan.keep.map(describeRecord).join('; ')}` })
     }

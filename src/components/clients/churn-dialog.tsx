@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Check, ChevronDown, ChevronRight, Loader2, RotateCcw, Undo2, UserMinus, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
+  REDIRECT,
   REDIRECT_TO,
   SITE_HOSTS,
   describeForward,
@@ -12,6 +13,7 @@ import {
   domainSourceWords,
   fqdn,
   lifecycleLabel,
+  redirectCode,
   retriesOf,
   runChecklist,
   type ChurnPreview,
@@ -39,14 +41,16 @@ const whenFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric
 const when = (iso: string) => whenFmt.format(new Date(iso))
 
 /**
- * The row's button: Churn, or where their churn stands (Un-churn, stopped partway, running). Kept
- * short so the table doesn't grow wider; the tooltip has the whole story.
+ * Churn, or where their churn stands (Un-churn, stopped partway, running). On a roster row
+ * ("row") it's kept short so the table doesn't grow wider; the tooltip has the whole story. In the
+ * client's detail panel ("panel") it matches the panel's other buttons and says a little more.
  */
-export function ChurnButton({ churn, onOpen }: { churn: ChurnSummary | null; onOpen: () => void }) {
+export function ChurnButton({ churn, onOpen, variant = 'row' }: { churn: ChurnSummary | null; onOpen: () => void; variant?: 'row' | 'panel' }) {
   const un = churn?.unchurn
   const stopped = churn?.status === 'failed' || un?.status === 'failed'
   const running = churn?.status === 'running' || un?.status === 'running'
-  const label = !churn ? 'Churn' : running ? 'Running' : stopped ? 'Stopped' : 'Un-churn'
+  const panel = variant === 'panel'
+  const label = !churn ? 'Churn' : running ? (panel ? 'Churn running' : 'Running') : stopped ? (panel ? 'Churn stopped' : 'Stopped') : 'Un-churn'
   const Icon = running ? Loader2 : stopped ? AlertTriangle : churn ? Undo2 : UserMinus
   return (
     <button
@@ -58,12 +62,18 @@ export function ChurnButton({ churn, onOpen }: { churn: ChurnSummary | null; onO
       title={churn?.note ?? 'Churn: for a client who canceled. Opens a confirmation first.'}
       aria-label={churn?.note ?? 'Churn this client'}
       className={cn(
-        'inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-1 text-[12px] font-medium transition',
+        panel
+          ? 'inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border bg-card px-3 py-1.5 text-xs font-medium transition'
+          : 'inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-1 text-[12px] font-medium transition',
         stopped
           ? 'border-warning/40 text-warning hover:bg-warning/10'
           : churn
-            ? 'border-border text-muted-foreground hover:bg-muted hover:text-foreground'
-            : 'border-transparent text-muted-foreground hover:border-destructive/40 hover:text-destructive',
+            ? panel
+              ? 'border-border hover:bg-muted'
+              : 'border-border text-muted-foreground hover:bg-muted hover:text-foreground'
+            : panel
+              ? 'border-border text-muted-foreground hover:border-destructive/40 hover:text-destructive'
+              : 'border-transparent text-muted-foreground hover:border-destructive/40 hover:text-destructive',
       )}
     >
       <Icon className={cn('h-3.5 w-3.5', running && 'animate-spin')} />
@@ -244,7 +254,7 @@ function ChurnDialogBody({ client, onClose }: { client: ChurnTarget; onClose: ()
             {u?.error ? <ErrorBox text={u.error} /> : u?.plan ? <UnchurnList preview={p} /> : null}
           </Block>
         )}
-        {open.status !== 'running' && open.log && (open.log as { forwardsAdded?: unknown[] }).forwardsAdded?.length ? <CacheNote /> : null}
+        {open.status !== 'running' && (open.log as { forwardsAdded?: { permanent?: boolean }[] } | undefined)?.forwardsAdded?.some((f) => f.permanent) ? <CacheNote /> : null}
       </>
     )
     footer = (
@@ -407,11 +417,13 @@ function ChurnList({ preview: p }: { preview: ChurnPreview }) {
             <ul className="flex flex-col gap-0.5 font-mono text-[12px]">
               {SITE_HOSTS.map((h) => (
                 <li key={h || '@'}>
-                  {plan.addForwards.includes(h) ? `301 ${fqdn(d, h)} → ${REDIRECT_TO}` : <span className="text-muted-foreground">{fqdn(d, h)} already redirects there</span>}
+                  {plan.addForwards.includes(h) ? `${redirectCode(REDIRECT.permanent)} ${fqdn(d, h)} → ${REDIRECT_TO}` : <span className="text-muted-foreground">{fqdn(d, h)} already redirects there</span>}
                 </li>
               ))}
             </ul>
-            <p className="mt-1 text-xs text-muted-foreground">Permanent (301), the address only (no path), not for other subdomains.</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {`Temporary (302), the address only (no path), not for other subdomains. Google can keep their pages in search, and browsers don’t hold on to it, so Un-churn reaches every visitor at once.`}
+            </p>
           </Block>
           <Block label="Left alone">
             {plan.keep.length > 0 && <RecordList records={plan.keep} />}
@@ -431,7 +443,6 @@ function ChurnList({ preview: p }: { preview: ChurnPreview }) {
       <Block label="Stays in place">Their site in Lovable, its GitHub repo and everything in the Hub. Nothing is deleted.</Block>
 
       {p.warnings.length > 0 && <PorkbunWarnings warnings={p.warnings.map((text) => ({ at: '', call: 'Reading the redirects', text }))} />}
-      {plan && <CacheNote />}
     </>
   )
 }
@@ -602,11 +613,11 @@ function Block({ label, children }: { label: string; children: React.ReactNode }
   )
 }
 
+/** Only for a churn from before 2026-12-18, which made permanent (301) redirects. */
 function CacheNote() {
   return (
     <p className="text-xs text-muted-foreground">
-      A 301 is cached by browsers for a long time: anyone who visits while it’s on may keep landing on {REDIRECT_TO.replace('https://', '')} even after an
-      Un-churn, until they clear their browser’s cache.
+      {`This churn made permanent (301) redirects, from before Churn switched to temporary ones. Browsers keep a 301 for a long time: anyone who visited while it was on may keep landing on ${REDIRECT_TO.replace('https://', '')} after an Un-churn, until they clear their browser’s cache.`}
     </p>
   )
 }

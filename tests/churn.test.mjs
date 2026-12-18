@@ -211,7 +211,7 @@ test('the plan: A, AAAA, CNAME and ALIAS on the domain and www go; mail, TXT and
   assert.notEqual(plan.planFingerprint('acme.com', { ...porkbunNs, ok: false }, null), a)
 })
 
-test('a churn: removes the conflicting records (saved in full), adds both 301s, checks them, then sets Churned', async () => {
+test('a churn: removes the conflicting records (saved in full), adds both 302s, checks them, then sets Churned', async () => {
   const old = { id: 'f1', host: 'www', location: 'https://old-site.example', permanent: false, includePath: true, wildcard: false }
   const p = fakePorkbun({ forwards: [old] })
   const log = churnLogFor(p)
@@ -220,7 +220,9 @@ test('a churn: removes the conflicting records (saved in full), adds both 301s, 
 
   assert.deepEqual(siteConflicts(p.s), [], 'no A/AAAA/CNAME/ALIAS left but the redirect service’s')
   const ours = p.s.forwards.filter((f) => f.location === FREE)
-  assert.deepEqual(ours.map((f) => [f.host, f.permanent, f.includePath, f.wildcard]), [['', true, false, false], ['www', true, false, false]])
+  // Temporary (302), so Google keeps the client's pages and browsers don't hold on to it.
+  assert.deepEqual(ours.map((f) => [f.host, f.permanent, f.includePath, f.wildcard]), [['', false, false, false], ['www', false, false, false]])
+  assert.ok(log.steps.some((s) => s.what === `Added a 302 from www.acme-roofing.com to ${FREE}`), JSON.stringify(log.steps))
   assert.equal(p.s.forwards.some((f) => f.id === 'f1'), false, 'the old www redirect came off')
   // Mail and verification untouched.
   for (const id of ['104', '105', '106', '107']) assert.ok(p.s.records.has(id), `record ${id} stays`)
@@ -244,8 +246,26 @@ test('a churn: removes the conflicting records (saved in full), adds both 301s, 
 
   const items = plan.runChecklist({ id: 'run1', kind: 'churn', status: 'done', log, by: 'alex@leadgenisys.com', startedAt: NOW.toISOString() })
   assert.ok(items.every((i) => i.ok), JSON.stringify(items))
-  assert.ok(items.some((i) => /Redirect www\.acme-roofing\.com → https:\/\/free\.leadgenisys\.com \(301, Porkbun id \d+\)/.test(i.text)))
+  assert.ok(items.some((i) => /Redirect www\.acme-roofing\.com → https:\/\/free\.leadgenisys\.com \(302, Porkbun id \d+\)/.test(i.text)))
   assert.ok(items.some((i) => i.text === 'Status Active → Churned'))
+
+  // A churn from before the switch made 301s: its checklist still says so.
+  const old301 = { ...log, forwardsAdded: log.forwardsAdded.map((f) => ({ ...f, permanent: true })) }
+  const oldItems = plan.runChecklist({ id: 'run0', kind: 'churn', status: 'done', log: old301, by: 'x', startedAt: NOW.toISOString() })
+  assert.ok(oldItems.some((i) => /\(301, Porkbun id \d+\)/.test(i.text)))
+})
+
+test('Un-churn takes off a 301 from before the switch to 302s as well', async () => {
+  const p = fakePorkbun()
+  const log = churnLogFor(p)
+  await plan.runChurn('run-old', log, p.ops)
+  // As an older churn left it: the same redirects, permanent.
+  for (const f of p.s.forwards) if (f.location === FREE) f.permanent = true
+  log.forwardsAdded = log.forwardsAdded.map((f) => ({ ...f, permanent: true }))
+  const un = plan.newUnchurnLog('run-old', log.domain)
+  await plan.runUnchurn('un-old', un, log, p.ops)
+  assert.equal(p.s.forwards.some((f) => f.location === FREE), false, 'no redirect to the free page left')
+  assert.deepEqual(siteConflicts(p.s).map((r) => r.content).sort(), ['2001:db8::1', LOVABLE_IP, LOVABLE_IP].sort())
 })
 
 test('a churn that stops partway says what was and wasn’t done, and Try again carries on without doing anything twice', async () => {

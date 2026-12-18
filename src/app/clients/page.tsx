@@ -675,6 +675,13 @@ function ClientsPage() {
           closeDetail()
           setDeleting(c)
         }}
+        onChurn={
+          onChurn &&
+          ((c) => {
+            closeDetail()
+            onChurn(c)
+          })
+        }
       />
       <ClientEditDialog
         key={editing?.id ?? 'edit-none'}
@@ -872,12 +879,15 @@ function ClientDetailDialog({
   onEdit,
   canDelete,
   onDelete,
+  onChurn,
 }: {
   client: RosterClient | null
   onClose: () => void
   onEdit: (c: RosterClient) => void
   canDelete: boolean
   onDelete: (c: RosterClient) => void
+  /** Alex and Ethan only (the same as the row's Churn button); absent for everyone else. */
+  onChurn?: (c: RosterClient) => void
 }) {
   const qc = useQueryClient()
 
@@ -1001,6 +1011,7 @@ function ClientDetailDialog({
               {client.archivedAt ? <ArchiveRestore className="h-3.5 w-3.5" /> : <Archive className="h-3.5 w-3.5" />}
               {client.archivedAt ? 'Unarchive' : 'Archive'}
             </button>
+            {onChurn && <ChurnButton variant="panel" churn={client.churn} onOpen={() => onChurn(client)} />}
             {canDelete && (
               <button
                 type="button"
