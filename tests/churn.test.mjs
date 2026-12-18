@@ -535,3 +535,102 @@ test('the churn route: Alex and Ethan only, never Claude access, never without �
   assert.doesNotMatch(server, /pendingBuild|claude-api|anthropic/i)
   assert.match(server, /idempotencyKey/)
 })
+
+// ---------------------------------------------------------------------------
+// The redirect in the site's code (DNS not at Porkbun: a domain bought through GoHighLevel)
+// ---------------------------------------------------------------------------
+
+const sitePlan = loadTs(join(root, 'src/lib/churn-site-plan.ts'), { './churn-plan': plan })
+/** src/server.ts as every Lovable client site has it (all 118 repos alike, 2026-12-18). */
+const SERVER_TS = readFileSync(join(root, 'tests/fixtures/lovable-server.ts.txt'), 'utf8')
+const ghlNs = { ok: false, nameservers: ['braden.ns.cloudflare.com', 'love.ns.cloudflare.com'], provider: 'Cloudflare', inAccount: false, from: 'public-dns', at: NOW.toISOString() }
+
+test('site code: the 302 goes first in the server’s fetch, between markers, and comes out to the byte', async () => {
+  const add = sitePlan.addSiteRedirect(SERVER_TS)
+  assert.equal(add.changed, true)
+  const lines = add.content.split('\n')
+  const at = lines.findIndex((l) => l.includes('async fetch(request: Request'))
+  assert.match(lines[at + 1], /genisys-churn:start/)
+  assert.match(add.content, /status: 302, headers: \{ location: "https:\/\/free\.leadgenisys\.com"/)
+  assert.ok(add.content.indexOf('genisys-churn:end') < add.content.indexOf('const handler = await getServerEntry()'))
+  // The block runs as written: a client domain gets the 302, Lovable's own address the site.
+  const block = lines.slice(at + 2, lines.findIndex((l) => l.includes('genisys-churn:end'))).join('\n')
+  const run = (url) => new Function('request', `${block}\nreturn null`)({ url })
+  const res = run('https://lmspestsolutions.org/services?x=1')
+  assert.equal(res.status, 302)
+  assert.equal(res.headers.get('location'), FREE)
+  assert.equal(run('https://lms-pest.lovable.app/'), null)
+  assert.equal(run('https://id-preview--abc.lovableproject.com/'), null)
+
+  assert.equal(sitePlan.addSiteRedirect(add.content).changed, false)
+  const out = sitePlan.removeSiteRedirect(add.content)
+  assert.equal(out.changed, true)
+  assert.equal(out.content, SERVER_TS)
+  assert.equal(sitePlan.removeSiteRedirect(SERVER_TS).changed, false)
+  assert.ok('error' in sitePlan.addSiteRedirect('export default { fetch() { return new Response("") } }'))
+})
+
+test('site code: the live check wants a redirect to the free page (churn) and anything else that loads (un-churn)', () => {
+  assert.equal(sitePlan.liveAsExpected('add', { status: 302, location: 'https://free.leadgenisys.com/' }), true)
+  assert.equal(sitePlan.liveAsExpected('add', { status: 200, location: null }), false)
+  assert.equal(sitePlan.liveAsExpected('add', { status: 307, location: 'https://www.acme.com/' }), false)
+  assert.equal(sitePlan.liveAsExpected('remove', { status: 200, location: null }), true)
+  assert.equal(sitePlan.liveAsExpected('remove', { status: 302, location: FREE }), false)
+  assert.equal(sitePlan.liveAsExpected('remove', { status: 0, location: null }), false)
+})
+
+const siteFake = (calls) => async (action, domain) => {
+  calls.push({ action, domain })
+  return { action, domain, repo: 'nxrth007/lms', branch: 'main', state: 'merged', detail: 'In the code; publishing.', inCode: true, prUrl: 'https://github.com/nxrth007/lms/pull/9', mergeSha: 'abc', mergedAt: 1, projectId: null, nudged: false, publishes: 0, lastPublishAt: null, nextAt: 2, lastSeen: null }
+}
+
+test('DNS not at Porkbun: the churn marks them churned, then puts the 302 in the site’s code; Un-churn takes it out', async () => {
+  const p = fakePorkbun()
+  const calls = []
+  const log = plan.newChurnLog({ pick: pick('lmspestsolutions.org'), nameservers: ghlNs, records: null, forwards: null, fromLifecycle: 'active', now: NOW, siteRepo: 'nxrth007/lms' })
+  assert.match(log.steps[0].what, /goes in the site’s own code \(nxrth007\/lms\)/)
+  assert.equal(log.steps[0].ok, true)
+  await plan.runChurn('run-site', log, { ...p.ops, siteRedirect: siteFake(calls) })
+  assert.equal(p.s.writes.length, 0)
+  assert.equal(p.s.lifecycle, 'churned')
+  assert.deepEqual(calls, [{ action: 'add', domain: 'lmspestsolutions.org' }])
+  assert.equal(plan.churnUsedSite(log), true)
+  // Try again doesn't add it twice.
+  await plan.runChurn('run-site', log, { ...p.ops, siteRedirect: siteFake(calls) })
+  assert.equal(calls.length, 1)
+
+  const view = { id: 'run-site', kind: 'churn', status: 'done', log, by: 'alex@', startedAt: NOW.toISOString(), domain: 'lmspestsolutions.org' }
+  const sum = plan.churnSummary([view])
+  assert.equal(sum.redirected, false)
+  assert.match(sum.note, /in the site’s code/)
+  log.site = { ...log.site, state: 'live' }
+  assert.equal(plan.churnSummary([view]).redirected, true)
+  assert.ok(plan.runChecklist(view).every((i) => i.ok))
+
+  const un = plan.newUnchurnLog('run-site', log.domain)
+  await plan.runUnchurn('un-site', un, log, { ...p.ops, siteRedirect: siteFake(calls) })
+  assert.deepEqual(calls[1], { action: 'remove', domain: 'lmspestsolutions.org' })
+  assert.equal(p.s.lifecycle, 'active')
+  assert.equal(p.s.writes.length, 0)
+})
+
+test('DNS not at Porkbun and no site of ours: still churned, nothing else, as before', async () => {
+  const p = fakePorkbun()
+  const log = plan.newChurnLog({ pick: pick('lmspestsolutions.org'), nameservers: ghlNs, records: null, forwards: null, fromLifecycle: 'active', now: NOW })
+  assert.match(log.steps[0].what, /won’t redirect/)
+  await plan.runChurn('run-nosite', log, { ...p.ops, siteRedirect: async () => null })
+  assert.equal(p.s.lifecycle, 'churned')
+  assert.equal(log.site, undefined)
+  assert.equal(plan.churnUsedSite(log), false)
+})
+
+test('Un-churn stops before the status when the site code can’t be changed back', async () => {
+  const p = fakePorkbun()
+  const calls = []
+  const log = plan.newChurnLog({ pick: pick('lmspestsolutions.org'), nameservers: ghlNs, records: null, forwards: null, fromLifecycle: 'active', now: NOW, siteRepo: 'nxrth007/lms' })
+  await plan.runChurn('c-s', log, { ...p.ops, siteRedirect: siteFake(calls) })
+  const un = plan.newUnchurnLog('c-s', log.domain)
+  const refuse = async (action, domain) => ({ ...(await siteFake([])(action, domain)), inCode: false, state: 'needs_person', detail: 'src/server.ts changed shape' })
+  await assert.rejects(plan.runUnchurn('u-s', un, log, { ...p.ops, siteRedirect: refuse }), /Couldn’t take the 302 out/)
+  assert.equal(p.s.lifecycle, 'churned')
+})

@@ -249,6 +249,11 @@ function ChurnDialogBody({ client, onClose }: { client: ChurnTarget; onClose: ()
             <RunReport run={stoppedUn} compact />
           </Block>
         )}
+        {open.status === 'dns_skipped' && p.siteRepo && !stoppedUn && (
+          <WarnBox
+            text={`${open.domain} isn’t redirecting: its DNS isn’t in Genisys’s Porkbun account. Redirect the site puts the 302 in the site’s own code (${p.siteRepo}) and publishes it in Lovable; Un-churn takes it out again.`}
+          />
+        )}
         {open.status !== 'running' && stoppedUn?.status !== 'running' && (
           <Block label={open.status === 'failed' ? 'Undo puts back' : 'Un-churn puts back'}>
             {u?.error ? <ErrorBox text={u.error} /> : u?.plan ? <UnchurnList preview={p} /> : null}
@@ -266,6 +271,11 @@ function ChurnDialogBody({ client, onClose }: { client: ChurnTarget; onClose: ()
             Try the churn again
           </SecondaryButton>
         )}
+        {open.status === 'dns_skipped' && !stoppedUn && p.siteRepo && (
+          <SecondaryButton onClick={() => retry(open.id)} disabled={busy} icon={UserMinus}>
+            Redirect the site
+          </SecondaryButton>
+        )}
         {open.status !== 'running' && stoppedUn?.status !== 'running' && (
           <PrimaryButton onClick={unchurn} busy={busy} disabled={blocked} icon={Undo2} tone="neutral">
             {stoppedUn ? 'Try the un-churn again' : open.status === 'failed' ? 'Undo the churn' : 'Un-churn'}
@@ -276,7 +286,7 @@ function ChurnDialogBody({ client, onClose }: { client: ChurnTarget; onClose: ()
   } else {
     // ---- The confirmation ------------------------------------------------------
     // A domain Porkbun couldn't be read for is still one the churn would redirect (once it can be read).
-    const dns = !!p.plan || !!p.error
+    const dns = !!p.plan || !!p.error || !!p.siteRepo
     title = `Churn ${p.client.name}?`
     body = (
       <>
@@ -343,7 +353,7 @@ function ChurnDialogBody({ client, onClose }: { client: ChurnTarget; onClose: ()
 
         {busy && (
           <p className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Working at Porkbun… keep this open until it finishes.
+            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Working… keep this open until it finishes.
           </p>
         )}
         {error && <ErrorBox text={error} />}
@@ -434,13 +444,24 @@ function ChurnList({ preview: p }: { preview: ChurnPreview }) {
         </>
       )}
 
+      {!plan && p.siteRepo && (
+        <Block label="Redirect added in the site’s code">
+          <p className="font-mono text-[12px]">{`${redirectCode(REDIRECT.permanent)} ${d} → ${REDIRECT_TO}`}</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {`A few lines at the top of src/server.ts in ${p.siteRepo}, merged and published in Lovable (the Hub finishes publishing and checks ${d} within minutes). Same 302 as a DNS redirect. Its lovable.app address still shows the site. Un-churn takes the lines out.`}
+          </p>
+        </Block>
+      )}
+
       {p.others.length > 0 && (
         <p className="text-xs text-muted-foreground">
           Not touched: <span className="font-mono">{p.others.join(', ')}</span> (their other domains in Genisys OS).
         </p>
       )}
 
-      <Block label="Stays in place">Their site in Lovable, its GitHub repo and everything in the Hub. Nothing is deleted.</Block>
+      <Block label="Stays in place">
+        {p.siteRepo && !plan ? 'Everything in the Hub, and the rest of their site’s code. Nothing is deleted.' : 'Their site in Lovable, its GitHub repo and everything in the Hub. Nothing is deleted.'}
+      </Block>
 
       {p.warnings.length > 0 && <PorkbunWarnings warnings={p.warnings.map((text) => ({ at: '', call: 'Reading the redirects', text }))} />}
     </>
@@ -451,7 +472,9 @@ function UnchurnList({ preview: p }: { preview: ChurnPreview }) {
   const plan = p.unchurn?.plan
   if (!plan) return null
   const d = (p.open?.log as { domain?: string | null } | undefined)?.domain ?? ''
-  const nothing = !plan.deleteForwards.length && !plan.clear.length && !plan.restore.length && !plan.reAddForwards.length && !plan.lifecycle
+  const site = (p.open?.log as { site?: { inCode?: boolean; action?: string; repo?: string | null } | null } | undefined)?.site
+  const siteOut = !!site?.inCode && site.action === 'add'
+  const nothing = !plan.deleteForwards.length && !plan.clear.length && !plan.restore.length && !plan.reAddForwards.length && !plan.lifecycle && !siteOut
   return (
     <div className="flex flex-col gap-2">
       {plan.unknown.length > 0 && (
@@ -480,6 +503,11 @@ function UnchurnList({ preview: p }: { preview: ChurnPreview }) {
             Already there: <span className="font-mono text-[12px]">{describeRecord(r)}</span>
           </li>
         ))}
+        {siteOut && (
+          <li>
+            Take the 302 out of the site’s code{site?.repo ? <span className="font-mono text-[12px]"> ({site.repo})</span> : null} and publish it in Lovable, so {d} shows their site again
+          </li>
+        )}
         {plan.reAddForwards.map((f) => (
           <li key={`g${f.id}`}>
             Put back the redirect <span className="font-mono text-[12px]">{describeForward(f, d)}</span>

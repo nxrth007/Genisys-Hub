@@ -1,11 +1,13 @@
 import type { Prisma } from '@/generated/prisma/client'
 import { prisma } from '@/lib/prisma'
 import { setClientLifecycle } from './client-lifecycle'
+import { applySiteRedirect, siteRepoFor } from './churn-site'
 import { dnsProvider, providerFor } from './hl/dns-lookup'
 import { HlInputError } from './hl/http'
 import * as porkbun from './hl/porkbun'
 import {
   churnTouchedDns,
+  churnUsedSite,
   newChurnLog,
   newUnchurnLog,
   nsWarning,
@@ -192,6 +194,7 @@ export async function churnPreview(clientId: string): Promise<ChurnPreview> {
     others: pick.others,
     nameservers: null,
     nsWarning: null,
+    siteRepo: null,
     plan: null,
     warnings: [],
     expect: planFingerprint(null, null, null),
@@ -200,15 +203,21 @@ export async function churnPreview(clientId: string): Promise<ChurnPreview> {
     open,
     unchurn: null,
   }
-  if (open) return { ...base, unchurn: open.status === 'running' ? null : await unchurnPreview(open, c.lifecycle) }
+  if (open) {
+    // A churn that left the DNS alone and never got the site redirect (churned before 2026-12-18): it can still be added.
+    const siteRepo = open.status === 'dns_skipped' && open.domain && !churnUsedSite(open.log as ChurnLog) ? await siteRepoFor(clientId, open.domain) : null
+    return { ...base, siteRepo, unchurn: open.status === 'running' ? null : await unchurnPreview(open, c.lifecycle) }
+  }
   if (!pick.domain) return base
   try {
     const look = await inspect(pick.domain.name, now)
     const plan = look.records && look.forwards ? planChurn(look.records, look.forwards) : null
+    const siteRepo = look.ns.ok ? null : await siteRepoFor(clientId, pick.domain.name)
     return {
       ...base,
       nameservers: look.ns,
-      nsWarning: nsWarning(pick.domain.name, look.ns),
+      nsWarning: nsWarning(pick.domain.name, look.ns, siteRepo),
+      siteRepo,
       plan,
       warnings: look.warnings,
       expect: planFingerprint(pick.domain.name, look.ns, plan),
@@ -222,9 +231,11 @@ export async function churnPreview(clientId: string): Promise<ChurnPreview> {
 // Running
 // ---------------------------------------------------------------------------
 
-function depsFor(id: string, clientId: string, log: object): RunDeps {
+function depsFor(id: string, clientId: string, log: object, by: string, siteRepo: string | null = null): RunDeps {
   const key = (idempotencyKey: string) => ({ idempotencyKey })
   return {
+    // The site's code, when the DNS isn't Porkbun's (Un-churn uses the repo the churn changed).
+    siteRedirect: (action, domain) => applySiteRedirect({ clientId, action, domain, repo: siteRepo, by }),
     dnsRecords: (d) => porkbun.dnsRecords(d),
     urlForwards: (d) => porkbun.urlForwardsWithWarnings(d),
     deleteRecord: (d, recordId, k) => porkbun.deleteRecord(d, recordId, key(k)),
@@ -256,10 +267,10 @@ function stopped(log: { steps: { at: string; ok: boolean; what: string }[] }, er
   return text
 }
 
-async function executeChurn(id: string, clientId: string, log: ChurnLog): Promise<ChurnRunView> {
+async function executeChurn(id: string, clientId: string, log: ChurnLog, by: string): Promise<ChurnRunView> {
   try {
-    await runChurn(id, log, depsFor(id, clientId, log))
-    await finish(id, churnTouchedDns(log) ? 'done' : 'dns_skipped', log, null)
+    await runChurn(id, log, depsFor(id, clientId, log, by))
+    await finish(id, churnTouchedDns(log) || churnUsedSite(log) ? 'done' : 'dns_skipped', log, null)
   } catch (err) {
     const text = stopped(log, err)
     console.warn(`[churn] churn ${id} stopped:`, text)
@@ -268,9 +279,9 @@ async function executeChurn(id: string, clientId: string, log: ChurnLog): Promis
   return viewOf(id)
 }
 
-async function executeUnchurn(id: string, clientId: string, log: UnchurnLog, churn: { id: string; log: ChurnLog }): Promise<ChurnRunView> {
+async function executeUnchurn(id: string, clientId: string, log: UnchurnLog, churn: { id: string; log: ChurnLog }, by: string): Promise<ChurnRunView> {
   try {
-    await runUnchurn(id, log, churn.log, depsFor(id, clientId, log))
+    await runUnchurn(id, log, churn.log, depsFor(id, clientId, log, by, churn.log.site?.repo ?? null))
     await prisma.$transaction([
       prisma.clientChurnLog.update({
         where: { id },
@@ -332,27 +343,32 @@ export async function churnClient(o: { clientId: string; attemptId: string; by: 
   const plan = look?.records && look.forwards ? planChurn(look.records, look.forwards) : null
   if (planFingerprint(pick.domain?.name ?? null, look?.ns ?? null, plan) !== o.expect) return { changed: true, preview: await churnPreview(o.clientId) }
 
-  const log = newChurnLog({ pick, nameservers: look?.ns ?? null, records: look?.records ?? null, forwards: look?.forwards ?? null, fromLifecycle: c.lifecycle, now })
+  const siteRepo = pick.domain && look && !look.ns.ok ? await siteRepoFor(o.clientId, pick.domain.name) : null
+  const log = newChurnLog({ pick, nameservers: look?.ns ?? null, records: look?.records ?? null, forwards: look?.forwards ?? null, fromLifecycle: c.lifecycle, now, siteRepo })
   for (const text of look?.warnings ?? []) log.warnings.push({ at: now.toISOString(), call: 'Read the redirects', text })
   const row = await startRow({ clientId: o.clientId, kind: 'churn', attemptId: o.attemptId, by: o.by, domain: log.domain, fromLifecycle: c.lifecycle, toLifecycle: 'churned', log: json(log) })
   if ('run' in row) return row
   console.log(`[churn] ${o.by} churned "${c.name}" (${o.clientId})${log.domain ? `, domain ${log.domain}${log.nameservers?.ok ? '' : ' (not on Porkbun’s nameservers: DNS unchanged)'}` : ', no domain'}`)
-  return { run: await executeChurn(row.id, o.clientId, log) }
+  return { run: await executeChurn(row.id, o.clientId, log, o.by) }
 }
 
-/** Carry on with a run that stopped partway, from where it stopped (the same write keys). */
+/**
+ * Carry on with a run that stopped partway, from where it stopped (the same write keys). Also a churn
+ * that left the DNS alone and has no site redirect yet, when its site can take one ("Redirect the site").
+ */
 export async function retryRun(o: { clientId: string; runId: string; by: string }): Promise<{ run: ChurnRunView }> {
   await clearStale(o.clientId)
   const row = await prisma.clientChurnLog.findFirst({ where: { id: o.runId, clientId: o.clientId }, select: ROW })
   if (!row) throw new HlInputError('That run isn’t on record for this client.')
-  if (row.status !== 'failed') throw new HlInputError(row.status === 'running' ? BUSY : 'Only a run that stopped partway can be tried again.')
+  const siteLater = row.kind === 'churn' && row.status === 'dns_skipped' && !!row.domain && !churnUsedSite(row.log as ChurnLog) && !!(await siteRepoFor(o.clientId, row.domain))
+  if (row.status !== 'failed' && !siteLater) throw new HlInputError(row.status === 'running' ? BUSY : 'Only a run that stopped partway can be tried again.')
   const churnRow = row.kind === 'unchurn' && row.undoesId ? await prisma.clientChurnLog.findUnique({ where: { id: row.undoesId }, select: ROW }) : null
   if (row.kind === 'unchurn' && (!churnRow || churnRow.status === 'undone')) throw new HlInputError('That churn was undone already.')
   let claimed = 0
   try {
     claimed = (
       await prisma.clientChurnLog.updateMany({
-        where: { id: row.id, status: 'failed', lock: null },
+        where: { id: row.id, status: row.status, lock: null },
         data: { status: 'running', lock: 'running', leaseUntil: lease(), error: null, finishedAt: null },
       })
     ).count
@@ -361,10 +377,10 @@ export async function retryRun(o: { clientId: string; runId: string; by: string 
   }
   if (!claimed) throw new HlInputError(BUSY)
   const log = row.log as ChurnLog | UnchurnLog
-  log.steps.push({ at: new Date().toISOString(), ok: true, what: `${TRY_AGAIN}${o.by}` })
-  console.log(`[churn] ${o.by} tried ${row.kind} ${row.id} again (client ${o.clientId})`)
-  if (row.kind === 'churn') return { run: await executeChurn(row.id, o.clientId, log as ChurnLog) }
-  return { run: await executeUnchurn(row.id, o.clientId, log as UnchurnLog, { id: churnRow!.id, log: churnRow!.log as ChurnLog }) }
+  log.steps.push({ at: new Date().toISOString(), ok: true, what: siteLater ? `Site redirect added later by ${o.by}` : `${TRY_AGAIN}${o.by}` })
+  console.log(`[churn] ${o.by} ${siteLater ? 'added the site redirect to churn' : 'tried'} ${row.kind} ${row.id}${siteLater ? '' : ' again'} (client ${o.clientId})`)
+  if (row.kind === 'churn') return { run: await executeChurn(row.id, o.clientId, log as ChurnLog, o.by) }
+  return { run: await executeUnchurn(row.id, o.clientId, log as UnchurnLog, { id: churnRow!.id, log: churnRow!.log as ChurnLog }, o.by) }
 }
 
 /**
@@ -387,5 +403,5 @@ export async function unchurnClient(o: { clientId: string; attemptId: string; by
   const row = await startRow({ clientId: o.clientId, kind: 'unchurn', attemptId: o.attemptId, by: o.by, domain: churn.domain, undoesId: churn.id, fromLifecycle: c.lifecycle, toLifecycle: null, log: json(log) })
   if ('run' in row) return row
   console.log(`[churn] ${o.by} un-churned "${c.name}" (${o.clientId})${churn.domain ? `, domain ${churn.domain}` : ''}`)
-  return { run: await executeUnchurn(row.id, o.clientId, log, { id: churn.id, log: churn.log as ChurnLog }) }
+  return { run: await executeUnchurn(row.id, o.clientId, log, { id: churn.id, log: churn.log as ChurnLog }, o.by) }
 }

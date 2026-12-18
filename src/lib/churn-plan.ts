@@ -1,3 +1,4 @@
+import type { SiteRedirect } from './churn-site-plan'
 import { splitHost } from './hl/dns-lookup'
 
 /**
@@ -16,6 +17,9 @@ import { splitHost } from './hl/dns-lookup'
  *  5. Reads the redirects back to confirm both exist, and records their ids and Porkbun's warnings
  *     word for word.
  *  6. Sets the client's status to churned.
+ *  7. When the DNS isn't Porkbun's (a domain bought through GoHighLevel, say) and the site is our
+ *     Lovable build, the same 302 goes in the site's own code instead and is published in Lovable
+ *     (churn-site-plan.ts; since 2026-12-18). Un-churn takes it out again.
  * Every write carries an Idempotency-Key made from the run and the thing written, so a double click
  * or a Try again does nothing twice. A step that fails stops the run there; the log says what was and
  * wasn't done, and Un-churn puts back whatever was done. Nothing else changes: the site in Lovable,
@@ -176,10 +180,11 @@ export type NsCheck = {
 const list = (items: string[]) => (items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`)
 
 /** The warning when a domain's DNS isn't at Porkbun, naming what it uses. Null when it is. */
-export function nsWarning(domain: string, c: NsCheck): string | null {
+export function nsWarning(domain: string, c: NsCheck, siteRepo: string | null = null): string | null {
   if (c.ok) return null
   const uses = c.nameservers.length ? `it uses ${list(c.nameservers)}${c.provider ? ` (${c.provider})` : ''}` : 'public DNS shows no nameservers for it'
   const where = c.inAccount ? `${domain} isn’t on Porkbun’s nameservers: ${uses}.` : `${domain} isn’t in Genisys’s Porkbun account: ${uses}.`
+  if (siteRepo) return `${where} Nothing in its DNS changes. Instead the 302 goes in the site’s own code (${siteRepo}) and is published in Lovable.`
   return `${where} Nothing in its DNS changes and it won’t redirect. The client is still marked churned.`
 }
 
@@ -255,6 +260,8 @@ export type ChurnLog = {
   retries: Record<string, number>
   warnings: ChurnWarning[]
   steps: ChurnStep[]
+  /** The redirect in the site's code, when the DNS isn't Porkbun's (churn-site-plan.ts). */
+  site?: SiteRedirect | null
 }
 
 export type UnchurnPlan = {
@@ -286,6 +293,8 @@ export type UnchurnLog = {
   retries: Record<string, number>
   warnings: ChurnWarning[]
   steps: ChurnStep[]
+  /** The churn's redirect taken out of the site's code. */
+  site?: SiteRedirect | null
 }
 
 export function newChurnLog(o: {
@@ -295,6 +304,8 @@ export function newChurnLog(o: {
   forwards: ChurnForward[] | null
   fromLifecycle: string
   now: Date
+  /** The site's repo, when the 302 goes in its code instead of DNS. */
+  siteRepo?: string | null
 }): ChurnLog {
   const at = o.now.toISOString()
   const domain = o.pick.domain?.name ?? null
@@ -318,7 +329,7 @@ export function newChurnLog(o: {
   }
   const push = (what: string, ok = true) => log.steps.push({ at, ok, what })
   if (!domain) push(o.pick.note ?? 'No domain: nothing in DNS changes.')
-  else if (o.nameservers && !o.nameservers.ok) push(nsWarning(domain, o.nameservers) ?? '', false)
+  else if (o.nameservers && !o.nameservers.ok) push(nsWarning(domain, o.nameservers, o.siteRepo ?? null) ?? '', !!o.siteRepo)
   else if (log.snapshot) {
     push(`Nameservers are Porkbun’s (${o.nameservers!.nameservers.join(', ')})`)
     push(`Saved the ${log.snapshot.records.length} record${log.snapshot.records.length === 1 ? '' : 's'} on ${domain} and www${log.snapshot.forwards.length ? ` and ${log.snapshot.forwards.length} redirect${log.snapshot.forwards.length === 1 ? '' : 's'}` : ''} before changing anything`)
@@ -352,6 +363,11 @@ export type RunDeps = PorkbunOps & {
   /** Save the log: after every step, so a run cut off midway still says what it did. */
   save(): Promise<void>
   now(): Date
+  /**
+   * Put the 302 in the site's code (add) or take it out (remove), merged into the repo; Lovable
+   * publishing follows on the scheduler. Null when the client has no site of ours to change.
+   */
+  siteRedirect?(action: SiteRedirect['action'], domain: string): Promise<SiteRedirect | null>
 }
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
@@ -468,6 +484,28 @@ export async function runChurn(runId: string, log: ChurnLog, deps: RunDeps): Pro
     step(log.lifecycle.from === log.lifecycle.to ? `Status was already ${lifecycleLabel(log.lifecycle.to)}` : `Status ${lifecycleLabel(log.lifecycle.from)} → ${lifecycleLabel(log.lifecycle.to)}`)
     await deps.save()
   }
+  // 7. DNS that isn't Porkbun's: the redirect goes in the site's code instead.
+  if (domain && log.nameservers && !log.nameservers.ok && !log.site?.inCode && deps.siteRedirect) {
+    const site = await deps.siteRedirect('add', domain)
+    if (site) {
+      log.site = site
+      step(siteLine(site))
+      await deps.save()
+    }
+  }
+}
+
+/** True when the churn redirected (or is redirecting) through the site's code. */
+export const churnUsedSite = (log: ChurnLog) => !!log.site?.inCode
+
+/** One line on the site-code redirect, for the row, the dialog and the log. */
+export function siteLine(s: SiteRedirect): string {
+  if (s.action === 'add') {
+    if (s.state === 'live') return `${s.domain} redirects to ${REDIRECT_TO} (302, from the site’s code${s.repo ? `, ${s.repo}` : ''})`
+    return `302 from ${s.domain} to ${REDIRECT_TO} in the site’s code: ${s.detail}`
+  }
+  if (s.state === 'live') return `302 taken out of the site’s code: ${s.domain} shows their site again`
+  return `302 taken out of the site’s code: ${s.detail}`
 }
 
 /** Made by Porkbun's redirect service (uixie/pixie.porkbun.com), in case the churn stopped before it read what the redirect made. */
@@ -601,6 +639,16 @@ export async function runUnchurn(runId: string, log: UnchurnLog, churn: ChurnLog
     step(`Checked: ${d} and www have their records back and no redirect to the free page`)
     await deps.save()
   }
+  // The churn's redirect in the site's code.
+  if (churn.site?.inCode && churn.site.action === 'add' && !log.site?.inCode && deps.siteRedirect) {
+    const site = await deps.siteRedirect('remove', churn.site.domain)
+    if (site) {
+      log.site = site
+      step(siteLine(site))
+      if (!site.inCode) throw new Error(`Couldn’t take the 302 out of the site’s code: ${site.detail}`)
+      await deps.save()
+    }
+  }
   if (plan.lifecycleNote) step(plan.lifecycleNote)
   if (plan.lifecycle && !log.lifecycle?.set) {
     log.lifecycle = { ...plan.lifecycle, set: false }
@@ -694,16 +742,18 @@ export function churnSummary(runs: ChurnRunView[]): ChurnSummary | null {
   const churn = [...runs].sort((a, b) => b.startedAt.localeCompare(a.startedAt)).find((r) => r.kind === 'churn')
   if (!churn || churn.status === 'undone') return null
   const log = churn.log as ChurnLog
-  const redirected = (log.forwardsAdded ?? []).length === SITE_HOSTS.length
+  const redirected = (log.forwardsAdded ?? []).length === SITE_HOSTS.length || (log.site?.action === 'add' && log.site.state === 'live')
   const un = runs.filter((r) => r.kind === 'unchurn' && r.undoesId === churn.id && (r.status === 'running' || r.status === 'failed')).sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0]
   const note =
     churn.status === 'running'
       ? 'Churn running…'
       : churn.status === 'failed'
         ? `Churn stopped partway${churn.error ? `: ${churn.error}` : ''}`
-        : churn.status === 'dns_skipped'
-          ? (log.domain && log.nameservers ? nsWarning(log.domain, log.nameservers) : log.domainNote) ?? 'Churned; nothing in DNS changed.'
-          : `Churned: ${churn.domain} and www redirect to ${REDIRECT_TO}`
+        : log.site
+          ? `Churned: ${siteLine(log.site)}`
+          : churn.status === 'dns_skipped'
+            ? (log.domain && log.nameservers ? nsWarning(log.domain, log.nameservers) : log.domainNote) ?? 'Churned; nothing in DNS changed.'
+            : `Churned: ${churn.domain} and www redirect to ${REDIRECT_TO}`
   return {
     churnId: churn.id,
     status: churn.status,
@@ -729,6 +779,8 @@ export type ChurnPreview = {
   others: string[]
   nameservers: NsCheck | null
   nsWarning: string | null
+  /** The site's repo, when the DNS isn't Porkbun's and the 302 would go in the site's code instead. */
+  siteRepo: string | null
   /** What a churn would do in DNS (null when DNS isn't changed). */
   plan: ChurnPlan | null
   /** Porkbun's warnings on reading the redirects, word for word. */
@@ -753,7 +805,10 @@ export function runChecklist(run: ChurnRunView): CheckItem[] {
     const log = run.log as ChurnLog
     const d = log.domain ?? ''
     if (!log.domain) items.push({ ok: true, text: log.domainNote ?? 'No domain: nothing in DNS changed.' })
-    else if (log.nameservers && !log.nameservers.ok) items.push({ ok: false, text: nsWarning(d, log.nameservers) ?? '' })
+    else if (log.nameservers && !log.nameservers.ok) {
+      items.push({ ok: !!log.site?.inCode, text: nsWarning(d, log.nameservers, log.site?.inCode ? log.site.repo : null) ?? '' })
+      if (log.site) items.push({ ok: log.site.state !== 'needs_person', text: siteLine(log.site) })
+    }
     else if (log.plan) {
       items.push({ ok: true, text: `Nameservers are Porkbun’s (${log.nameservers?.nameservers.join(', ')})` })
       items.push({ ok: true, text: `Saved ${log.snapshot?.records.length ?? 0} record(s) on ${d} and www before changing anything` })
@@ -803,6 +858,7 @@ export function runChecklist(run: ChurnRunView): CheckItem[] {
     if (!log.forwardsRestored.some((x) => x.id === f.id)) items.push({ ok: false, text: `Not put back: ${describeForward(f, d)}` })
   }
   for (const r of plan?.unknown ?? []) items.push({ ok: false, text: `In the way (not made by the churn): ${describeRecord(r)}` })
+  if (log.site) items.push({ ok: log.site.state !== 'needs_person', text: siteLine(log.site) })
   if (plan?.lifecycle) {
     const set = !!log.lifecycle?.set
     items.push({ ok: set, text: set ? `Status ${lifecycleLabel(plan.lifecycle.from)} → ${lifecycleLabel(plan.lifecycle.to)}` : `Status not changed (still ${lifecycleLabel(plan.lifecycle.from)})` })

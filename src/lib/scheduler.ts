@@ -55,6 +55,7 @@ import { redactSecrets } from './disputes/plan'
 import { maybeRunRenderMonitor } from './render-monitor-run'
 import { maybeHealLovableSync } from './seo/lovable-sync-heal'
 import { maybeRunDomainGuard } from './seo/domain-guard'
+import { maybeRunChurnSites } from './churn-site'
 import { maybeSyncAllSeoWork } from './disputes/seo-work'
 import { recoverStuckRuns, resumeDueRuns } from './hl/automation'
 import { sweepScreening } from './hl/form-screen'
@@ -559,6 +560,13 @@ export function initScheduler() {
         if (r?.fixed) console.log(`[scheduler] domain guard: ${r.fixed} site(s) now name their own domain`)
       })
       .catch((err) => console.error('[scheduler] domain guard failed:', err))
+    // Churn's redirect in a site's code (domains not on Porkbun): publish it in Lovable once
+    // Lovable has the merge, then check the domain answers 302 (or the site, after Un-churn).
+    void maybeRunChurnSites()
+      .then((n) => {
+        if (n) console.log(`[scheduler] churn site redirects: ${n} stepped`)
+      })
+      .catch((err) => console.error('[scheduler] churn site redirects failed:', err))
     // SEO work log: once a day, copy our SEO commits on each client's site repo into the
     // hashed service ledger, so dispute packets can show the work (read-only on GitHub).
     void maybeSyncAllSeoWork()

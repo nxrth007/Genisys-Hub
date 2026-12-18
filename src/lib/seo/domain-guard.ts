@@ -248,7 +248,12 @@ export async function maybeRunDomainGuard(now = Date.now()): Promise<{ stepped: 
       await seatLiveSites().catch((err) => console.warn(`[domain-guard] seats: ${message(err)}`))
     }
     const sites: GuardSite[] = await prisma.seoSite.findMany({
-      where: { archivedAt: null, enabled: true, AND: [{ liveUrl: { not: null } }, { liveUrl: { not: '' } }] },
+      // A churned client's domain redirects to the free page on purpose: nothing to fix.
+      where: {
+        archivedAt: null,
+        enabled: true,
+        AND: [{ liveUrl: { not: null } }, { liveUrl: { not: '' } }, { OR: [{ clientId: null }, { client: { lifecycle: { not: 'churned' } } }] }],
+      },
       select: SITE_SELECT,
       orderBy: { createdAt: 'asc' },
     })
