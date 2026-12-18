@@ -424,6 +424,25 @@ test('write keys fit Porkbun’s 255 characters and carry only safe characters',
   assert.match(plan.writeKey('r', 'del', 'a.b/c'), /^[A-Za-z0-9_-]+$/)
 })
 
+test('Churned locks the client out of Genisys OS: every check of a login’s sub-accounts skips a churned client’s', () => {
+  const open = loadTs(join(root, 'src/lib/hl/open-account.ts'))
+  assert.deepEqual(open.MEMBER_OPEN_ACCOUNT, { archivedAt: null, OR: [{ clientId: null }, { client: { is: { lifecycle: { not: 'churned' } } } }] })
+  assert.equal(open.lockedOut({ lifecycle: 'churned' }), true)
+  for (const c of [{ lifecycle: 'active' }, { lifecycle: 'paused' }, { lifecycle: 'onboarding' }, null, undefined]) assert.equal(open.lockedOut(c), false)
+
+  const src = (p) => readFileSync(join(root, p), 'utf8')
+  // Sign-in, page loads (memberAccountIds), API calls (hlAccountGuard, hlViewer), password reset, the phone app.
+  const uses = { 'src/auth.ts': 1, 'src/lib/hl/http.ts': 2, 'src/lib/hl/logins.ts': 2, 'src/app/api/hl/push/route.ts': 1 }
+  for (const [file, n] of Object.entries(uses)) {
+    const text = src(file)
+    assert.equal(text.match(/account: MEMBER_OPEN_ACCOUNT/g)?.length ?? 0, n, file)
+    assert.doesNotMatch(text, /hlMember(ships)?\b[^\n]*account: \{ archivedAt: null \}/, `${file} checks a login’s sub-accounts without the churn rule`)
+  }
+  // New-lead alerts: a churned client's own phones get none; Genisys staff's still do.
+  const push = src('src/lib/hl/push.ts')
+  assert.match(push, /lockedOut\(account\.client\) \? following\.filter\(\(d\) => d\.user\.role !== HL_MEMBER_ROLE\) : following/)
+})
+
 test('the churn route: Alex and Ethan only, never Claude access, never without “This client canceled”', () => {
   const route = readFileSync(join(root, 'src/app/api/clients/[id]/churn/route.ts'), 'utf8')
   assert.match(route, /canAccessHellLevel\(email\)/)

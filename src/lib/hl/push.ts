@@ -2,6 +2,7 @@ import { prisma } from '@/lib/prisma'
 import { decryptSecret, encryptSecret } from '@/lib/crypto'
 import { HlInputError } from './http'
 import { HL_MEMBER_ROLE } from './member-access'
+import { lockedOut } from './open-account'
 import {
   encryptPayload,
   inboxNotification,
@@ -125,17 +126,21 @@ export function notifyInbox(contact: InboxContact, kind: InboxKind, text: string
 }
 
 async function sendInbox(contact: InboxContact, kind: InboxKind, text: string): Promise<void> {
-  const devices = await prisma.hlPushSubscription.findMany({
+  const following = await prisma.hlPushSubscription.findMany({
     where: {
       OR: [
         { accountIds: { has: contact.accountId } },
         { accountIds: { isEmpty: true }, user: { role: HL_MEMBER_ROLE, hlMemberships: { some: { accountId: contact.accountId } } } },
       ],
     },
+    include: { user: { select: { role: true } } },
   })
-  if (!devices.length) return
-  const account = await prisma.hlAccount.findUnique({ where: { id: contact.accountId }, select: { archivedAt: true } })
+  if (!following.length) return
+  const account = await prisma.hlAccount.findUnique({ where: { id: contact.accountId }, select: { archivedAt: true, client: { select: { lifecycle: true } } } })
   if (!account || account.archivedAt) return
+  // A churned client's own logins are locked out: their phones get nothing. Genisys staff still do.
+  const devices = lockedOut(account.client) ? following.filter((d) => d.user.role !== HL_MEMBER_ROLE) : following
+  if (!devices.length) return
   // The badge on the app's icon: conversations waiting, as the bell counts them.
   const unread = await prisma.hlContact.count({ where: { accountId: contact.accountId, unread: { gt: 0 } } })
   const payload = Buffer.from(JSON.stringify(inboxNotification({ accountId: contact.accountId, contact, kind, text, unread })))

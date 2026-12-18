@@ -26,6 +26,7 @@ const access = loadSource('lib/hl/access.ts', {
   '@/lib/payments-access': loadSource('lib/payments-access.ts'),
 })
 const memberAccess = loadSource('lib/hl/member-access.ts')
+const openAccount = loadSource('lib/hl/open-account.ts')
 
 function fixture(user) {
   const runs = [
@@ -62,6 +63,7 @@ function fixture(user) {
     '@/lib/prisma': { prisma },
     './access': access,
     './member-access': memberAccess,
+    './open-account': openAccount,
   })
   const automation = loadSource('lib/hl/automation.ts', { '@/lib/prisma': { prisma } })
   const route = loadSource('app/api/hl/accounts/[id]/contacts/[contactId]/route.ts', {

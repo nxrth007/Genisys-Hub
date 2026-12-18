@@ -8,6 +8,7 @@ import { canAccessHellLevel } from './access'
 import { readProfile } from './accounts'
 import { HlInputError } from './http'
 import { HL_MEMBER_ROLE as HL_ROLE } from './member-access'
+import { MEMBER_OPEN_ACCOUNT } from './open-account'
 import { sendInternalSms } from './messages'
 import { publicBase } from './twilio'
 
@@ -180,7 +181,7 @@ export async function requestPasswordReset(rawEmail: string): Promise<void> {
   if (!EMAIL.test(email)) return
   const user = await prisma.user.findUnique({
     where: { email },
-    select: { id: true, role: true, name: true, hlMemberships: { where: { account: { archivedAt: null } }, take: 1, orderBy: { createdAt: 'asc' }, select: { accountId: true, staffId: true } } },
+    select: { id: true, role: true, name: true, hlMemberships: { where: { account: MEMBER_OPEN_ACCOUNT }, take: 1, orderBy: { createdAt: 'asc' }, select: { accountId: true, staffId: true } } },
   })
   if (!user || user.role !== HL_ROLE || !user.hlMemberships.length) return
   const link = await passwordLink(user.id, RESET_TTL)
@@ -205,6 +206,6 @@ export async function requestPasswordReset(rawEmail: string): Promise<void> {
 
 /** The sub-accounts a login can open, first one first (where /genisys-os takes them). */
 export async function memberAccountIds(userId: string): Promise<string[]> {
-  const rows = await prisma.hlMember.findMany({ where: { userId, account: { archivedAt: null } }, orderBy: { createdAt: 'asc' }, select: { accountId: true } })
+  const rows = await prisma.hlMember.findMany({ where: { userId, account: MEMBER_OPEN_ACCOUNT }, orderBy: { createdAt: 'asc' }, select: { accountId: true } })
   return rows.map((r) => r.accountId)
 }

@@ -28,6 +28,7 @@ function loadSource(path, dependencies = {}) {
 
 const access = loadSource('lib/hl/access.ts', { '@/lib/payments-access': loadSource('lib/payments-access.ts') })
 const memberAccess = loadSource('lib/hl/member-access.ts')
+const openAccount = loadSource('lib/hl/open-account.ts')
 
 /** The real guards for whoever is signed in, and a record of every spending call that was reached. */
 function world(user) {
@@ -41,7 +42,7 @@ function world(user) {
     hlMember: { findFirst: async ({ where }) => (where.accountId === 'account-a' && where.userId === 'contractor' ? { id: 'membership-a' } : null), findMany: async () => [{ accountId: 'account-a' }] },
     hlPhoneNumber: { findMany: async () => [] },
   }
-  const http = loadSource('lib/hl/http.ts', { 'next/server': { NextResponse }, '@/auth': { auth: async () => (user ? { user } : null) }, '@/lib/prisma': { prisma }, './access': access, './member-access': memberAccess })
+  const http = loadSource('lib/hl/http.ts', { 'next/server': { NextResponse }, '@/auth': { auth: async () => (user ? { user } : null) }, '@/lib/prisma': { prisma }, './access': access, './member-access': memberAccess, './open-account': openAccount })
   const common = { 'next/server': { NextResponse }, '@/lib/prisma': { prisma }, '@/lib/hl/http': http }
   const routes = {
     numbers: loadSource('app/api/hl/accounts/[id]/numbers/route.ts', { ...common, '@/lib/hl/twilio': spending('twilio', { searchNumbers: () => [{ number: '+18445550100' }], buyNumber: () => ({ number: '+18445550100' }) }), '@/lib/hl/a2p': spending('a2p') }),

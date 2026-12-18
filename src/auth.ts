@@ -24,6 +24,7 @@ import Credentials from 'next-auth/providers/credentials'
 import { PrismaAdapter } from '@auth/prisma-adapter'
 import bcrypt from 'bcryptjs'
 import { prisma } from '@/lib/prisma'
+import { MEMBER_OPEN_ACCOUNT } from '@/lib/hl/open-account'
 import { checkRateLimit, clientIp } from '@/lib/rate-limit'
 import { QUEUE_ACCESS_SCOPE, QUEUE_WORKER_ROLE, claudeAccessOpen } from '@/lib/claude-access-plan'
 
@@ -189,8 +190,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           throw new SignInRefused('denied')
         }
         if (user.role === 'hl_user') {
-          // A login with no sub-account left has nowhere to go.
-          const seen = await prisma.hlMember.updateMany({ where: { userId: user.id, account: { archivedAt: null } }, data: { lastLoginAt: new Date() } })
+          // A login with no sub-account left (archived, or its client churned) has nowhere to go.
+          const seen = await prisma.hlMember.updateMany({ where: { userId: user.id, account: MEMBER_OPEN_ACCOUNT }, data: { lastLoginAt: new Date() } })
           if (!seen.count) throw new SignInRefused('no_account')
         }
 

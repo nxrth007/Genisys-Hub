@@ -3,6 +3,7 @@ import { auth } from '@/auth'
 import { prisma } from '@/lib/prisma'
 import { canAccessHellLevel } from './access'
 import { HL_MEMBER_ROLE } from './member-access'
+import { MEMBER_OPEN_ACCOUNT } from './open-account'
 
 /** Thrown for a bad request the person can fix; the message is shown as is. */
 export class HlInputError extends Error {
@@ -44,7 +45,7 @@ export async function hlAccountGuard(accountId: string): Promise<HlActor | NextR
     return NextResponse.json({ error: 'forbidden' }, { status: 403 })
   }
   if (!userId) return NextResponse.json({ error: 'forbidden' }, { status: 403 })
-  const member = await prisma.hlMember.findFirst({ where: { accountId, userId, account: { archivedAt: null } }, select: { id: true } })
+  const member = await prisma.hlMember.findFirst({ where: { accountId, userId, account: MEMBER_OPEN_ACCOUNT }, select: { id: true } })
   if (!member) return NextResponse.json({ error: 'Sub-account not found' }, { status: 404 })
   return { email, userId, admin: false }
 }
@@ -59,7 +60,7 @@ export async function hlViewer(): Promise<{ email: string; admin: boolean; accou
     return NextResponse.json({ error: 'forbidden' }, { status: 403 })
   }
   const userId = session.user.id
-  const rows = userId ? await prisma.hlMember.findMany({ where: { userId, account: { archivedAt: null } }, orderBy: { createdAt: 'asc' }, select: { accountId: true } }) : []
+  const rows = userId ? await prisma.hlMember.findMany({ where: { userId, account: MEMBER_OPEN_ACCOUNT }, orderBy: { createdAt: 'asc' }, select: { accountId: true } }) : []
   return { email, admin: false, accountIds: rows.map((r) => r.accountId) }
 }
 

@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { canAccessHellLevel } from '@/lib/hl/access'
 import { HlInputError, hlError, jsonBody, str } from '@/lib/hl/http'
 import { HL_MEMBER_ROLE } from '@/lib/hl/member-access'
+import { MEMBER_OPEN_ACCOUNT } from '@/lib/hl/open-account'
 import { pushStatus, removePushDevice, savePushDevice } from '@/lib/hl/push'
 
 /**
@@ -24,7 +25,7 @@ async function who(): Promise<Who | NextResponse> {
   const userId = session?.user?.id
   if (!email || !userId) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   if (session.user.role === HL_MEMBER_ROLE) {
-    const member = await prisma.hlMember.findFirst({ where: { userId, account: { archivedAt: null } }, select: { id: true } })
+    const member = await prisma.hlMember.findFirst({ where: { userId, account: MEMBER_OPEN_ACCOUNT }, select: { id: true } })
     if (!member) return NextResponse.json({ error: 'forbidden' }, { status: 403 })
     return { userId, staff: false }
   }

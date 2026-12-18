@@ -374,7 +374,7 @@ function ChurnList({ preview: p }: { preview: ChurnPreview }) {
       <Block label="Status">
         {p.client.lifecycle === 'churned'
           ? 'Already Churned: it stays Churned.'
-          : `${lifecycleLabel(p.client.lifecycle)} → Churned. They move to the Churned section, and their own login (if they have one) is locked, as Churned always does.`}
+          : `${lifecycleLabel(p.client.lifecycle)} → Churned. They move to the Churned section, and their logins are locked, as Churned always does: Genisys OS (/login, the phone app and its alerts) and the old client portal. Un-churn lets them back in.`}
       </Block>
 
       <Block label="Nameservers">
@@ -487,7 +487,7 @@ function UnchurnList({ preview: p }: { preview: ChurnPreview }) {
         ))}
         {plan.lifecycle ? (
           <li>
-            Status {lifecycleLabel(plan.lifecycle.from)} → {lifecycleLabel(plan.lifecycle.to)}
+            {`Status ${lifecycleLabel(plan.lifecycle.from)} → ${lifecycleLabel(plan.lifecycle.to)}, and their Genisys OS logins work again`}
           </li>
         ) : plan.lifecycleNote ? (
           <li className="text-muted-foreground">{plan.lifecycleNote}</li>
