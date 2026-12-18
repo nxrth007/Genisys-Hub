@@ -39,8 +39,8 @@ export type HelpTopic = {
   entries: HelpEntry[]
 }
 
-/** Where a client reaches the Genisys team (the contact in Genisys's Terms of Service). */
-export const HELP_CONTACT = { email: 'ethan@leadgenisys.com', phone: '+16038034828', phoneLabel: '(603) 803-4828' }
+/** Where a client reaches the Genisys team: Alex's email (his pick, 2026-12-18); the phone is the one in Genisys's Terms of Service. */
+export const HELP_CONTACT = { email: 'alex@leadgenisys.com', phone: '+16038034828', phoneLabel: '(603) 803-4828' }
 
 export const HELP_QUICK_START: { title: string; text: string; path?: string; anchor?: string }[] = [
   { title: 'Put it on your phone', text: 'Add Genisys OS to your home screen so it opens like an app.', anchor: 'phone-app' },
