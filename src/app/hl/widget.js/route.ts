@@ -5,7 +5,8 @@
  *
  * A round button in the business's colour pops in at the corner; a few
  * seconds later a greeting with the business logo slides out beside it, as
- * GHL's does (with a "1" on the button), until the visitor closes it. The button opens the chat panel
+ * GHL's does (with a "1" on the button), until the visitor closes it. On a
+ * phone only the "1" shows, so nothing covers the page. The button opens the chat panel
  * (served by the Hub at /hl/c/FORM_ID): a card that rises into place, full
  * screen on a phone. The panel is loaded as soon as the visitor shows interest
  * (the greeting, or a hover), so it opens instantly.
@@ -171,6 +172,8 @@ const SCRIPT = `(function () {
     if (cfg.greeting && !store.get(seenKey)) {
       setTimeout(function () {
         if (open || bubble) return;
+        // On a phone the bubble would sit over the page's own buttons (a hero's Call button), so only the "1" shows.
+        if (phone()) { badge.style.transform = 'scale(1)'; return; }
         preload();
         bubble = el('div', 'position:fixed;bottom:98px;' + side + ':20px;width:max-content;max-width:min(304px,calc(100vw - 40px));display:flex;align-items:center;gap:11px;padding:13px 38px 13px 13px;background:#fff;color:#1D2939;border-radius:16px;border:1px solid rgba(16,24,40,.06);box-shadow:0 16px 40px -10px rgba(16,24,40,.30),0 3px 10px rgba(16,24,40,.08);font:400 14.5px/1.45 ' + font + ';cursor:pointer;z-index:2147483646;opacity:0;transform:translateY(8px) scale(.98);transform-origin:' + (side === 'left' ? '0' : '100%') + ' 100%;transition:' + (still ? 'none' : 'opacity .25s ease,transform .35s ' + ease));
         bubble.setAttribute('role', 'dialog');
