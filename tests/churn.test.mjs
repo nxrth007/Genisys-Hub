@@ -482,7 +482,7 @@ test('a churned client’s calls don’t forward to their phone; Un-churn (any o
   const off = callsFor('churned')
   const call = await off.calls.incomingCall({ To: '+15550001111', From: '+15551234567', CallSid: 'CA2' })
   assert.doesNotMatch(call.twiml, /<Dial/, 'a churned client’s call never reaches their cell')
-  assert.match(call.twiml, /<Say>Sorry we missed your call/)
+  assert.equal(call.twiml, '<Say>Sorry we missed your call.</Say><Hangup/>', 'no text-back promised: their automations send nothing')
   assert.equal(off.s.messages[0].meta.forwardedTo, null)
   await call.after()
   assert.equal(off.s.messages[0].status, 'missed', 'still in their inbox, for when they come back')
@@ -492,25 +492,36 @@ test('a churned client’s calls don’t forward to their phone; Un-churn (any o
 
   off.s.lifecycle = 'active' // Un-churn
   assert.match((await off.calls.incomingCall({ To: '+15550001111', From: '+15551234567', CallSid: 'CA3' })).twiml, /<Dial/)
+  const fwd = await live.calls.incomingCall({ To: '+15550001111', From: 'anonymous' })
+  assert.match(fwd.twiml, /<Dial/)
   for (const status of ['paused', 'onboarding', null]) {
     off.s.lifecycle = status
     assert.equal(await off.churned.accountChurned('acct1'), false, String(status))
   }
 })
 
-test('a churned client gets no forwarded texts and no new-lead or appointment alerts', () => {
+test('a churned client: no forwarded texts, their automations and appointment notices send nothing, their own texts do nothing', () => {
   const src = (p) => readFileSync(join(root, p), 'utf8').replace(/\r\n/g, '\n')
   const sms = src('src/app/api/hl/twilio/sms/route.ts')
   assert.match(sms, /client: \{ select: \{ lifecycle: true \} \}/)
   assert.match(sms, /number\.forwardTextsTo !== p\.From && !lockedOut\(account\?\.client\)\) \{/)
+  // Every step that sends a text or email, to the lead or to the owner, is checked before the switch.
   const auto = src('src/lib/hl/automation.ts')
-  for (const step of ['internal_sms', 'internal_email']) {
-    assert.match(auto, new RegExp(`case '${step}': \\{\\n(\\s*//[^\\n]*\\n)?\\s*if \\(await accountChurned\\(c\\.accountId\\)\\) return \\{ ok: true, detail: CHURNED_OFF \\}`), step)
+  assert.match(auto, /const MESSAGE_STEPS = new Set\(\['send_sms', 'send_email', 'internal_sms', 'internal_email'\]\)/)
+  assert.match(auto, /if \(MESSAGE_STEPS\.has\(step\.type\) && \(await accountChurned\(c\.accountId\)\)\) return \{ ok: true, detail: CHURNED_OFF \}\n\s*switch \(step\.type\) \{/)
+  for (const fn of ['sendSmsToContact(', 'sendEmailToContact(', 'sendInternalSms(', 'sendInternalEmail(']) {
+    assert.ok(auto.indexOf('MESSAGE_STEPS.has(step.type)') < auto.indexOf(`await ${fn}`), `${fn} comes after the churn check`)
   }
+  // Appointment notices: to the lead and to the team alike.
   const cal = src('src/lib/hl/calendar-notify.ts')
-  assert.match(cal, /if \(await accountChurned\(a\.accountId\)\) return done\(true, CHURNED_OFF\)\n\s*const \{ phones, emails \} = await memberContacts\(a\)/)
-  // Alerts to the lead's own phone (their reminders) still go: only the client's side is off.
-  assert.ok(cal.indexOf("if (n.to === 'contact')") < cal.indexOf('accountChurned(a.accountId)'))
+  assert.match(cal, /if \(!body\) return done\(false, 'Empty message'\)\n(\s*\/\/[^\n]*\n)?\s*if \(await accountChurned\(a\.accountId\)\) return done\(true, CHURNED_OFF\)\n\s*if \(n\.to === 'contact'\)/)
+  // Texts from the owner's phone: nothing happens for a churned client, on their number or Genisys's.
+  const owner = src('src/lib/hl/owner-text.ts')
+  assert.match(owner, /const \{ target, viaHub \} = found\n(\s*\/\/[^\n]*\n)*\s*if \(await accountChurned\(target\.id\)\) return\n/)
+  assert.match(owner, /const owned = all\.filter\(\(_, i\) => !churned\[i\]\)/)
+  // The only senders to a lead outside these: a person in the inbox (Genisys staff; a churned client's own login is locked out).
+  const senders = ['src/lib/hl/automation.ts', 'src/lib/hl/calendar-notify.ts', 'src/lib/hl/owner-text.ts', 'src/app/api/hl/accounts/[id]/contacts/[contactId]/messages/route.ts']
+  for (const f of senders) assert.ok(src(f).includes('sendSmsToContact('), f)
 })
 
 test('the churn route: Alex and Ethan only, never Claude access, never without “This client canceled”', () => {

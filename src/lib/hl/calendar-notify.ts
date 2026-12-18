@@ -99,14 +99,14 @@ async function attempt(a: Loaded, n: HlNotification): Promise<Notice> {
   const body = renderTemplate(n.body, data).trim()
   const done = (ok: boolean, detail: string): Notice => ({ id: n.id, on: n.on, at: new Date().toISOString(), ok, detail })
   if (!body) return done(false, 'Empty message')
+  // A churned client's appointments send nothing, to the lead or to their team (src/lib/hl/churned.ts); Un-churn puts it back.
+  if (await accountChurned(a.accountId)) return done(true, CHURNED_OFF)
   if (n.to === 'contact') {
     if (n.channel !== 'sms') return done(false, 'Email to contacts isn’t set up in Genisys OS yet')
     if (!a.contactId) return done(false, 'No contact on the appointment')
     const r = await sendSmsToContact({ accountId: a.accountId, contactId: a.contactId, body, by: 'calendar' })
     return done(r.ok, r.detail)
   }
-  // A churned client's team gets no appointment alerts (src/lib/hl/churned.ts); Un-churn puts them back.
-  if (await accountChurned(a.accountId)) return done(true, CHURNED_OFF)
   const { phones, emails } = await memberContacts(a)
   const r = n.channel === 'sms' ? await sendInternalSms(a.accountId, phones, body, a.contactId ? { contactId: a.contactId } : undefined) : await sendInternalEmail(a.accountId, emails, renderTemplate(n.subject?.trim() || 'Appointment: {{contact.name}}', data), body)
   return done(r.ok, r.detail)

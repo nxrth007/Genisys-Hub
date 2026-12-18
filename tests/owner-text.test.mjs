@@ -192,7 +192,10 @@ function handler(o = {}) {
   }
   let nextId = 1
   const recKey = (w) => w.accountId_kind_ghlId
+  // Whose client is Churned (src/lib/hl/churned.ts reads it): o.churned, a set the case can change (Un-churn).
+  const churned = o.churned ?? new Set()
   const prisma = {
+    hlAccount: { findUnique: async ({ where }) => ({ client: { lifecycle: churned.has(where.id) ? 'churned' : 'active' } }) },
     hlPipeline: { findMany: async () => db.pipelines },
     hlPhoneNumber: { findMany: async () => db.numbers },
     hlWorkflowRun: { findFirst: async ({ where }) => db.runs.find((r) => r.contactId === where.contactId) ?? null },
@@ -303,6 +306,28 @@ test('DONE: the customer is added with consent, put at Job Completed, and the re
   const deaf = handler({ started: 0 })
   await deaf.text('DONE 555-123-4567 Jane')
   assert.match(deaf.lastReply(), /couldn't start on our side/)
+})
+
+test('a churned client’s texts do nothing (no DONE, photos or relays, no reply); Un-churn turns them back on', async () => {
+  const off = new Set(['acc1'])
+  const h = handler({ churned: off })
+  await h.text('DONE 555-123-4567 Jane')
+  await h.text('', ['https://api.twilio.com/media/1'])
+  await h.text('HELP')
+  assert.deepEqual([h.calls.contacts.length, h.calls.triggers.length, h.calls.photos.length, h.calls.internal.length, h.calls.sent.length], [0, 0, 0, 0, 0])
+  // On Genisys's number: a phone whose only business is churned is just writing to Genisys; with one other business, it's that one's.
+  const hub = handler({ churned: off, owned: [{ id: 'acc1', clientId: 'cli1', name: 'Acme Roofing', profile: {} }] })
+  await hub.text('DONE 555-123-4567 Jane', [], '+16035550142', GENISYS, HUB_NUMBER)
+  assert.equal(hub.calls.triggers.length + hub.calls.internal.length + hub.calls.twilio.length, 0)
+  const pick = handler({ churned: off, owned: [{ id: 'acc1', clientId: 'cli1', name: 'Acme Roofing', profile: {} }, { id: 'acc2', clientId: 'cli2', name: 'Beta Paving', profile: { businessName: 'Beta Paving' } }] })
+  await pick.text('HELP', [], '+16035550142', GENISYS, HUB_NUMBER)
+  assert.equal(pick.calls.twilio.length, 0, 'not asked which business')
+  assert.equal(pick.calls.internal[0]?.accountId, 'acc2')
+
+  off.delete('acc1') // Un-churn
+  await h.text('DONE 555-123-4567 Jane')
+  assert.equal(h.calls.triggers.length, 1)
+  assert.match(h.lastReply(), /^Got it\. Jane gets Acme Roofing's review request/)
 })
 
 test('DONE without a number, or with the owner’s own, asks again; an unapproved number marks the job and starts nothing', async () => {

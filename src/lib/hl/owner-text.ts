@@ -2,6 +2,7 @@ import { prisma } from '@/lib/prisma'
 import type { HlPhoneNumber } from '@/generated/prisma/client'
 import { readProfile } from './accounts'
 import { fireTrigger } from './automation'
+import { accountChurned } from './churned'
 import { upsertContact } from './contacts'
 import { clientAccountsForOwnerPhone, genisysSender } from './genisys-sender'
 import { sendInternalSms, sendSmsToContact, sendingNumber, textingReady } from './messages'
@@ -55,6 +56,9 @@ export async function handleOwnerText(o: { number: Pick<HlPhoneNumber, 'number' 
   }
   if (!found) return
   const { target, viaHub } = found
+  // A churned client's texts do nothing (no photos to the site, no DONE, no relays, no reply): they're
+  // kept in the inbox like any text. Un-churn turns the commands back on (src/lib/hl/churned.ts).
+  if (await accountChurned(target.id)) return
   const read = readOwnerText(o.body, o.media.length)
   if (read.kind === 'empty') return
   const business = target.profile.businessName || target.name
@@ -78,7 +82,10 @@ export async function handleOwnerText(o: { number: Pick<HlPhoneNumber, 'number' 
  */
 async function targetAccount(o: { number: Pick<HlPhoneNumber, 'forwardTo' | 'forwardTextsTo'>; numberAccount: NumberAccount; from: string }): Promise<{ target: Target; viaHub: boolean } | 'ambiguous' | null> {
   if (o.numberAccount.clientId || ownerPhones(o.number, o.numberAccount.profile).has(o.from)) return { target: o.numberAccount, viaHub: false }
-  const owned = await clientAccountsForOwnerPhone(o.from)
+  // A churned client's account doesn't count: one other business on the phone is theirs without asking.
+  const all = await clientAccountsForOwnerPhone(o.from)
+  const churned = await Promise.all(all.map((a) => accountChurned(a.id)))
+  const owned = all.filter((_, i) => !churned[i])
   if (owned.length > 1) return 'ambiguous'
   return owned[0] ? { target: owned[0], viaHub: true } : null
 }

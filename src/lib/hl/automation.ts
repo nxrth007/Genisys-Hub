@@ -196,6 +196,8 @@ type Ctx = {
 }
 
 const WAITS = new Set(['wait', 'wait_appointment', 'wait_reply'])
+/** The steps that send a text or email: to the lead, or to the owner. Off while the client is churned. */
+const MESSAGE_STEPS = new Set(['send_sms', 'send_email', 'internal_sms', 'internal_email'])
 
 /** The run's appointment, as merge fields and for "wait before the appointment". */
 async function loadAppointment(id: unknown, timezone: string): Promise<Ctx['appointment']> {
@@ -384,6 +386,8 @@ async function runStep(step: HlStep, c: Ctx, index: number): Promise<StepResult>
   const render = (s: string | undefined) => renderTemplate((s ?? '').replace(/\{\{\s*today\s*\}\}/gi, todayIn(c.timezone)), c.merge)
   const profile = c.merge.account ?? {}
   const tagsOf = () => [...(cfg.tags ?? []), ...(cfg.tag ? [cfg.tag] : [])].map((t) => render(t).trim().toLowerCase()).filter(Boolean)
+  // A churned client's automations send nothing, to their leads or to them (src/lib/hl/churned.ts): the run carries on without it.
+  if (MESSAGE_STEPS.has(step.type) && (await accountChurned(c.accountId))) return { ok: true, detail: CHURNED_OFF }
   switch (step.type) {
     case 'send_sms': {
       if (c.delayed && inQuietHours(c.timezone)) {
@@ -403,14 +407,11 @@ async function runStep(step: HlStep, c: Ctx, index: number): Promise<StepResult>
       return { ok: r.ok, detail: r.ok ? r.detail : `${r.detail}: “${render(cfg.subject) || 'email'}” not sent, carried on` }
     }
     case 'internal_sms': {
-      // A churned client gets no alerts (src/lib/hl/churned.ts): the run carries on without it.
-      if (await accountChurned(c.accountId)) return { ok: true, detail: CHURNED_OFF }
       const to = phoneList(cfg.to?.trim() ? render(cfg.to) : profile.notifyPhone)
       const r = await sendInternalSms(c.accountId, to, render(cfg.body), { contactId: c.contact.id })
       return { ok: r.ok, detail: r.detail }
     }
     case 'internal_email': {
-      if (await accountChurned(c.accountId)) return { ok: true, detail: CHURNED_OFF }
       const to = emailList(cfg.to?.trim() ? render(cfg.to) : profile.notifyEmail)
       const r = await sendInternalEmail(c.accountId, to, render(cfg.subject) || 'New lead', render(cfg.body))
       return { ok: r.ok, detail: r.detail }

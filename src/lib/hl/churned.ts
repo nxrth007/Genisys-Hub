@@ -3,10 +3,15 @@ import { lockedOut } from './open-account'
 
 /**
  * What Churn switches off on a client's sub-account, besides their logins (open-account.ts), as
- * Alex asked on 2026-12-18: calls to their number stop forwarding to their phone (src/lib/hl/calls.ts),
- * texts stop forwarding (api/hl/twilio/sms), and no new-lead or appointment alerts go to them by
- * text or email (automation.ts internal_sms / internal_email, calendar-notify.ts). Nothing is
- * changed or deleted to do it: it follows the client's status, so Un-churn turns it all back on.
+ * Alex asked on 2026-12-18:
+ *  - calls to their number stop forwarding to their phone, and no text-back is promised (calls.ts);
+ *  - leads' texts stop forwarding to them (api/hl/twilio/sms);
+ *  - their automations send nothing, to leads or to them: send_sms, send_email, internal_sms,
+ *    internal_email (automation.ts) and every appointment notice (calendar-notify.ts);
+ *  - texts from the owner's phone do nothing: no photos to the site, DONE, UNDO or relays (owner-text.ts).
+ * Calls and texts are still recorded in their inbox. Nothing is changed or deleted to do any of it:
+ * it follows the client's status, so Un-churn ("pressing unchurn reverses all of it") turns it all
+ * back on. Anything Churn turns off later must work the same way.
  */
 export const CHURNED_OFF = 'Not sent: the client is churned (Un-churn turns this back on)'
 

@@ -20,6 +20,8 @@ import { HOOKS, hookUrl, xml } from './twilio'
  */
 
 const SORRY = 'Sorry we missed your call. We will text you right back.'
+/** A churned client's line: their automations send nothing, so no text-back is promised. */
+const CHURNED_SORRY = 'Sorry we missed your call.'
 
 type CallMeta = { accepted?: boolean; dialStatus?: string; duration?: number; forwardedTo?: string | null; newContact?: boolean }
 
@@ -33,12 +35,15 @@ export async function incomingCall(p: Record<string, string>): Promise<{ twiml: 
   const from = p.From
   const number = await prisma.hlPhoneNumber.findFirst({ where: { number: to, status: 'active' } })
   if (!number) return { twiml: '<Say>This number is not in service.</Say><Hangup/>' }
-  // A churned client's calls don't reach their phone: the line answers as a number with no forward-to does. Un-churn puts it back.
-  const forwardTo = (await accountChurned(number.accountId)) ? null : number.forwardTo
+  // A churned client's calls don't reach their phone, and no text-back is promised (their automations send nothing):
+  // the line takes the call as missed. Un-churn puts it back.
+  const churned = await accountChurned(number.accountId)
+  const forwardTo = churned ? null : number.forwardTo
+  const sorry = churned ? CHURNED_SORRY : SORRY
   const caller = /^\+\d{8,15}$/.test(from ?? '') ? from : null
   if (!caller) {
     // Blocked or anonymous caller: nothing to text back.
-    return forwardTo ? { twiml: `<Dial timeout="25">${xml(forwardTo)}</Dial>` } : { twiml: `<Say>${SORRY}</Say><Hangup/>` }
+    return forwardTo ? { twiml: `<Dial timeout="25">${xml(forwardTo)}</Dial>` } : { twiml: `<Say>${sorry}</Say><Hangup/>` }
   }
   // Calling first counts as wanting a reply: the text-back is the conversation they started.
   const { contact, created } = await upsertContact(number.accountId, { phone: caller, source: 'call', consent: true })
@@ -62,7 +67,7 @@ export async function incomingCall(p: Record<string, string>): Promise<{ twiml: 
 
   if (!forwardTo) {
     return {
-      twiml: `<Say>${SORRY}</Say><Hangup/>`,
+      twiml: `<Say>${sorry}</Say><Hangup/>`,
       after: () => markMissed(msg.id, number.accountId, contact.id, created, number.forwardTo ? 'churned' : 'catcher'),
     }
   }
