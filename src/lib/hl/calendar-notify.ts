@@ -3,6 +3,7 @@ import type { Prisma } from '@/generated/prisma/client'
 import { toZonedTime } from 'date-fns-tz'
 import { readProfile } from './accounts'
 import { asCalendarSettings, type HlNotification } from './calendar-shared'
+import { CHURNED_OFF, accountChurned } from './churned'
 import { renderTemplate, type MergeData } from './merge'
 import { sendInternalEmail, sendInternalSms, sendSmsToContact } from './messages'
 import { toE164 } from './phone'
@@ -104,6 +105,8 @@ async function attempt(a: Loaded, n: HlNotification): Promise<Notice> {
     const r = await sendSmsToContact({ accountId: a.accountId, contactId: a.contactId, body, by: 'calendar' })
     return done(r.ok, r.detail)
   }
+  // A churned client's team gets no appointment alerts (src/lib/hl/churned.ts); Un-churn puts them back.
+  if (await accountChurned(a.accountId)) return done(true, CHURNED_OFF)
   const { phones, emails } = await memberContacts(a)
   const r = n.channel === 'sms' ? await sendInternalSms(a.accountId, phones, body, a.contactId ? { contactId: a.contactId } : undefined) : await sendInternalEmail(a.accountId, emails, renderTemplate(n.subject?.trim() || 'Appointment: {{contact.name}}', data), body)
   return done(r.ok, r.detail)

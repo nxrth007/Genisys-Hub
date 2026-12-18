@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma'
 import type { Prisma } from '@/generated/prisma/client'
 import { fireTrigger } from './automation'
+import { accountChurned } from './churned'
 import { upsertContact } from './contacts'
 import { notifyInbox } from './push'
 import { HOOKS, hookUrl, xml } from './twilio'
@@ -32,10 +33,12 @@ export async function incomingCall(p: Record<string, string>): Promise<{ twiml: 
   const from = p.From
   const number = await prisma.hlPhoneNumber.findFirst({ where: { number: to, status: 'active' } })
   if (!number) return { twiml: '<Say>This number is not in service.</Say><Hangup/>' }
+  // A churned client's calls don't reach their phone: the line answers as a number with no forward-to does. Un-churn puts it back.
+  const forwardTo = (await accountChurned(number.accountId)) ? null : number.forwardTo
   const caller = /^\+\d{8,15}$/.test(from ?? '') ? from : null
   if (!caller) {
     // Blocked or anonymous caller: nothing to text back.
-    return number.forwardTo ? { twiml: `<Dial timeout="25">${xml(number.forwardTo)}</Dial>` } : { twiml: `<Say>${SORRY}</Say><Hangup/>` }
+    return forwardTo ? { twiml: `<Dial timeout="25">${xml(forwardTo)}</Dial>` } : { twiml: `<Say>${SORRY}</Say><Hangup/>` }
   }
   // Calling first counts as wanting a reply: the text-back is the conversation they started.
   const { contact, created } = await upsertContact(number.accountId, { phone: caller, source: 'call', consent: true })
@@ -52,21 +55,21 @@ export async function incomingCall(p: Record<string, string>): Promise<{ twiml: 
         from: caller,
         to,
         providerSid: p.CallSid || null,
-        meta: { forwardedTo: number.forwardTo, newContact: created } as Prisma.InputJsonValue,
+        meta: { forwardedTo: forwardTo, newContact: created } as Prisma.InputJsonValue,
       },
     }))
   await prisma.hlContact.update({ where: { id: contact.id }, data: { lastMessageAt: new Date(), lastMessage: 'Incoming call' } })
 
-  if (!number.forwardTo) {
+  if (!forwardTo) {
     return {
       twiml: `<Say>${SORRY}</Say><Hangup/>`,
-      after: () => markMissed(msg.id, number.accountId, contact.id, created, 'catcher'),
+      after: () => markMissed(msg.id, number.accountId, contact.id, created, number.forwardTo ? 'churned' : 'catcher'),
     }
   }
   const action = `${hookUrl(HOOKS.dial)}?m=${msg.id}`
   const target = number.whisper
-    ? `<Number url="${xml(`${hookUrl('/api/hl/twilio/whisper')}?m=${msg.id}`)}" method="POST">${xml(number.forwardTo)}</Number>`
-    : xml(number.forwardTo)
+    ? `<Number url="${xml(`${hookUrl('/api/hl/twilio/whisper')}?m=${msg.id}`)}" method="POST">${xml(forwardTo)}</Number>`
+    : xml(forwardTo)
   return { twiml: `<Dial timeout="25" action="${xml(action)}" method="POST">${target}</Dial>` }
 }
 

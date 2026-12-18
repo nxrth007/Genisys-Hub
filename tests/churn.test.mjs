@@ -443,6 +443,76 @@ test('Churned locks the client out of Genisys OS: every check of a login’s sub
   assert.match(push, /lockedOut\(account\.client\) \? following\.filter\(\(d\) => d\.user\.role !== HL_MEMBER_ROLE\) : following/)
 })
 
+/** calls.ts on a fake database: one number forwarding to the owner's cell, its client's status as given. */
+function callsFor(lifecycle) {
+  const open = loadTs(join(root, 'src/lib/hl/open-account.ts'))
+  const s = { messages: [], triggers: [], lifecycle }
+  const prisma = {
+    hlPhoneNumber: { findFirst: async () => ({ id: 'n1', accountId: 'acct1', number: '+15550001111', status: 'active', forwardTo: '+15559998888', whisper: true }) },
+    hlAccount: { findUnique: async ({ where }) => (where.id === 'acct1' ? { client: s.lifecycle ? { lifecycle: s.lifecycle } : null } : null) },
+    hlMessage: {
+      findUnique: async ({ where }) => s.messages.find((m) => m.id === where.id || (where.providerSid && m.providerSid === where.providerSid)) ?? null,
+      create: async ({ data }) => (s.messages.push({ id: `m${s.messages.length + 1}`, ...data }), s.messages.at(-1)),
+      updateMany: async ({ where, data }) => {
+        const m = s.messages.find((x) => x.id === where.id && x.status !== 'missed')
+        if (m) Object.assign(m, data)
+        return { count: m ? 1 : 0 }
+      },
+    },
+    hlContact: { update: async () => ({ id: 'c1', accountId: 'acct1' }) },
+  }
+  const churned = loadTs(join(root, 'src/lib/hl/churned.ts'), { '@/lib/prisma': { prisma }, './open-account': open })
+  const calls = loadTs(join(root, 'src/lib/hl/calls.ts'), {
+    '@/lib/prisma': { prisma },
+    './automation': { fireTrigger: async (_a, _c, t) => s.triggers.push(t) },
+    './churned': churned,
+    './contacts': { upsertContact: async () => ({ contact: { id: 'c1' }, created: false }) },
+    './push': { notifyInbox: () => undefined },
+    './twilio': { HOOKS: { dial: '/api/hl/twilio/dial' }, hookUrl: (p) => `https://hub.example${p}`, xml: (v) => String(v) },
+  })
+  return { s, calls, churned }
+}
+
+test('a churned client’s calls don’t forward to their phone; Un-churn (any other status) puts it back', async () => {
+  const live = callsFor('active')
+  const ring = await live.calls.incomingCall({ To: '+15550001111', From: '+15551234567', CallSid: 'CA1' })
+  assert.match(ring.twiml, /<Dial[^>]*>.*\+15559998888/, 'an active client’s call rings their cell')
+  assert.equal(live.s.messages[0].meta.forwardedTo, '+15559998888')
+
+  const off = callsFor('churned')
+  const call = await off.calls.incomingCall({ To: '+15550001111', From: '+15551234567', CallSid: 'CA2' })
+  assert.doesNotMatch(call.twiml, /<Dial/, 'a churned client’s call never reaches their cell')
+  assert.match(call.twiml, /<Say>Sorry we missed your call/)
+  assert.equal(off.s.messages[0].meta.forwardedTo, null)
+  await call.after()
+  assert.equal(off.s.messages[0].status, 'missed', 'still in their inbox, for when they come back')
+  assert.deepEqual(off.s.triggers.map((t) => [t.type, t.context.call.why]), [['missed_call', 'churned']])
+  // Anonymous callers too.
+  assert.doesNotMatch((await off.calls.incomingCall({ To: '+15550001111', From: 'anonymous' })).twiml, /<Dial/)
+
+  off.s.lifecycle = 'active' // Un-churn
+  assert.match((await off.calls.incomingCall({ To: '+15550001111', From: '+15551234567', CallSid: 'CA3' })).twiml, /<Dial/)
+  for (const status of ['paused', 'onboarding', null]) {
+    off.s.lifecycle = status
+    assert.equal(await off.churned.accountChurned('acct1'), false, String(status))
+  }
+})
+
+test('a churned client gets no forwarded texts and no new-lead or appointment alerts', () => {
+  const src = (p) => readFileSync(join(root, p), 'utf8').replace(/\r\n/g, '\n')
+  const sms = src('src/app/api/hl/twilio/sms/route.ts')
+  assert.match(sms, /client: \{ select: \{ lifecycle: true \} \}/)
+  assert.match(sms, /number\.forwardTextsTo !== p\.From && !lockedOut\(account\?\.client\)\) \{/)
+  const auto = src('src/lib/hl/automation.ts')
+  for (const step of ['internal_sms', 'internal_email']) {
+    assert.match(auto, new RegExp(`case '${step}': \\{\\n(\\s*//[^\\n]*\\n)?\\s*if \\(await accountChurned\\(c\\.accountId\\)\\) return \\{ ok: true, detail: CHURNED_OFF \\}`), step)
+  }
+  const cal = src('src/lib/hl/calendar-notify.ts')
+  assert.match(cal, /if \(await accountChurned\(a\.accountId\)\) return done\(true, CHURNED_OFF\)\n\s*const \{ phones, emails \} = await memberContacts\(a\)/)
+  // Alerts to the lead's own phone (their reminders) still go: only the client's side is off.
+  assert.ok(cal.indexOf("if (n.to === 'contact')") < cal.indexOf('accountChurned(a.accountId)'))
+})
+
 test('the churn route: Alex and Ethan only, never Claude access, never without “This client canceled”', () => {
   const route = readFileSync(join(root, 'src/app/api/clients/[id]/churn/route.ts'), 'utf8')
   assert.match(route, /canAccessHellLevel\(email\)/)

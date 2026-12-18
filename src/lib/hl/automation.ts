@@ -2,6 +2,7 @@ import { toZonedTime, fromZonedTime } from 'date-fns-tz'
 import { prisma } from '@/lib/prisma'
 import type { HlContact, HlWorkflow, Prisma } from '@/generated/prisma/client'
 import { readProfile } from './accounts'
+import { CHURNED_OFF, accountChurned } from './churned'
 import { addTags, removeTags } from './contacts'
 import { renderTemplate, type MergeAppointment, type MergeData } from './merge'
 import { sendEmailToContact } from './email'
@@ -402,11 +403,14 @@ async function runStep(step: HlStep, c: Ctx, index: number): Promise<StepResult>
       return { ok: r.ok, detail: r.ok ? r.detail : `${r.detail}: “${render(cfg.subject) || 'email'}” not sent, carried on` }
     }
     case 'internal_sms': {
+      // A churned client gets no alerts (src/lib/hl/churned.ts): the run carries on without it.
+      if (await accountChurned(c.accountId)) return { ok: true, detail: CHURNED_OFF }
       const to = phoneList(cfg.to?.trim() ? render(cfg.to) : profile.notifyPhone)
       const r = await sendInternalSms(c.accountId, to, render(cfg.body), { contactId: c.contact.id })
       return { ok: r.ok, detail: r.detail }
     }
     case 'internal_email': {
+      if (await accountChurned(c.accountId)) return { ok: true, detail: CHURNED_OFF }
       const to = emailList(cfg.to?.trim() ? render(cfg.to) : profile.notifyEmail)
       const r = await sendInternalEmail(c.accountId, to, render(cfg.subject) || 'New lead', render(cfg.body))
       return { ok: r.ok, detail: r.detail }
