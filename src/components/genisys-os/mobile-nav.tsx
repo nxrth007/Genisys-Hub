@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useEffect } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { Bell, Menu } from 'lucide-react'
+import { Bell, CircleHelp, Menu } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { MOBILE_TABS, sectionOf } from './nav'
 
@@ -15,7 +15,24 @@ import { MOBILE_TABS, sectionOf } from './nav'
 
 const badgeText = (n: number) => (n > 99 ? '99+' : String(n))
 
-export function MobileTopBar({ title, subtitle, unread, unreadHref, onMenu }: { title: string; subtitle: string | null; unread: number; unreadHref: string | null; onMenu: () => void }) {
+export function MobileTopBar({
+  title,
+  subtitle,
+  unread,
+  unreadHref,
+  helpHref,
+  onHelp,
+  onMenu,
+}: {
+  title: string
+  subtitle: string | null
+  unread: number
+  unreadHref: string | null
+  /** The help guide (the ? beside the bell). */
+  helpHref: string | null
+  onHelp: boolean
+  onMenu: () => void
+}) {
   return (
     <header className="shrink-0 border-b border-border bg-sidebar pt-[env(safe-area-inset-top)] md:hidden">
       <div className="flex h-[52px] items-center gap-0.5 px-1">
@@ -32,6 +49,16 @@ export function MobileTopBar({ title, subtitle, unread, unreadHref, onMenu }: { 
             {unread > 0 && (
               <span className="absolute right-1.5 top-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-destructive px-1 font-mono text-[10px] font-bold text-destructive-foreground">{badgeText(unread)}</span>
             )}
+          </Link>
+        )}
+        {helpHref && (
+          <Link
+            href={helpHref}
+            aria-label="Help"
+            aria-current={onHelp ? 'page' : undefined}
+            className={cn('grid h-11 w-11 shrink-0 place-items-center rounded-lg transition active:bg-foreground/[0.08]', onHelp ? 'text-primary' : 'text-foreground/80')}
+          >
+            <CircleHelp className="h-[20px] w-[20px]" strokeWidth={1.75} />
           </Link>
         )}
       </div>

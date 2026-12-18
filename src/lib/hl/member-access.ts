@@ -23,9 +23,16 @@ export const MEMBER_SECTIONS: Record<string, string[]> = {
 export const MEMBER_HOME_SECTION = 'dashboard'
 
 /**
+ * Pages under a sub-account that aren't menu sections but every login may
+ * open: the help guide (the ? in the top bar, /genisys-os/<id>/help).
+ */
+export const MEMBER_PAGES: string[] = ['help']
+
+/**
  * Where a sub-account login may go under /genisys-os, or where to send them
- * instead: /genisys-os itself (it opens their sub-account) and
- * /genisys-os/<id>/<section>[?tab=] for the sections above.
+ * instead: /genisys-os itself (it opens their sub-account),
+ * /genisys-os/<id>/<section>[?tab=] for the sections above, and the pages
+ * in MEMBER_PAGES.
  */
 export function memberPagePath(pathname: string, tab: string | null): { ok: true } | { ok: false; to: string } {
   const parts = pathname.split('/').filter(Boolean) // ['genisys-os', id?, section?, ...]
@@ -34,6 +41,7 @@ export function memberPagePath(pathname: string, tab: string | null): { ok: true
   const [, accountId, section] = parts
   if (accountId === 'agency') return { ok: false, to: '/genisys-os' }
   const home = `/genisys-os/${accountId}/${MEMBER_HOME_SECTION}`
+  if (section && parts.length === 3 && MEMBER_PAGES.includes(section)) return { ok: true }
   if (!section || parts.length > 3 || !(section in MEMBER_SECTIONS)) return { ok: false, to: home }
   const tabs = MEMBER_SECTIONS[section]
   if (tab && !tabs.includes(tab)) return { ok: false, to: `/genisys-os/${accountId}/${section}` }

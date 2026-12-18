@@ -5,7 +5,7 @@ import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigat
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { signOut } from 'next-auth/react'
-import { ArrowLeft, Bell, Building2, ChevronDown, ChevronsUpDown, EyeOff, Flame, Home, Layers, LayoutDashboard, LogOut, Phone, Pin, RefreshCcw, Search, Settings, Sparkles, Undo2 } from 'lucide-react'
+import { ArrowLeft, Bell, Building2, ChevronDown, ChevronsUpDown, CircleHelp, EyeOff, Flame, Home, Layers, LayoutDashboard, LogOut, Phone, Pin, RefreshCcw, Search, Settings, Sparkles, Undo2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { prettyPhone } from '@/lib/hl/merge'
 import { MEMBER_SECTIONS } from '@/lib/hl/member-access'
@@ -106,7 +106,9 @@ export function HellShell({ children, viewer }: { children: React.ReactNode; vie
   const base = accountId ? `/genisys-os/${accountId}` : null
   // GoHighLevel-import lists only show where an import filled them (Lead Genisys).
   const imported = !!current?.ghlLocationId
-  const title = section?.label ?? (accountId ? '' : agencyTitle(pathname))
+  // The help guide (the ? at the top right) isn't a menu section, so it names itself here.
+  const onHelp = sectionKey === 'help'
+  const title = section?.label ?? (onHelp ? 'Help' : accountId ? '' : agencyTitle(pathname))
   // The number on a contractor's home-screen icon: their conversations waiting (staff see every client, so none).
   useAppBadge(viewer.admin || !accounts.data ? null : accounts.data.accounts.reduce((n, a) => n + a.unread, 0))
 
@@ -122,6 +124,8 @@ export function HellShell({ children, viewer }: { children: React.ReactNode; vie
           subtitle={title && current ? current.name : null}
           unread={current?.unread ?? 0}
           unreadHref={base ? `${base}/conversations?filter=unread` : null}
+          helpHref={base ? `${base}/help` : null}
+          onHelp={onHelp}
           onMenu={() => setMenu(true)}
         />
         <header className="hidden h-[54px] shrink-0 items-center gap-6 border-b border-border px-5 md:flex">
@@ -144,6 +148,17 @@ export function HellShell({ children, viewer }: { children: React.ReactNode; vie
                 {!!current?.unread && (
                   <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-destructive px-1 font-mono text-[9px] font-bold text-destructive-foreground">{current.unread > 99 ? '99+' : current.unread}</span>
                 )}
+              </Link>
+            )}
+            {base && (
+              <Link
+                href={`${base}/help`}
+                aria-current={onHelp ? 'page' : undefined}
+                className={cn('grid h-8 w-8 place-items-center rounded-md transition hover:bg-muted hover:text-foreground', onHelp ? 'bg-muted text-foreground' : 'text-muted-foreground')}
+                title="Help: how to use Genisys OS"
+                aria-label="Help"
+              >
+                <CircleHelp className="h-4 w-4" />
               </Link>
             )}
           </div>

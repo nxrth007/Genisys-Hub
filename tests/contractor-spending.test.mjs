@@ -115,9 +115,12 @@ test('a contractor’s login opens only the day-to-day screens: never Settings, 
   ]) {
     assert.equal(memberAccess.memberPagePath(path, tab).ok, false, `${path}${tab ? `?tab=${tab}` : ''}`)
   }
-  for (const path of ['/genisys-os', '/genisys-os/account-a/dashboard', '/genisys-os/account-a/opportunities', '/genisys-os/account-a/conversations']) {
+  for (const path of ['/genisys-os', '/genisys-os/account-a/dashboard', '/genisys-os/account-a/opportunities', '/genisys-os/account-a/conversations', '/genisys-os/account-a/help']) {
     assert.equal(memberAccess.memberPagePath(path, null).ok, true, path)
   }
+  // The help guide opens for a login, but nothing under it or in the agency view does.
+  assert.equal(memberAccess.memberPagePath('/genisys-os/account-a/help/x', null).ok, false)
+  assert.equal(memberAccess.memberPagePath('/genisys-os/agency/help', null).ok, false)
 })
 
 // --- Every route in the Hub that can spend, whoever adds one later ---------------------------------
