@@ -28,6 +28,9 @@ export type HelpBlock =
 
 export type HelpEntry = { id: string; q: string; a: HelpBlock[]; keywords?: string }
 
+/** A short walkthrough at the top of a topic. The files are built in videos/ (see videos/README.md); keep `duration` in step when one is re-rendered. */
+export type HelpVideo = { src: string; poster?: string; duration: string; title: string }
+
 export type HelpTopic = {
   id: string
   title: string
@@ -36,8 +39,11 @@ export type HelpTopic = {
   /** The screen it's about, under /genisys-os/<id>/ (an "Open …" link). */
   path?: string
   pathLabel?: string
+  video?: HelpVideo
   entries: HelpEntry[]
 }
+
+const video = (name: string, title: string, duration: string): HelpVideo => ({ src: `/videos/genisys-os/${name}.mp4`, poster: `/videos/genisys-os/${name}.jpg`, duration, title })
 
 /** Where a client reaches the Genisys team: Alex's email (his pick, 2026-12-18); the phone is the one in Genisys's Terms of Service. */
 export const HELP_CONTACT = { email: 'alex@leadgenisys.com', phone: '+16038034828', phoneLabel: '(603) 803-4828' }
@@ -111,6 +117,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     id: 'phone-app',
+    video: video('install-app', 'Put Genisys OS on your phone', '0:44'),
     title: 'On your phone',
     icon: Smartphone,
     blurb: 'Put Genisys OS on your home screen and get notified the moment a lead reaches out.',
@@ -213,6 +220,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     id: 'conversations',
+    video: video('conversations', 'Answer a new lead', '0:32'),
     title: 'Conversations',
     icon: MessageCircle,
     path: 'conversations',
@@ -333,6 +341,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     id: 'calendars',
+    video: video('manual-appointment', 'Book an appointment yourself', '0:36'),
     title: 'Calendars',
     icon: CalendarDays,
     path: 'calendars',
@@ -425,6 +434,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     id: 'contacts',
+    video: video('contacts-pipeline', 'Contacts and your jobs board', '0:38'),
     title: 'Contacts & tasks',
     icon: Contact,
     path: 'contacts',
@@ -487,6 +497,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     id: 'opportunities',
+    video: video('contacts-pipeline', 'Contacts and your jobs board', '0:38'),
     title: 'Opportunities (your jobs)',
     icon: Network,
     path: 'opportunities',

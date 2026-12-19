@@ -3,12 +3,12 @@
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { Fragment, useMemo, useState } from 'react'
-import { ArrowRight, ChevronDown, Info, Search, TriangleAlert, X } from 'lucide-react'
+import { ArrowRight, ChevronDown, Info, Play, Search, TriangleAlert, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Card, PageHeader } from '@/components/genisys-os/ui'
 import { useHlViewer } from '@/components/genisys-os/viewer'
 import { useOrigin } from '@/components/genisys-os/bits'
-import { HELP_CONTACT, HELP_QUICK_START, HELP_TOPICS, helpEntryText, type HelpBlock, type HelpEntry, type HelpTopic } from '@/components/genisys-os/help-guide'
+import { HELP_CONTACT, HELP_QUICK_START, HELP_TOPICS, helpEntryText, type HelpBlock, type HelpEntry, type HelpTopic, type HelpVideo } from '@/components/genisys-os/help-guide'
 
 /**
  * The help guide behind the ? at the top right of Genisys OS (Alex,
@@ -201,6 +201,7 @@ function TopicCard({
             </Link>
           )}
         </div>
+        {topic.video && !searching && <VideoCard video={topic.video} />}
         <div className="divide-y divide-border-soft">
           {entries.map((e) => {
             // `open` holds the clicked ones: opened normally, folded shut while searching.
@@ -229,6 +230,31 @@ function TopicCard({
         </div>
       </Card>
     </section>
+  )
+}
+
+/** The topic's walkthrough: full width on a phone, a phone-sized player on a bigger screen. */
+function VideoCard({ video }: { video: HelpVideo }) {
+  return (
+    <div className="flex flex-col gap-2.5 border-b border-border-soft px-4 py-4 sm:px-5">
+      <p className="flex items-center gap-2 text-[13.5px] font-medium text-foreground">
+        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground">
+          <Play className="h-3 w-3 translate-x-px" fill="currentColor" />
+        </span>
+        <span className="min-w-0 flex-1">Watch: {video.title}</span>
+        <span className="shrink-0 font-mono text-[12px] text-muted-foreground">{video.duration}</span>
+      </p>
+      <video
+        controls
+        playsInline
+        preload="metadata"
+        poster={video.poster}
+        aria-label={`Video: ${video.title}`}
+        className="block aspect-[4/5] w-full max-w-[360px] rounded-xl border border-border bg-black object-contain"
+      >
+        <source src={video.src} type="video/mp4" />
+      </video>
+    </div>
   )
 }
 

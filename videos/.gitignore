@@ -1,0 +1,6 @@
+node_modules/
+# Generated on every run: narration audio, Genisys OS screen captures and raw renders.
+public/voice/
+public/capture/
+out/
+.cache/

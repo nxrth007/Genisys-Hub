@@ -1,0 +1,28 @@
+{
+  "name": "genisys-walkthrough-videos",
+  "private": true,
+  "description": "Builds the client walkthrough videos in public/videos (Remotion + FFmpeg). Kept out of the root package.json so the Hub's Render build never installs it.",
+  "type": "module",
+  "scripts": {
+    "voice": "node scripts/voice.mjs",
+    "capture": "node scripts/capture.mjs",
+    "render": "node scripts/render.mjs",
+    "render:all": "node scripts/render.mjs --all",
+    "studio": "remotion studio src/index.ts",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@remotion/bundler": "4.0.550",
+    "@remotion/cli": "4.0.550",
+    "@remotion/google-fonts": "4.0.550",
+    "@remotion/renderer": "4.0.550",
+    "playwright-core": "1.66.1",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "remotion": "4.0.550"
+  },
+  "devDependencies": {
+    "@types/react": "^19",
+    "typescript": "^5"
+  }
+}

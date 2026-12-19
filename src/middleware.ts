@@ -69,6 +69,10 @@ const PUBLIC_PATHS = [
   // account; the secret token in the URL is the access (src/lib/gbp-setup.ts).
   '/gbp-setup',
   '/api/public/gbp',
+  // The walkthrough videos and their posters (public/videos, built in videos/): the setup page above plays one to
+  // clients with no Hub account, and Genisys OS's Help plays the rest to contractor logins, who reach only /genisys-os.
+  // Only files committed there exist; no Hub data.
+  '/videos',
   // A client's read-only onboarding status page: no Hub account; the signed
   // token in the URL is the access (src/lib/tracker/token.ts).
   '/status',
