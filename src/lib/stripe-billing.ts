@@ -245,6 +245,8 @@ export type ClientSubscriptionsView = {
   unmatched: UnmatchedCustomer[]
   /** Roster clients (not archived, churned or denied) with no Stripe subscription at all. */
   clientsWithout: ClientWithoutSubscription[]
+  /** Set by the API route: the Vault has the key that pauses and cancels (stripe-subscription-actions). */
+  canChange?: boolean
 }
 
 /** Every client with every email the Hub holds for them, for the match. */

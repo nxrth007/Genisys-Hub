@@ -2,11 +2,11 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, ChevronDown, ChevronRight, CreditCard, ExternalLink, Loader2, RefreshCw } from 'lucide-react'
+import { AlertTriangle, Ban, ChevronDown, ChevronRight, CreditCard, ExternalLink, Loader2, Pause, Play, RefreshCw, Undo2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Chip } from '@/components/ui/chip'
 import { billingLabel, shortDate, stripeLink, type BillingState, type ClientBilling } from '@/lib/stripe-billing-plan'
-import type { ClientSubscriptionsView } from '@/lib/stripe-billing'
+import type { ClientSubscriptionsView, SubscriptionRow } from '@/lib/stripe-billing'
 
 /**
  * Every client's Stripe subscription on the Clients page: a chip on each row
@@ -15,8 +15,9 @@ import type { ClientSubscriptionsView } from '@/lib/stripe-billing'
  * panel with all of them (SubscriptionsPanel) — filter by where they stand,
  * the roster clients with no subscription, and the Stripe customers that match
  * no client, so nobody is lost. All of them, and the Sites page's "Stripe"
- * filter, share one read of /api/clients/subscriptions. Read-only: the Stripe
- * Dashboard is a link away for anything that changes money.
+ * filter, share one read of /api/clients/subscriptions. The panel's table can
+ * pause, resume and cancel a subscription (SubscriptionActions, POST
+ * /api/clients/subscriptions/<sub_id>); anything else is a link to Stripe.
  */
 
 export const SUBSCRIPTIONS_KEY = ['clients-subscriptions']
@@ -447,7 +448,12 @@ export function SubscriptionsPanel({ onOpenClient }: { onOpenClient: (clientId: 
             <Empty>{v.summary.total === 0 ? 'No subscriptions in Stripe yet. The first sign-up at leadgenisys.com will show here.' : 'Nothing in this group.'}</Empty>
           ) : (
             <>
-              <Table head={['Client', 'Plan', 'Status', 'Next charge / ends', 'Started', 'Stripe']}>
+              {!v.canChange && (
+                <p className="text-[12px] text-muted-foreground">
+                  Pause and Cancel need a “Stripe Billing Write Key” in the Vault — a Stripe restricted key with Subscriptions: Write (the same key win-back uses).
+                </p>
+              )}
+              <Table head={['Client', 'Plan', 'Status', 'Next charge / ends', 'Pause / cancel', 'Started', 'Stripe']}>
                 {rows.map((r) => {
                   const label = billingLabel({ state: r.state, subscription: r })
                   const when = r.state === 'trialing' ? (r.trialEnd ?? r.periodEnd) : r.state === 'canceled' ? (r.endedAt ?? r.canceledAt) : r.periodEnd
@@ -481,6 +487,9 @@ export function SubscriptionsPanel({ onOpenClient }: { onOpenClient: (clientId: 
                       <td className="whitespace-nowrap px-3 py-2 font-mono text-[12px] text-muted-foreground">
                         {when ? `${r.state === 'canceled' ? 'ended ' : r.state === 'trialing' ? 'first charge ' : r.cancelAtPeriodEnd ? 'ends ' : 'renews '}${shortDate(when)}` : '—'}
                       </td>
+                      <td className="whitespace-nowrap px-3 py-2" onClick={(e) => e.stopPropagation()}>
+                        <SubscriptionActions row={r} canChange={!!v.canChange} onChanged={() => refresh.mutateAsync()} />
+                      </td>
                       <td className="whitespace-nowrap px-3 py-2 font-mono text-[12px] text-muted-foreground">{day(r.created)}</td>
                       <td className="whitespace-nowrap px-3 py-2" onClick={(e) => e.stopPropagation()}>
                         <a href={stripeLink('subscription', r.id, opts)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
@@ -500,6 +509,109 @@ export function SubscriptionsPanel({ onOpenClient }: { onOpenClient: (clientId: 
         </div>
       )}
     </div>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Pause / cancel one subscription                                           */
+/* -------------------------------------------------------------------------- */
+
+type SubAction = 'pause' | 'resume' | 'cancel_end' | 'undo_cancel' | 'cancel_now'
+
+const actBtn = 'inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11.5px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40'
+
+function SubscriptionActions({ row, canChange, onChanged }: { row: SubscriptionRow; canChange: boolean; onChanged: () => Promise<unknown> }) {
+  const [ask, setAsk] = useState<null | 'pause' | 'cancel'>(null)
+  const [error, setError] = useState<string | null>(null)
+  const act = useMutation({
+    mutationFn: async (action: SubAction) => {
+      const res = await fetch(`/api/clients/subscriptions/${encodeURIComponent(row.id)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      })
+      const data = (await res.json().catch(() => ({}))) as { error?: string }
+      if (!res.ok) throw new Error(data.error ?? `Failed (${res.status})`)
+      await onChanged().catch(() => undefined)
+    },
+    onMutate: () => setError(null),
+    onSuccess: () => setAsk(null),
+    onError: (err) => setError(err instanceof Error ? err.message : String(err)),
+  })
+
+  if (row.state === 'canceled' || row.status === 'incomplete_expired') return <span className="text-muted-foreground/50">—</span>
+
+  const who = row.client?.name ?? row.name ?? row.email ?? 'this customer'
+  const ends = row.status === 'trialing' ? (row.trialEnd ?? row.periodEnd) : row.periodEnd
+  const off = !canChange || act.isPending
+  const why = canChange ? undefined : 'Needs a “Stripe Billing Write Key” in the Vault (Subscriptions: Write)'
+  const busy = act.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : null
+  const keep = (
+    <button type="button" disabled={act.isPending} onClick={() => setAsk(null)} className={cn(actBtn, 'border-border text-muted-foreground hover:bg-muted')}>
+      Keep
+    </button>
+  )
+
+  let body: React.ReactNode
+  if (ask === 'pause') {
+    body = (
+      <>
+        <span className="text-[11.5px] text-foreground/85">Pause billing for {who}? Nothing new is charged until you resume.</span>
+        <span className="inline-flex gap-1">
+          <button type="button" disabled={off} onClick={() => act.mutate('pause')} className={cn(actBtn, 'border-warning/50 text-warning hover:bg-warning/10')}>
+            {busy ?? <Pause className="h-3 w-3" />} Pause
+          </button>
+          {keep}
+        </span>
+      </>
+    )
+  } else if (ask === 'cancel') {
+    body = (
+      <>
+        <span className="text-[11.5px] text-foreground/85">Cancel {who}’s subscription?</span>
+        <span className="inline-flex flex-wrap gap-1">
+          {ends && (
+            <button type="button" disabled={off} onClick={() => act.mutate('cancel_end')} title="Runs until then, then ends. Can be undone before then." className={cn(actBtn, 'border-warning/50 text-warning hover:bg-warning/10')}>
+              {busy} On {shortDate(ends)}
+            </button>
+          )}
+          <button type="button" disabled={off} onClick={() => act.mutate('cancel_now')} title="Ends today. Can't be undone — they'd need a new subscription." className={cn(actBtn, 'border-destructive/50 text-destructive hover:bg-destructive/10')}>
+            {busy} Right now
+          </button>
+          {keep}
+        </span>
+      </>
+    )
+  } else {
+    body = (
+      <span className="inline-flex gap-1">
+        {row.collectionPaused ? (
+          <button type="button" disabled={off} title={why ?? 'Turn billing back on'} onClick={() => act.mutate('resume')} className={cn(actBtn, 'border-border text-foreground/85 hover:bg-muted')}>
+            {busy ?? <Play className="h-3 w-3" />} Resume
+          </button>
+        ) : (
+          <button type="button" disabled={off} title={why ?? 'Stop charging until resumed'} onClick={() => setAsk('pause')} className={cn(actBtn, 'border-border text-foreground/85 hover:bg-muted')}>
+            <Pause className="h-3 w-3" /> Pause
+          </button>
+        )}
+        {row.cancelAtPeriodEnd ? (
+          <button type="button" disabled={off} title={why ?? 'Keep the subscription going'} onClick={() => act.mutate('undo_cancel')} className={cn(actBtn, 'border-border text-foreground/85 hover:bg-muted')}>
+            {busy ?? <Undo2 className="h-3 w-3" />} Undo cancel
+          </button>
+        ) : (
+          <button type="button" disabled={off} title={why ?? 'Cancel at period end or right now'} onClick={() => setAsk('cancel')} className={cn(actBtn, 'border-destructive/40 text-destructive hover:bg-destructive/10')}>
+            <Ban className="h-3 w-3" /> Cancel
+          </button>
+        )}
+      </span>
+    )
+  }
+
+  return (
+    <span className="inline-flex max-w-[260px] flex-col items-start gap-1 whitespace-normal">
+      {body}
+      {error && <span className="text-[11px] text-destructive">{error}</span>}
+    </span>
   )
 }
 
