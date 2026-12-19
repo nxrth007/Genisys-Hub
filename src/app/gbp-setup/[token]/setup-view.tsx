@@ -7,6 +7,8 @@ import type { PublicSetup } from '@/lib/gbp-setup'
 import { cn } from '@/lib/utils'
 
 const CREATE_URL = 'https://business.google.com/create'
+/** Google's own way in to an existing listing: type the name, pick it, and Google offers Claim, or Request access when someone else has it. */
+const ADD_URL = 'https://business.google.com/add'
 /** The walkthrough (built in videos/, see videos/README.md). Keep `seconds` in step with the file when it's re-rendered. */
 const WALKTHROUGH = { src: '/videos/gbp-setup.mp4', poster: '/videos/gbp-setup.jpg', seconds: 80 }
 const STEPS = 5
@@ -327,7 +329,6 @@ function StepClaimOrNew({ setup, choice, onChoose }: { setup: PublicSetup; choic
   const claim = setup.mode === 'claim'
   const maybe = setup.mode === 'maybe'
   const one = setup.listings.length === 1
-  const mapsSearch = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(setup.businessName)}`
   return (
     <div className="flex flex-col gap-3">
       <p className="text-[14.5px] leading-relaxed text-muted-foreground">
@@ -346,7 +347,13 @@ function StepClaimOrNew({ setup, choice, onChoose }: { setup: PublicSetup; choic
         title={claim ? 'Claim your Google listing' : maybe ? (one ? 'Yes, that’s my business' : 'One of these is my business') : 'I’m already on Google Maps'}
         hint={setup.listings.length ? setup.listings.map((l) => l.name).join(' · ') : 'Find your business and claim it'}
       >
-        {setup.listings.length ? (
+        <a href={ADD_URL} target="_blank" rel="noreferrer" className={PRIMARY}>
+          Claim it on Google <ExternalLink className="h-4 w-4" />
+        </a>
+        <p className="text-[14px] leading-relaxed">
+          Sign in with your own Google account, type your business name, and pick it when Google shows it in the list. Google takes you from there, and the profile will belong to you.
+        </p>
+        {setup.listings.length > 0 && (
           <ul className="flex flex-col gap-2.5">
             {setup.listings.map((l) => (
               <li key={l.mapsUrl} className="flex flex-col gap-3 rounded-xl border border-border-soft bg-surface p-3.5">
@@ -356,22 +363,18 @@ function StepClaimOrNew({ setup, choice, onChoose }: { setup: PublicSetup; choic
                   </span>
                   {l.address && <span className="mt-0.5 block break-words pl-[22px] text-[13px] text-muted-foreground">{l.address}</span>}
                 </span>
-                <a href={l.mapsUrl} target="_blank" rel="noreferrer" className={PRIMARY}>
-                  Open on Google Maps <ExternalLink className="h-4 w-4" />
+                <a href={l.mapsUrl} target="_blank" rel="noreferrer" className={cn(SECONDARY, 'min-h-11 text-[14.5px]')}>
+                  See it on Google Maps <ExternalLink className="h-4 w-4" />
                 </a>
               </li>
             ))}
           </ul>
-        ) : (
-          <a href={mapsSearch} target="_blank" rel="noreferrer" className={PRIMARY}>
-            Search Google Maps <ExternalLink className="h-4 w-4" />
-          </a>
         )}
-        <p className="text-[14px] leading-relaxed">
-          {setup.listings.length ? 'Open it' : 'Tap your business'}, then tap <b>Claim this business</b> (it may say <b>Own this business?</b>). Sign in with your own Google account: the profile will belong to you.
+        <p className="text-[13px] leading-snug text-muted-foreground">
+          Already looking at it on Google Maps? Tap <b>Claim this business</b> (on Google Search it says <b>Own this business?</b>), then <b>Manage now</b>.
         </p>
         <p className="text-[13px] leading-snug text-muted-foreground">
-          If Google says someone else already manages it, tap Request access, then text us and we’ll help.
+          If Google says someone else already manages it, tap <b>Request access</b>, then text us and we’ll help.
           {claim && !one && ' Claim just one: once it’s yours, text us and we’ll help get the extras removed.'}
         </p>
       </ChoiceCard>
