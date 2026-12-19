@@ -17,6 +17,7 @@ import { DomainCard } from './domain-card'
 import { ClientReportCard } from './client-report-card'
 import { SiteUpdateButton } from './site-update-button'
 import { SeoWorkCard } from './seo-work-card'
+import { UploadsCard } from './uploads-card'
 import { RepoSelect, SiteLink, useRepoGuesses, type PickerClient, type RepoMatchClient } from '@/components/clients/site-repo-pickers'
 import { StripeStatus } from '@/components/clients/subscriptions-panel'
 
@@ -1117,6 +1118,9 @@ export function SiteDetailView({
       <AnswerChecksCard d={d} />
 
       <SiteBuildCard d={d} canAct={canAsk} onOpenBuilder={d.builder ? () => setBuilderOpen(true) : null} />
+
+      {/* What they attached on the onboarding form, so the build needs no trip to Clients. */}
+      <UploadsCard clientId={d.client.id} uploads={d.uploads} />
 
       <div className="grid gap-5 lg:grid-cols-[1.1fr_1fr]">
         <Card title="Details for the site">

@@ -18,6 +18,7 @@ import { SITE_STATUS_TEXT, siteDomainChoice, type SiteDomainChoice, type SiteSta
 import { readSavedPause, type SitePause } from '@/lib/hl/site-pause'
 import { gatherSite } from '@/lib/hl/site-request'
 import { readTidyLog } from '@/lib/intake-tidy'
+import { uploadZipFiles } from '@/lib/upload-zip'
 import { domainStage, hellLevelStage, personName, siteHost, siteHref, siteStatus, sortFolders, stageView, subAccountHref, tollFreeStage, type SiteStatus } from '@/lib/site-status'
 import { DOMAIN_GUARD_KEY_PREFIX } from '@/lib/seo/domain-guard-plan'
 import { GSC_CONNECT_KEY, GSC_HEALTH_KEY, connectReasons, connectedAt, googleVerdict, storedSites, type GoogleVerdict } from '@/lib/seo/google-verdict'
@@ -218,6 +219,11 @@ export type SiteDetail = {
    * the real business name, their EIN…), and when it looked. Null when it found nothing to ask.
    */
   answerChecks: { at: string; doubts: string[] } | null
+  /**
+   * What the client uploaded on their latest onboarding form (logo, photos, documents): the same
+   * intake the Clients page's Files section and its zip show, named as the zip names them.
+   */
+  uploads: { at: string; files: { url: string; name: string }[] } | null
   /** Forge's website build in Lovable (src/lib/hl/site-request.ts); null before it was ever asked. */
   build: {
     status: string
@@ -320,7 +326,7 @@ export async function getSiteDetail(clientId: string): Promise<SiteDetail | null
     prisma.clientIntake.count({ where: { clientId } }),
     c.seoSite ? prisma.appSetting.findUnique({ where: { key: `${DOMAIN_GUARD_KEY_PREFIX}${c.seoSite.id}` } }).catch(() => null) : null,
     c.seoSite ? googleInputs([c.seoSite.id]) : null,
-    prisma.clientIntake.findFirst({ where: { clientId }, orderBy: { receivedAt: 'desc' }, select: { id: true } }).catch(() => null),
+    prisma.clientIntake.findFirst({ where: { clientId }, orderBy: { receivedAt: 'desc' }, select: { id: true, receivedAt: true, files: true } }).catch(() => null),
     // What Forge would be missing, while there's no live site (one database read, nothing spent).
     c.hlAccount && !c.hlAccount.archivedAt && !c.siteUrl?.trim() ? gatherSite(clientId).catch(() => null) : null,
   ])
@@ -467,6 +473,7 @@ export async function getSiteDetail(clientId: string): Promise<SiteDetail | null
         : null,
     buildMissing: gathered?.missing ?? [],
     answerChecks: tidy && doubts.length ? { at: tidy.at, doubts } : null,
+    uploads: latestIntake ? { at: latestIntake.receivedAt.toISOString(), files: uploadZipFiles(latestIntake.files) } : null,
     build: c.hlSiteRequest
       ? {
           status: c.hlSiteRequest.status,
