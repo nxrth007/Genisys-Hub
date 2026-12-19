@@ -8,9 +8,11 @@ import {
   AppSwitch,
   GenisysPage,
   GF,
+  GM,
   GN,
   GoogleAreas,
   GoogleLocation,
+  GoogleManaged,
   GoogleName,
   GooglePeople,
   GoogleProfile,
@@ -65,6 +67,20 @@ export const GBP_SCENES: SceneDef[] = [
       { at: s.cue('Claim') + 0.4, x: 195, y: 300, zoom: 1.3 },
       lookAt(s.cue('Type') - 0.1, { x: 16, y: 96, w: 358, h: 300 }, { max: 1.9 }),
     ],
+  },
+  {
+    id: 'taken',
+    step: 'Step 1 of 5',
+    label: 'Someone else has it? Request access',
+    hold: 0.5,
+    screen: (t, s) => <GoogleManaged requested={t >= s.cue('Request') + 0.15} />,
+    taps: (s) => [{ at: s.cue('Request'), ...mid(GM.request) }],
+    marks: (s) => [
+      { from: 0.3, to: s.cue('Request') - 0.7, box: { x: 16, y: 96, w: 358, h: 74 }, tone: 'amber', radius: 12 },
+      { from: s.cue('Request') - 0.7, to: s.cue('Request') + 0.2, box: GM.request, radius: 30 },
+    ],
+    notes: (s) => [{ from: s.cue('text') - 0.1, to: s.length, point: { x: 195, y: GM.request.y + GM.request.h + 8 }, side: 'below', text: 'Or text us. We’ll sort it out.', tone: 'brand' }],
+    camera: (s) => [lookAt(0, { x: 16, y: 90, w: 358, h: 250 }, { max: 1.8 }), lookAt(s.cue('Request') - 0.6, { x: 16, y: 240, w: 358, h: 280 }, { max: 1.8 })],
   },
   {
     id: 'create',
@@ -127,6 +143,7 @@ export const GBP_SCENES: SceneDef[] = [
     ],
     notes: (s) => [
       { from: s.cue('tap') - 0.2, to: s.cue('Then') - 0.1, point: { x: 195, y: GF.no.y + GF.no.h + 6 }, side: 'below', text: 'You go to your customers? Tap No', tone: 'amber' },
+      { from: s.cue('only') - 0.1, to: s.cue('home') - 0.15, point: { x: 195, y: 420 }, side: 'below', text: 'Only towns you drive to · up to 20', tone: 'amber' },
       { from: s.cue('home') - 0.1, to: s.length, point: { x: 195, y: 420 }, side: 'below', text: '🔒 Your home address stays private', tone: 'green' },
     ],
     camera: (s) => [
@@ -199,8 +216,8 @@ export const GBP_SCENES: SceneDef[] = [
     id: 'verify',
     step: 'Step 4 of 5',
     label: 'Verify with Google',
-    screen: (t, s) => <GoogleVerify checks={c01((t - s.cue('truck')) / 0.25) + c01((t - s.cue('tools')) / 0.25) + c01((t - s.cue('you at')) / 0.25)} />,
-    camera: (s) => [lookAt(0, { x: 0, y: 90, w: 390, h: 300 }, { max: 1.6 }), lookAt(s.cue('truck') - 0.6, GV.checks, { max: 1.9 })],
+    screen: (t, s) => <GoogleVerify checks={['street', 'truck', 'tools', 'prove'].reduce((n, w) => n + c01((t - s.cue(w)) / 0.25), 0)} />,
+    camera: (s) => [lookAt(0, { x: 0, y: 90, w: 390, h: 300 }, { max: 1.6 }), lookAt(s.cue('street') - 0.6, GV.checks, { max: 1.9 })],
   },
   {
     id: 'finish',
@@ -224,6 +241,7 @@ export const GBP_SCENES: SceneDef[] = [
       { at: s.cue('Paste'), ...mid(GN.link) },
       { at: s.cue('done'), ...mid(GN.done) },
     ],
+    notes: (s) => [{ from: s.cue('Google') - 0.1, to: s.length, point: { x: 195, y: 330 }, side: 'below', text: '⏳ Google’s check can take a few days', tone: 'brand' }],
     camera: (s) => [
       lookAt(0, { x: 16, y: 240, w: 358, h: 90 }, { max: 2.0 }),
       lookAt(s.cue('Share') + 0.3, { x: 0, y: 520, w: 390, h: 230 }, { max: 1.7 }),
@@ -240,7 +258,7 @@ export const GbpSetup: React.FC<{ voice: VoiceIndex | null }> = ({ voice }) => {
       scenes={GBP_SCENES}
       timeline={timeline}
       title={TITLES['gbp-setup']}
-      kicker={`${Math.round(timeline.total / 5) * 5}-second walkthrough`}
+      kicker={`${Math.round(timeline.total)}-second walkthrough`}
       endTitle="You’re all set"
       endText="Stuck on a step? Reply to our text and we’ll help."
     />

@@ -213,6 +213,28 @@ export const GoogleName: React.FC<{ value: string; paste?: number; find?: boolea
   </GoogleFrame>
 )
 
+export const GM = { request: { x: 20, y: 452, w: 350, h: 54 }, card: { x: 20, y: 250, w: 350, h: 78 } }
+
+/** What Google shows when the listing a client picks is already managed by another account. */
+export const GoogleManaged: React.FC<{ requested?: boolean }> = ({ requested }) => (
+  <GoogleFrame next={false}>
+    <div style={{ position: 'absolute', left: 20, right: 20, top: 104, fontSize: 26, lineHeight: 1.2 }}>Someone else manages this Business Profile</div>
+    <div style={{ ...abs(GM.card), borderRadius: 12, border: `1px solid ${G.line}`, display: 'flex', alignItems: 'center', gap: 12, padding: '0 14px' }}>
+      <span style={{ width: 30, height: 30, borderRadius: 99, background: '#e8f0fe', display: 'grid', placeItems: 'center', color: G.blue, fontSize: 15 }}>📍</span>
+      <span>
+        <span style={{ display: 'block', fontSize: 16, fontWeight: 600 }}>Summit Ridge Roofing</span>
+        <span style={{ display: 'block', fontSize: 13, color: G.soft, marginTop: 2 }}>Springfield, MA</span>
+      </span>
+    </div>
+    <div style={{ position: 'absolute', left: 20, right: 20, top: 352, fontSize: 15, color: G.soft, lineHeight: 1.45 }}>
+      You can ask the current owner for access. If they don’t answer, Google can help you get it.
+    </div>
+    <div style={{ ...abs(GM.request), borderRadius: 99, background: requested ? '#e6f4ea' : G.blue, color: requested ? '#1e8e3e' : '#fff', display: 'grid', placeItems: 'center', fontSize: 16.5, fontWeight: 600 }}>
+      {requested ? '✓ Request sent' : 'Request access'}
+    </div>
+  </GoogleFrame>
+)
+
 const Radio: React.FC<{ box: Box; text: string; on: boolean }> = ({ box, text, on }) => (
   <div style={{ ...abs(box), borderRadius: 12, border: `${on ? 2 : 1}px solid ${on ? G.blue : G.line}`, background: on ? '#f0f5fe' : '#fff', display: 'flex', alignItems: 'center', gap: 14, padding: '0 16px', fontSize: 17 }}>
     <span style={{ width: 22, height: 22, borderRadius: 99, border: `2px solid ${on ? G.blue : '#747775'}`, display: 'grid', placeItems: 'center' }}>
@@ -376,7 +398,14 @@ export const GooglePeople: React.FC<{ dialog: number; email: string; open: boole
   </AbsoluteFill>
 )
 
-export const GV = { checks: { x: 16, y: 300, w: 358, h: 230 } }
+export const GV = { checks: { x: 16, y: 244, w: 358, h: 380 } }
+
+const VERIFY_CHECKS = [
+  'Where you are: a street sign or shops nearby',
+  'Your business name: truck, sign or paperwork',
+  'Your tools or equipment',
+  'Proof it’s yours: unlock your truck, or show your license',
+]
 
 export const GoogleVerify: React.FC<{ checks: number }> = ({ checks }) => (
   <AbsoluteFill style={{ background: G.bg, color: G.text, fontFamily: FONT }}>
@@ -386,12 +415,12 @@ export const GoogleVerify: React.FC<{ checks: number }> = ({ checks }) => (
       <span style={{ width: 64, height: 64, borderRadius: 18, background: G.blueSoft, display: 'grid', placeItems: 'center', fontSize: 30 }}>🎥</span>
       <span style={{ fontSize: 22, fontWeight: 600, lineHeight: 1.2 }}>Record a short video</span>
     </div>
-    <div style={{ position: 'absolute', left: 20, right: 20, top: 210, fontSize: 15.5, color: G.soft, lineHeight: 1.45 }}>One continuous clip, no cuts or edits. Show:</div>
+    <div style={{ position: 'absolute', left: 20, right: 20, top: 204, fontSize: 15.5, color: G.soft, lineHeight: 1.45 }}>One continuous clip, no cuts or edits. Show:</div>
     <div style={{ ...abs(GV.checks), display: 'flex', flexDirection: 'column', gap: 12 }}>
-      {['Your business name: truck, sign or paperwork', 'Your tools or equipment', 'You at work'].map((c, i) => {
+      {VERIFY_CHECKS.map((c, i) => {
         const on = clamp01(checks - i)
         return (
-          <div key={c} style={{ display: 'flex', gap: 14, alignItems: 'center', borderRadius: 14, border: `1.5px solid ${on > 0.5 ? '#1e8e3e' : G.line}`, background: on > 0.5 ? '#e6f4ea' : '#fff', padding: '16px 16px', fontSize: 16.5, fontWeight: 500 }}>
+          <div key={c} style={{ display: 'flex', gap: 14, alignItems: 'center', borderRadius: 14, border: `1.5px solid ${on > 0.5 ? '#1e8e3e' : G.line}`, background: on > 0.5 ? '#e6f4ea' : '#fff', padding: '14px 16px', fontSize: 16, fontWeight: 500, lineHeight: 1.3 }}>
             <span style={{ width: 28, height: 28, borderRadius: 99, flex: 'none', background: on > 0.5 ? '#1e8e3e' : '#fff', border: `2px solid ${on > 0.5 ? '#1e8e3e' : '#747775'}`, color: '#fff', display: 'grid', placeItems: 'center', fontSize: 16, fontWeight: 800, transform: `scale(${on > 0 && on < 1 ? 1.15 : 1})` }}>
               {on > 0.5 ? '✓' : ''}
             </span>
@@ -400,7 +429,7 @@ export const GoogleVerify: React.FC<{ checks: number }> = ({ checks }) => (
         )
       })}
     </div>
-    <div style={{ position: 'absolute', left: 20, right: 20, top: 560, height: 54, borderRadius: 99, background: G.blue, color: '#fff', display: 'grid', placeItems: 'center', fontSize: 17, fontWeight: 600 }}>Start recording</div>
+    <div style={{ position: 'absolute', left: 20, right: 20, top: 656, height: 54, borderRadius: 99, background: G.blue, color: '#fff', display: 'grid', placeItems: 'center', fontSize: 17, fontWeight: 600 }}>Start recording</div>
   </AbsoluteFill>
 )
 

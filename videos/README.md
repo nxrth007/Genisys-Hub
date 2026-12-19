@@ -4,7 +4,7 @@ The short videos clients watch instead of calling us. This folder builds them; o
 
 | Video | File | Shown on |
 | --- | --- | --- |
-| Google Business Profile setup (~80 s) | `public/videos/gbp-setup.mp4` | `/gbp-setup/<token>`, the top of the wizard |
+| Google Business Profile setup (~106 s) | `public/videos/gbp-setup.mp4` | `/gbp-setup/<token>`, the top of the wizard |
 | Put Genisys OS on your phone | `public/videos/genisys-os/install-app.mp4` | Genisys OS Help → On your phone |
 | Answer a new lead | `public/videos/genisys-os/conversations.mp4` | Help → Conversations |
 | Book an appointment yourself | `public/videos/genisys-os/manual-appointment.mp4` | Help → Calendars |

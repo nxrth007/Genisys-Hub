@@ -8,13 +8,14 @@ export const NARRATION = {
   'gbp-setup': [
     { id: 'intro', text: 'Setting up your Google Business Profile takes about ten minutes. Keep your Genisys page open, and follow along.' },
     { id: 'claim', text: 'First, if Google already lists your business, tap Claim it on Google. Type your business name, and pick it from the list.' },
+    { id: 'taken', text: 'If Google says someone else manages it, tap Request access. Or text us, and we’ll sort it out.' },
     { id: 'create', text: 'Not on Google yet? Tap Start a new profile, and sign in with your own Google account.' },
     { id: 'copy', text: 'Google asks a few questions. For each one, tap Copy on your Genisys page, switch to Google, and paste.' },
-    { id: 'storefront', text: 'Here’s the big one. When Google asks about a location customers can visit, tap No if you go to them. Then add the towns you serve. Your home address stays private.' },
+    { id: 'storefront', text: 'Here’s the big one. When Google asks about a location customers can visit, tap No if you go to them. Then add only the towns you really drive to, up to twenty. Your home address stays private.' },
     { id: 'manager', text: 'Next, add Genisys as a manager. On your profile, tap the three dots, then Business Profile settings, then People and access.' },
     { id: 'invite', text: 'Tap Add, paste our email, choose Manager, and tap Invite.' },
-    { id: 'verify', text: 'Google then asks you to verify, usually with a short video. In one clip, show your truck or sign, your tools, and you at work.' },
-    { id: 'finish', text: 'Last, tap Share on your profile and copy the link. Paste it on your Genisys page, and tap I’m done. That’s it. We’ll take it from here.' },
+    { id: 'verify', text: 'Google then asks you to verify, usually with a short video. Record one clip, with no cuts. Show a street sign where you are, your truck or sign, and your tools. Then prove it’s yours: unlock your truck, or show your business license.' },
+    { id: 'finish', text: 'Last, tap Share on your profile and copy the link. Paste it on your Genisys page, and tap I’m done. That’s it. Google can take a few days to check your video, so don’t worry if your profile doesn’t show up right away. We’ll take it from here.' },
   ],
   'manual-appointment': [
     { id: 'open', text: 'To book a customer in yourself, tap Calendar at the bottom of the screen.' },
