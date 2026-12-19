@@ -6,12 +6,13 @@ import { fillBrandFromSite } from './logo'
 import { logoCopyOf } from './media'
 import { fileNumberVerification } from './number-request'
 import { queueGhlRegistration } from '@/lib/ghl-number/queue'
+import { websiteForSite } from './site-website'
 
 /**
  * The site we built for a client went live (or moved to a new address): its
  * Genisys OS sub-account follows. A sub-account is made the moment the client
  * onboards, usually before their site exists, so its website starts blank
- * (or as the domain they named). Now it takes the new site, reads the site's
+ * (or as the domain they named). Now it takes the new site (./site-website.ts), reads the site's
  * privacy and terms pages for the forms and texting registration, and finds
  * the logo and brand colour there.
  */
@@ -28,11 +29,9 @@ export async function syncClientSite(clientId: string, siteUrl: string, priorSit
   const account = await prisma.hlAccount.findUnique({ where: { clientId }, select: { id: true, profile: true } })
   if (!account) return
   const p = readProfile(account.profile)
-  // A website someone typed for another address stays; a blank one, or the old site's, becomes the new site.
-  const current = host(p.website)
-  if (!current || current === host(priorSiteUrl) || current === host(siteUrl)) {
-    await prisma.hlAccount.update({ where: { id: account.id }, data: { profile: { ...p, website: siteUrl } as Prisma.InputJsonValue } })
-  }
+  // The Website is the link in the client's texts: it becomes the new site, whatever it was (a page on the site stays).
+  const website = websiteForSite(p.website, siteUrl)
+  if (website) await prisma.hlAccount.update({ where: { id: account.id }, data: { profile: { ...p, website } as Prisma.InputJsonValue } })
   await fillLegalLinksFromSite(account.id, { force: true })
   // A logo the old site gave way to the new site's; one set by hand (from elsewhere) stays.
   const copy = p.logoUrl ? await logoCopyOf(account.id, p.logoUrl) : null

@@ -68,7 +68,7 @@ import { maybeSweepWidgetSwaps } from './hl/widget-swap'
 import { maybeAdvanceA2p } from './hl/a2p'
 import { maybeSendCalendarReminders } from './hl/calendar-notify'
 import { maybeResumeImports } from './hl/ghl-import'
-import { maybeFillGoogleProfileLinks, maybeHideQuoteFormLegalLinks, maybeUpgradeClientAccounts } from './hl/accounts'
+import { maybeFillGoogleProfileLinks, maybeHideQuoteFormLegalLinks, maybeUpgradeClientAccounts, maybeWebsitesFollowSites } from './hl/accounts'
 import { maybeRenameSavedNotes } from './hl/rename-notes'
 import { maybeFixReviewWorkflows } from './hl/review-fixes'
 import { maybeFixOptoutTriggers } from './hl/optout-fixes'
@@ -638,6 +638,12 @@ export function initScheduler() {
         if (n) console.log(`[scheduler] genisys-os: ${n} sub-account(s) given their Google Business Profile link`)
       })
       .catch((err) => console.error('[scheduler] genisys-os Google profile links failed:', err))
+    // Once: each sub-account's Website (the free-quote link in its texts) becomes the site linked in Clients.
+    void maybeWebsitesFollowSites()
+      .then((n) => {
+        if (n) console.log(`[scheduler] genisys-os: ${n} sub-account(s) now link the site we built in their texts`)
+      })
+      .catch((err) => console.error('[scheduler] genisys-os websites → site failed:', err))
     // Once: existing review workflows get the 2026-11-16 fixes (Job Completed starts the request, no gift-card draw, promotions marked).
     void maybeFixReviewWorkflows()
       .then((n) => {

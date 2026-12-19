@@ -74,13 +74,20 @@ export type AutomationSource = {
 
 const clean = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim()
 
-/** "aplusconstruction.org" / "http://x.com" → "https://aplusconstruction.org/". */
+/**
+ * "aplusconstruction.org" / "http://x.com" → "https://aplusconstruction.org/".
+ * A non-answer isn't a site, even made into a domain: "none.com" was a
+ * client's onboarding domain answer and went out as the link in their texts
+ * (Mindful Construction, 2026-12-19). Nor is a bare word with no dot.
+ */
 export function siteLink(raw: string | null | undefined): string {
   const s = clean(raw)
   if (!s) return ''
   try {
     const u = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`)
-    return `https://${u.host.toLowerCase()}${u.pathname === '/' ? '/' : u.pathname}`
+    const host = u.host.toLowerCase()
+    if (!host.includes('.') || isNonAnswer(host.replace(/^www\./, '').split('.')[0])) return ''
+    return `https://${host}${u.pathname === '/' ? '/' : u.pathname}`
   } catch {
     return ''
   }

@@ -7,6 +7,8 @@ import { boardProfileChanges, type ProfileKey } from './board-sync'
 import { HlInputError } from './http'
 import { firstPhone } from './phone'
 import { knownGoogleProfileLink } from './google-profile-link'
+import { quoteLinkFor } from '@/lib/ghl-customize/copy'
+import { websiteForSite } from './site-website'
 import { PROFILE_FIELDS, type HlProfile } from './types'
 
 /**
@@ -33,6 +35,7 @@ export async function profileForClient(clientId: string): Promise<HlProfile> {
         address: true,
         ein: true,
         contactEmail: true,
+        siteUrl: true,
         intakes: { orderBy: { receivedAt: 'desc' }, take: 6, select: { customerPhone: true, businessContact: true, businessAddress: true, ein: true, businessName: true, leadEmail: true, googleProfileLink: true } },
       },
     }),
@@ -64,7 +67,8 @@ export async function profileForClient(clientId: string): Promise<HlProfile> {
     ownerFirstName: clean(inputs?.ownerFirstName),
     ownerName: clean(inputs?.ownerFullName),
     businessPhone: clean(inputs?.phone),
-    website: clean(inputs?.quoteLink),
+    // The site we built once it's linked (a board link saved earlier is usually their old site), else the board's.
+    website: clean(quoteLinkFor(client.siteUrl, clean(inputs?.quoteLink))),
     notifyPhone: ownerPhone ?? '',
     notifyEmail: emailOrBlank(inputs?.notifyEmail) || emailOrBlank(intake?.leadEmail) || emailOrBlank(client.contactEmail),
     reviewLink,
@@ -324,6 +328,43 @@ export async function maybeFillGoogleProfileLinks(): Promise<number> {
   }
   await prisma.appSetting.update({ where: { key }, data: { value: `done ${new Date().toISOString()}: ${filled} of ${accounts.length} sub-accounts given their Google Business Profile link` } })
   return filled
+}
+
+/**
+ * Once (2026-12-19): each sub-account whose client has a site linked in
+ * Clients gets that site as its Website, the free-quote link in its texts
+ * (./site-website.ts). 36 still had the domain named at onboarding, 9 of
+ * which don't load. Churned clients are left: their sites send people to
+ * free.leadgenisys.com.
+ */
+let websitesDone = false
+export async function maybeWebsitesFollowSites(): Promise<number> {
+  if (websitesDone) return 0
+  const key = 'hl.websiteFollowsSite.v1'
+  if (await prisma.appSetting.findUnique({ where: { key }, select: { id: true } })) {
+    websitesDone = true
+    return 0
+  }
+  try {
+    await prisma.appSetting.create({ data: { key, value: 'running' } })
+  } catch {
+    return 0 // another container got there first
+  }
+  websitesDone = true
+  const accounts = await prisma.hlAccount.findMany({
+    where: { archivedAt: null, client: { is: { archivedAt: null, siteUrl: { not: null }, lifecycle: { not: 'churned' } } } },
+    select: { id: true, profile: true, client: { select: { name: true, siteUrl: true } } },
+  })
+  const moved: string[] = []
+  for (const a of accounts) {
+    const p = readProfile(a.profile)
+    const website = websiteForSite(p.website, a.client?.siteUrl)
+    if (!website) continue
+    await prisma.hlAccount.update({ where: { id: a.id }, data: { profile: { ...p, website } as Prisma.InputJsonValue } })
+    moved.push(`${a.client?.name}: ${p.website?.trim() || '(blank)'} → ${website}`)
+  }
+  await prisma.appSetting.update({ where: { key }, data: { value: `done ${new Date().toISOString()}: ${moved.length} of ${accounts.length} sub-accounts now link their site\n${moved.join('\n')}` } })
+  return moved.length
 }
 
 /**
