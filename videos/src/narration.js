@@ -7,8 +7,8 @@
 export const NARRATION = {
   'gbp-setup': [
     { id: 'intro', text: 'Setting up your Google Business Profile takes about ten minutes. Keep your Genisys page open, and follow along.' },
-    { id: 'claim', text: 'First, check Google Maps. If your business is already there, tap it, then tap Claim this business.' },
-    { id: 'create', text: 'If it’s not there, tap Start a new profile, and sign in with your own Google account.' },
+    { id: 'claim', text: 'First, if Google already lists your business, tap Claim it on Google. Type your business name, and pick it from the list.' },
+    { id: 'create', text: 'Not on Google yet? Tap Start a new profile, and sign in with your own Google account.' },
     { id: 'copy', text: 'Google asks a few questions. For each one, tap Copy on your Genisys page, switch to Google, and paste.' },
     { id: 'storefront', text: 'Here’s the big one. When Google asks about a location customers can visit, tap No if you go to them. Then add the towns you serve. Your home address stays private.' },
     { id: 'manager', text: 'Next, add Genisys as a manager. On your profile, tap the three dots, then Business Profile settings, then People and access.' },

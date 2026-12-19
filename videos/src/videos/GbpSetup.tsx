@@ -19,8 +19,6 @@ import {
   GoogleVerify,
   GP,
   GV,
-  MAPS,
-  MapsScreen,
   mid,
   typed,
 } from './gbp/screens'
@@ -40,21 +38,32 @@ export const GBP_SCENES: SceneDef[] = [
   {
     id: 'claim',
     step: 'Step 1 of 5',
-    label: 'On Google Maps already? Claim it',
+    label: 'Already on Google? Claim it',
+    hold: 0.5,
     screen: (t, s) => {
-      const tapIt = s.cue('tap')
-      return <MapsScreen query={typed('Summit Ridge Roofing', t, 0.25, 26)} result={c01((t - 1.15) / 0.35)} sheet={c01((t - (tapIt + 0.2)) / 0.45)} />
+      const tType = s.cue('Type')
+      const picked = t >= s.cue('pick') + 0.2
+      return (
+        <AppSwitch
+          t={t}
+          at={s.cue('Claim') + 0.35}
+          from={<GenisysPage step={1} />}
+          to={<GoogleName find value={picked ? 'Summit Ridge Roofing' : typed('Summit Ridge', t, tType + 0.1, 14)} suggest={picked ? 0 : c01((t - (tType + 0.75)) / 0.3)} />}
+        />
+      )
     },
     taps: (s) => [
-      { at: s.cue('tap'), ...mid(MAPS.result) },
-      { at: s.cue('Claim'), ...mid(MAPS.claim) },
+      { at: s.cue('Claim'), ...mid(GN.claimButton) },
+      { at: s.cue('pick'), ...mid(GF.suggest) },
     ],
-    marks: (s) => [{ from: s.cue('Claim') - 0.7, to: s.length, box: MAPS.claim, radius: 16 }],
+    marks: (s) => [
+      { from: 0.2, to: s.cue('Claim') + 0.3, box: GN.claimCard, radius: 18 },
+      { from: s.cue('pick') - 0.7, to: s.cue('pick') + 0.2, box: GF.suggest, radius: 12 },
+    ],
     camera: (s) => [
-      lookAt(0, MAPS.search, { max: 1.7, dur: 0.6 }),
-      lookAt(s.cue('tap') - 0.9, { x: 0, y: 560, w: 390, h: 200 }, { max: 1.8 }),
-      { at: s.cue('tap') + 0.35, x: 195, y: 520, zoom: 1.25 },
-      lookAt(s.cue('Claim') - 0.9, { x: 10, y: 560, w: 370, h: 150 }, { max: 2.2 }),
+      lookAt(0, { x: 16, y: 210, w: 358, h: 170 }, { max: 2.1 }),
+      { at: s.cue('Claim') + 0.4, x: 195, y: 300, zoom: 1.3 },
+      lookAt(s.cue('Type') - 0.1, { x: 16, y: 96, w: 358, h: 300 }, { max: 1.9 }),
     ],
   },
   {

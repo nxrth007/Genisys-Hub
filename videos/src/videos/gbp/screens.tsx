@@ -27,6 +27,7 @@ export const typed = (text: string, t: number, from: number, cps = 22) => text.s
 
 export const GN = {
   claimCard: { x: 16, y: 224, w: 358, h: 136 },
+  claimButton: { x: 32, y: 304, w: 326, h: 44 },
   newCard: { x: 16, y: 374, w: 358, h: 150 },
   newButton: { x: 32, y: 464, w: 326, h: 44 },
   row: (i: number): Box => ({ x: 16, y: 224 + i * 106, w: 358, h: 94 }),
@@ -87,9 +88,9 @@ export const GenisysPage: React.FC<{ step: 1 | 2 | 3 | 5; copied?: number | 'ema
       <>
         <div style={{ ...abs(GN.claimCard), borderRadius: 16, background: N.card, border: `1px solid ${N.line}`, padding: 16 }}>
           <div style={{ fontSize: 16.5, fontWeight: 650 }}>📍 Google already lists us</div>
-          <div style={{ fontSize: 13.5, color: N.soft, marginTop: 6, lineHeight: 1.4 }}>Open your listing on Google Maps and tap Claim this business.</div>
-          <div style={{ marginTop: 12, height: 40, borderRadius: 11, border: `1px solid #343944`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14.5, fontWeight: 650 }}>Open Google Maps ↗</div>
+          <div style={{ fontSize: 13.5, color: N.soft, marginTop: 6, lineHeight: 1.4 }}>Type your business name on Google and pick it from the list.</div>
         </div>
+        <div style={{ ...abs(GN.claimButton), borderRadius: 11, background: N.green, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 15, fontWeight: 700 }}>Claim it on Google ↗</div>
         <div style={{ ...abs(GN.newCard), borderRadius: 16, background: N.card, border: `1px solid ${N.line}`, padding: 16 }}>
           <div style={{ fontSize: 16.5, fontWeight: 650 }}>✨ We’re not on Google yet</div>
           <div style={{ fontSize: 13.5, color: N.soft, marginTop: 6, lineHeight: 1.4 }}>Start a new profile, signed in with your own Google account. It will belong to you.</div>
@@ -153,80 +154,6 @@ export const GenisysPage: React.FC<{ step: 1 | 2 | 3 | 5; copied?: number | 'ema
 )
 
 // ---------------------------------------------------------------------------------------------------------------
-// Google Maps
-// ---------------------------------------------------------------------------------------------------------------
-
-export const MAPS = {
-  search: { x: 14, y: 56, w: 362, h: 50 },
-  result: { x: 16, y: 620, w: 358, h: 92 },
-  claim: { x: 20, y: 640, w: 350, h: 52 },
-}
-
-const MapBackdrop: React.FC = () => (
-  <AbsoluteFill style={{ background: '#eef0ec', overflow: 'hidden' }}>
-    <div style={{ position: 'absolute', left: -40, top: 380, width: 520, height: 120, background: '#aadaff', transform: 'rotate(-8deg)' }} />
-    <div style={{ position: 'absolute', left: 230, top: 140, width: 190, height: 150, borderRadius: 24, background: '#c8e6c9' }} />
-    {[
-      [0, 220, 470, 14, -12],
-      [-20, 300, 470, 10, 18],
-      [140, 0, 14, 900, 6],
-      [290, 0, 10, 900, -4],
-      [0, 540, 470, 12, 4],
-      [40, 0, 9, 900, 28],
-    ].map(([x, y, w, h, r], i) => (
-      <div key={i} style={{ position: 'absolute', left: x, top: y, width: w, height: h, background: '#fff', boxShadow: '0 0 0 1px #dfe3e8', transform: `rotate(${r}deg)` }} />
-    ))}
-  </AbsoluteFill>
-)
-
-export const MapsScreen: React.FC<{ query: string; result: number; sheet: number }> = ({ query, result, sheet }) => {
-  // sheet: 0 = the result peeking at the bottom, 1 = the listing pulled up.
-  const sheetTop = 600 - sheet * 330
-  return (
-    <AbsoluteFill style={{ fontFamily: FONT, color: G.text }}>
-      <MapBackdrop />
-      <StatusBar />
-      <div style={{ ...abs(MAPS.search), borderRadius: 99, background: '#fff', boxShadow: '0 2px 10px rgba(0,0,0,0.18)', display: 'flex', alignItems: 'center', gap: 10, padding: '0 18px', fontSize: 16.5 }}>
-        <span style={{ fontSize: 18, color: G.soft }}>⌕</span>
-        <span style={{ color: query ? G.text : G.soft }}>{query || 'Search here'}</span>
-      </div>
-      {result > 0 && (
-        <div style={{ position: 'absolute', left: 178, top: 300 - (1 - result) * 20, opacity: result, width: 34, height: 34, borderRadius: '50% 50% 50% 0', transform: 'rotate(-45deg)', background: '#ea4335', boxShadow: '0 3px 8px rgba(0,0,0,0.3)' }} />
-      )}
-      {result > 0 && (
-        <div style={{ position: 'absolute', left: 0, right: 0, top: sheetTop + (1 - result) * 260, bottom: 0, background: '#fff', borderRadius: '22px 22px 0 0', boxShadow: '0 -4px 18px rgba(0,0,0,0.16)', padding: '10px 20px' }}>
-          <div style={{ width: 40, height: 5, borderRadius: 9, background: G.line, margin: '0 auto 14px' }} />
-          <div style={{ fontSize: 22, fontWeight: 650 }}>Summit Ridge Roofing</div>
-          <div style={{ fontSize: 14.5, color: G.soft, marginTop: 4 }}>Roofing contractor · Springfield, MA</div>
-          <div style={{ fontSize: 14.5, color: '#188038', marginTop: 4 }}>Open · Closes 6 PM</div>
-          {sheet > 0.5 && (
-            <div style={{ opacity: clamp01((sheet - 0.5) * 2) }}>
-              <div style={{ display: 'flex', gap: 10, marginTop: 18 }}>
-                {['Directions', 'Call', 'Save', 'Share'].map((a, i) => (
-                  <div key={a} style={{ flex: 1, textAlign: 'center' }}>
-                    <div style={{ height: 40, borderRadius: 99, background: i === 0 ? G.blue : G.blueSoft, color: i === 0 ? '#fff' : G.blue, display: 'grid', placeItems: 'center', fontSize: 13, fontWeight: 600 }}>{a}</div>
-                  </div>
-                ))}
-              </div>
-              <div style={{ borderTop: `1px solid ${G.line}`, margin: '20px -20px 0', padding: '16px 20px 0', fontSize: 15, color: G.text, lineHeight: 2 }}>
-                <div>📞 (617) 555-0142</div>
-                <div>🕘 Mon–Fri 8 AM–6 PM</div>
-              </div>
-              <div style={{ position: 'absolute', left: 20, right: 20, top: 640 - sheetTop - 42, fontSize: 14, color: G.soft }}>Own this business?</div>
-            </div>
-          )}
-        </div>
-      )}
-      {sheet > 0.5 && (
-        <div style={{ ...abs(MAPS.claim), opacity: clamp01((sheet - 0.5) * 2), borderRadius: 12, border: `1.5px solid ${G.line}`, background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, fontWeight: 650, color: G.blue }}>
-          Claim this business
-        </div>
-      )}
-    </AbsoluteFill>
-  )
-}
-
-// ---------------------------------------------------------------------------------------------------------------
 // Google's setup questions
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -239,6 +166,7 @@ export const GF = {
   next: { x: 262, y: 768, w: 108, h: 48 },
   areaInput: { x: 20, y: 214, w: 350, h: 58 },
   chips: { x: 20, y: 290, w: 350, h: 120 },
+  suggest: { x: 20, y: 314, w: 350, h: 66 },
 }
 
 const GoogleFrame: React.FC<{ children: React.ReactNode; next?: boolean }> = ({ children, next = true }) => (
@@ -264,11 +192,21 @@ const Field: React.FC<{ box: Box; label: string; value: string; focus?: boolean 
   </div>
 )
 
-export const GoogleName: React.FC<{ value: string; paste?: number }> = ({ value, paste = 0 }) => (
-  <GoogleFrame>
-    <div style={{ position: 'absolute', left: 20, right: 20, top: 104, fontSize: 26, lineHeight: 1.2 }}>Start building your Business Profile</div>
-    <div style={{ position: 'absolute', left: 20, right: 20, top: 172, fontSize: 14.5, color: G.soft }}>This will help customers find you on Search and Maps.</div>
+/** Google's business name question. `find` is the claim route (business.google.com/add); `suggest` fades in its match under the field. */
+export const GoogleName: React.FC<{ value: string; paste?: number; find?: boolean; suggest?: number }> = ({ value, paste = 0, find, suggest = 0 }) => (
+  <GoogleFrame next={!find}>
+    <div style={{ position: 'absolute', left: 20, right: 20, top: 104, fontSize: 26, lineHeight: 1.2 }}>{find ? 'Find and manage your business' : 'Start building your Business Profile'}</div>
+    <div style={{ position: 'absolute', left: 20, right: 20, top: 172, fontSize: 14.5, color: G.soft }}>{find ? 'Choose your business, or add it to Google.' : 'This will help customers find you on Search and Maps.'}</div>
     <Field box={GF.input} label="Business name" value={value} focus />
+    {suggest > 0 && (
+      <div style={{ ...abs(GF.suggest), opacity: suggest, transform: `translateY(${(1 - suggest) * -6}px)`, borderRadius: 10, background: '#fff', boxShadow: '0 4px 16px rgba(0,0,0,0.16)', display: 'flex', alignItems: 'center', gap: 12, padding: '0 14px' }}>
+        <span style={{ width: 30, height: 30, borderRadius: 99, background: '#e8f0fe', display: 'grid', placeItems: 'center', color: G.blue, fontSize: 15 }}>📍</span>
+        <span>
+          <span style={{ display: 'block', fontSize: 16, fontWeight: 600 }}>Summit Ridge Roofing</span>
+          <span style={{ display: 'block', fontSize: 13, color: G.soft, marginTop: 2 }}>Springfield, MA</span>
+        </span>
+      </div>
+    )}
     {paste > 0 && (
       <div style={{ ...abs(GF.paste), opacity: paste, borderRadius: 10, background: '#2b2b2b', color: '#fff', display: 'grid', placeItems: 'center', fontSize: 15, fontWeight: 600, boxShadow: '0 4px 12px rgba(0,0,0,0.3)' }}>Paste</div>
     )}
