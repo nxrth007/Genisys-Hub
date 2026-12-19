@@ -450,7 +450,7 @@ export function SubscriptionsPanel({ onOpenClient }: { onOpenClient: (clientId: 
             <>
               {!v.canChange && (
                 <p className="text-[12px] text-muted-foreground">
-                  Pause and Cancel need a “Stripe Billing Write Key” in the Vault — a Stripe restricted key with Subscriptions: Write (the same key win-back uses).
+                  Pause and Cancel are locked: the Hub’s Stripe key (“Stripe Official Restricted”) doesn’t have Subscriptions: Write yet. Turn it on for that key in Stripe, then reload this page.
                 </p>
               )}
               <Table head={['Client', 'Plan', 'Status', 'Next charge / ends', 'Pause / cancel', 'Started', 'Stripe']}>
@@ -544,7 +544,7 @@ function SubscriptionActions({ row, canChange, onChanged }: { row: SubscriptionR
   const who = row.client?.name ?? row.name ?? row.email ?? 'this customer'
   const ends = row.status === 'trialing' ? (row.trialEnd ?? row.periodEnd) : row.periodEnd
   const off = !canChange || act.isPending
-  const why = canChange ? undefined : 'Needs a “Stripe Billing Write Key” in the Vault (Subscriptions: Write)'
+  const why = canChange ? undefined : 'The Hub’s Stripe key needs Subscriptions: Write in Stripe'
   const busy = act.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : null
   const keep = (
     <button type="button" disabled={act.isPending} onClick={() => setAsk(null)} className={cn(actBtn, 'border-border text-muted-foreground hover:bg-muted')}>

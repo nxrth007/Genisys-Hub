@@ -1,8 +1,11 @@
 /**
  * Pause, resume and cancel a Stripe subscription from the Clients page's
- * subscriptions table. The read side (stripe-billing.ts) stays read-only;
- * these writes use the same Vault entry win-back uses, "Stripe Billing Write
- * Key" (a restricted key with Subscriptions: Write), so one key unlocks both.
+ * subscriptions table. The read side (stripe-billing.ts) stays read-only.
+ *
+ * The key: a "Stripe Billing Write Key" in the Vault when there is one (the
+ * entry win-back uses), else the Hub's own Stripe key ("Stripe Official
+ * Restricted"), which Alex gave Subscriptions: Write in Stripe on 2026-12-19.
+ * The buttons unlock only once Stripe confirms the key may write subscriptions.
  *
  *   pause         collection paused (pause_collection[behavior]=void): new
  *                 invoices are voided, nothing is charged, until resumed.
@@ -12,11 +15,15 @@
  *   undo_cancel   takes that back.
  *   cancel_now    cancels today (DELETE), no proration, no final invoice.
  */
-import { firstSecret } from '@/lib/stripe-onboarding'
+import { createHash } from 'node:crypto'
+import { firstSecret, STRIPE_KEY_ENTRIES } from '@/lib/stripe-onboarding'
 import { invalidateBillingSnapshot } from '@/lib/stripe-billing'
 import { WINBACK_WRITE_KEY_ENTRIES } from '@/lib/winback/engine'
 
+/** A key of its own for writes, when the Vault has one (win-back's). */
 export const SUBSCRIPTION_WRITE_KEY_ENTRIES = WINBACK_WRITE_KEY_ENTRIES
+/** Else the Hub's main Stripe key, once it has Subscriptions: Write. Win-back never falls back to it. */
+export const SUBSCRIPTION_FALLBACK_KEY_ENTRIES = STRIPE_KEY_ENTRIES
 export const SUBSCRIPTION_ACTIONS = ['pause', 'resume', 'cancel_end', 'undo_cancel', 'cancel_now'] as const
 export type SubscriptionAction = (typeof SUBSCRIPTION_ACTIONS)[number]
 
@@ -26,16 +33,55 @@ export const isSubscriptionId = (v: unknown): v is string => typeof v === 'strin
 const STRIPE = 'https://api.stripe.com/v1'
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v)
+type Key = { name: string; value: string }
+
+/** The key to pause and cancel with: the write key when the Vault has one, else the main Stripe key (null when neither). */
+async function subscriptionKey(): Promise<Key | null> {
+  return (await firstSecret(SUBSCRIPTION_WRITE_KEY_ENTRIES)) ?? (await firstSecret(SUBSCRIPTION_FALLBACK_KEY_ENTRIES))
+}
+
+const PROBE_TTL_MS = 60_000
+let probe: { at: number; fingerprint: string; ok: boolean } | null = null
+
+/**
+ * Has this key got Subscriptions: Write? Asks Stripe to update a subscription
+ * that can't exist: a key without the permission is refused (403) before the
+ * lookup, a key with it gets "no such subscription" (404). Nothing changes.
+ * Kept a minute; a Stripe hiccup isn't kept and reads as "not yet".
+ */
+async function canWriteSubscriptions(key: Key): Promise<boolean> {
+  const fingerprint = createHash('sha256').update(key.value).digest('hex')
+  if (probe && probe.fingerprint === fingerprint && Date.now() - probe.at < PROBE_TTL_MS) return probe.ok
+  try {
+    const res = await fetch(`${STRIPE}/subscriptions/sub_HubWriteCheck000000`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key.value}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: '',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(10_000),
+    })
+    await res.arrayBuffer().catch(() => null)
+    if (res.status === 404 || res.status === 400) probe = { at: Date.now(), fingerprint, ok: true }
+    else if (res.status === 401 || res.status === 403) probe = { at: Date.now(), fingerprint, ok: false }
+    else return false
+    return probe.ok
+  } catch {
+    return false
+  }
+}
 
 export async function canChangeSubscriptions(): Promise<boolean> {
-  return !!(await firstSecret(SUBSCRIPTION_WRITE_KEY_ENTRIES))
+  const own = await firstSecret(SUBSCRIPTION_WRITE_KEY_ENTRIES)
+  if (own) return true
+  const main = await firstSecret(SUBSCRIPTION_FALLBACK_KEY_ENTRIES)
+  return !!main && (await canWriteSubscriptions(main))
 }
 
 export type SubscriptionActionResult = { ok: true; status: string } | { ok: false; httpStatus: number; error: string }
 
 export async function changeSubscription(id: string, action: SubscriptionAction): Promise<SubscriptionActionResult> {
-  const key = await firstSecret(SUBSCRIPTION_WRITE_KEY_ENTRIES)
-  if (!key) return { ok: false, httpStatus: 409, error: `Add a "${SUBSCRIPTION_WRITE_KEY_ENTRIES[0]}" to the Vault (a Stripe restricted key with Subscriptions: Write) to pause or cancel from here.` }
+  const key = await subscriptionKey()
+  if (!key) return { ok: false, httpStatus: 409, error: `The Vault has no Stripe key ("${SUBSCRIPTION_FALLBACK_KEY_ENTRIES[0]}"), so nothing can be paused or cancelled from here.` }
 
   const path = `/subscriptions/${encodeURIComponent(id)}`
   let method: 'POST' | 'DELETE' = 'POST'
@@ -61,7 +107,7 @@ export async function changeSubscription(id: string, action: SubscriptionAction)
     if (!res.ok) {
       const msg = isObj(data) && isObj(data.error) && typeof data.error.message === 'string' ? data.error.message.slice(0, 300) : `Stripe answered ${res.status}`
       const denied = res.status === 401 || res.status === 403
-      return { ok: false, httpStatus: denied ? 403 : 502, error: denied ? `The "${key.name}" key isn't allowed to change subscriptions — it needs Subscriptions: Write. (${msg})` : msg }
+      return { ok: false, httpStatus: denied ? 403 : 502, error: denied ? `The "${key.name}" key isn't allowed to change subscriptions — give it Subscriptions: Write in Stripe. (${msg})` : msg }
     }
     invalidateBillingSnapshot()
     return { ok: true, status: isObj(data) && typeof data.status === 'string' ? data.status : 'unknown' }

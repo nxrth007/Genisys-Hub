@@ -15,7 +15,7 @@ import { canChangeSubscriptions } from '@/lib/stripe-subscription-actions'
  *
  * Read from Stripe at most every two minutes; ?refresh=1 asks again now.
  * Staff only (admin + member). Read-only: nothing here changes anything in
- * Stripe (pause/cancel is POST ./<sub_id>; canChange says whether its key is in). Money totals (MRR, balances) stay on the Payments page.
+ * Stripe (pausing and cancelling are POST ./<sub_id>; canChange says whether a key that may write subscriptions is in). Money totals (MRR, balances) stay on the Payments page.
  */
 
 export const dynamic = 'force-dynamic'

@@ -291,7 +291,14 @@ const READ_ONLY_FILES = [
 
 test('the subscription tracking only reads from Stripe: no POST, no refunds, no cancellations, no edits', () => {
   for (const file of READ_ONLY_FILES) {
-    const source = readFileSync(join(root, file), 'utf8')
+    let source = readFileSync(join(root, file), 'utf8')
+    if (file === 'src/components/clients/subscriptions-panel.tsx') {
+      // Its one write is Pause/Cancel, a POST to the Hub's own route (stripe-subscription-actions does the Stripe call); never Stripe itself.
+      assert.ok(!/api\.stripe\.com/i.test(source), 'the subscriptions panel never calls Stripe directly')
+      const posts = source.match(/fetch\(`\/api\/clients\/subscriptions\/\$\{encodeURIComponent\(row\.id\)\}`,\s*\{\s*method:\s*'POST'/g) ?? []
+      assert.equal(posts.length, 1, 'the panel POSTs only to /api/clients/subscriptions/<sub_id>')
+      source = source.replace(posts[0], '')
+    }
     assert.ok(!/method:\s*['"`](POST|DELETE|PUT|PATCH)/i.test(source), `${file} sends a write to Stripe`)
     assert.ok(!/\/v1\/(refunds|invoiceitems)|\/refunds|\/cancel\b|\bdelete\(/i.test(source), `${file} touches a Stripe write path`)
     assert.ok(!/stripe\.com\/v1\/.*\bcreate\b/i.test(source), `${file} creates something in Stripe`)

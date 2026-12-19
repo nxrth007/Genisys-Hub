@@ -5,8 +5,9 @@
  * form's question) and /api/webhooks/stripe (Stripe's news).
  *
  * The Stripe key is a restricted key (Checkout Sessions, Customers and
- * Subscriptions: read) Alex made on 2026-11-17, so the Hub can look but never
- * charge or refund here. The Payments page and the Clients page's subscriptions
+ * Subscriptions: read) Alex made on 2026-11-17; nothing in this file charges
+ * or refunds. Since 2026-12-19 it also has Subscriptions: Write, which only
+ * the Clients page's Pause/Cancel use (stripe-subscription-actions.ts). The Payments page and the Clients page's subscriptions
  * read the same account through src/lib/stripe-billing.ts (its own read-only
  * "Stripe Official Payments Key" when the Vault has one, else this key).
  */

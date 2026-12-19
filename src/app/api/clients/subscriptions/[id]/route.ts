@@ -9,7 +9,8 @@ import { changeSubscription, isSubscriptionAction, isSubscriptionId } from '@/li
  * Pause, resume or cancel one Stripe subscription from the Clients page's
  * subscriptions table. action: pause | resume | cancel_end | undo_cancel |
  * cancel_now (see lib/stripe-subscription-actions). Staff only (admin +
- * member). Needs the "Stripe Billing Write Key" in the Vault.
+ * member). Uses the "Stripe Billing Write Key" when the Vault has one, else
+ * the Hub's Stripe key (it needs Subscriptions: Write).
  */
 
 export const dynamic = 'force-dynamic'
