@@ -584,3 +584,14 @@ export async function gscSummary(property: string, now: Date): Promise<GscSummar
     return { ...empty, error: err instanceof Error ? err.message : String(err) }
   }
 }
+
+/**
+ * One property's last 28 days for the all-sites view (portfolio.ts): totals, the 28 days
+ * before, and every US query×page pair. Lighter than gscSummary (no 90-day fallback, no page
+ * trends) so a sweep over every site stays quick. Throws on a Google error.
+ */
+export async function gscSnapshot(property: string, now: Date): Promise<{ range: Range; totals: GscSummary['totals']; prior: GscSummary['totals']; pairs: GscRow[] }> {
+  const { range, priorRange } = gscWindows(now)
+  const [current, previous, pairs] = await Promise.all([query(property, range, []), query(property, priorRange, []), queryAllPairs(property, range)])
+  return { range, totals: totalsOf(current), prior: totalsOf(previous), pairs }
+}

@@ -171,17 +171,22 @@ export function SeoDashboard({ gscNotice }: { gscNotice?: GscNotice }) {
         subtitle="Each week the engine crawls every client site, audits it, plans the week, writes the posts and ships them through the site’s repo."
         breadcrumbs={[{ label: 'Genisys' }, { label: 'SEO' }]}
         actions={
-          <button
-            type="button"
-            className={btnPrimary}
-            disabled={!data}
-            onClick={() => {
-              setNotice(null)
-              setAdding(true)
-            }}
-          >
-            <Plus className="h-4 w-4" /> Add site
-          </button>
+          <div className="flex gap-2">
+            <Link href="/seo/all" className={btnSecondary}>
+              All sites
+            </Link>
+            <button
+              type="button"
+              className={btnPrimary}
+              disabled={!data}
+              onClick={() => {
+                setNotice(null)
+                setAdding(true)
+              }}
+            >
+              <Plus className="h-4 w-4" /> Add site
+            </button>
+          </div>
         }
       />
 
