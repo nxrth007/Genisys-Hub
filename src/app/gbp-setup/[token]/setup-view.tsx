@@ -136,7 +136,7 @@ export function SetupView({ token, setup }: { token: string; setup: PublicSetup 
     return list
   }, [setup.fields])
 
-  const fallback = useMemo<Progress>(() => ({ step: setup.done ? STEPS : 1, part: 0, choice: claim ? 'claim' : maybe ? null : 'new', all: false }), [setup.done, claim, maybe])
+  const fallback = useMemo<Progress>(() => ({ step: setup.done ? STEPS : 1, part: 0, choice: claim || maybe ? 'claim' : 'new', all: false }), [setup.done, claim, maybe])
   const [progress, save] = useProgress(token, fallback)
   const step = progress.step
   const part = Math.min(progress.part, Math.max(0, parts.length - 1))
