@@ -307,7 +307,8 @@ export async function lovableMcpStatus(): Promise<LovableMcpStatus> {
 
 const g = globalThis as unknown as { __lovableRefresh?: Promise<string> | null }
 
-async function accessToken(): Promise<string> {
+/** Exported for tests only; everything else goes through the Lovable calls below. */
+export async function accessToken(): Promise<string> {
   const conn = await readSecret<Connection>(CONNECTION_KEY)
   if (!conn) throw new LovableMcpError('Lovable isn’t connected.', true)
   if (conn.broken) throw new LovableMcpError(`The Lovable sign-in stopped working (${conn.broken}). Connect again.`, true)
@@ -322,7 +323,44 @@ async function accessToken(): Promise<string> {
   return g.__lovableRefresh
 }
 
-async function refresh(conn: Connection): Promise<string> {
+/** Test hook: how long refresh() waits between looks for another copy's renewal. */
+export const refreshTiming = { retries: 4, waitMs: 1500 }
+
+/**
+ * After Lovable refused our refresh token: did another copy of the Hub renew the sign-in with
+ * that same token a moment earlier? During a Render deploy the old and new instance run side by
+ * side, and the in-process lock above can't see across them: both refresh with the same token,
+ * Lovable takes the first and answers the second "refresh token was already used". The winner's
+ * new sign-in reaches the database a moment later, so look a few times before giving up.
+ */
+async function renewedElsewhere(used: string): Promise<Connection | null> {
+  for (let i = 0; i < refreshTiming.retries; i++) {
+    const stored = await readSecret<Connection>(CONNECTION_KEY)
+    if (!stored) return null
+    if (stored.refreshToken !== used && !stored.broken) return stored
+    if (stored.broken) return null
+    await new Promise((r) => setTimeout(r, refreshTiming.waitMs))
+  }
+  return null
+}
+
+/**
+ * Mark the sign-in broken, but only while the database still holds the refresh token that was
+ * refused: never write "broken" over a newer sign-in another copy has just saved (that is what
+ * lost the 2026-12-21 sign-in), nor over a reconnect made meanwhile.
+ */
+async function markBroken(used: string, why: string): Promise<void> {
+  const row = await prisma.appSetting.findUnique({ where: { key: CONNECTION_KEY } })
+  if (!row) return
+  const stored = await readSecret<Connection>(CONNECTION_KEY)
+  if (!stored || stored.refreshToken !== used) return
+  const { ciphertext, nonce } = encryptSecret(JSON.stringify({ ...stored, broken: why }))
+  const value = JSON.stringify({ c: Buffer.from(ciphertext).toString('base64'), n: Buffer.from(nonce).toString('base64') })
+  // Compare-and-set on the row we read: a write that landed in between wins.
+  await prisma.appSetting.updateMany({ where: { key: CONNECTION_KEY, value: row.value }, data: { value } })
+}
+
+async function refresh(conn: Connection, retried = false): Promise<string> {
   if (!conn.refreshToken) {
     await writeSecret(CONNECTION_KEY, { ...conn, broken: 'Lovable issued no refresh token' })
     throw new LovableMcpError('The Lovable sign-in expired and can’t be renewed. Connect again.', true)
@@ -337,7 +375,12 @@ async function refresh(conn: Connection): Promise<string> {
   if (tok.status >= 400 && tok.status < 500) {
     // Refused outright (revoked, expired, rotated elsewhere): only a new login fixes it.
     const why = oauthMessage(tok.data, `HTTP ${tok.status}`)
-    await writeSecret(CONNECTION_KEY, { ...conn, broken: why })
+    const newer = await renewedElsewhere(conn.refreshToken)
+    if (newer) {
+      if (newer.expiresAt - Date.now() > 60_000) return newer.accessToken
+      if (!retried) return refresh(newer, true)
+    }
+    await markBroken(conn.refreshToken, why)
     throw new LovableMcpError(`The Lovable sign-in was refused (${why}). Connect again.`, true)
   }
   if (!fresh) throw new LovableMcpError(`Lovable’s sign-in service didn’t answer (HTTP ${tok.status}). Will try again.`)
