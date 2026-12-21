@@ -77,7 +77,7 @@ const feedKey = (recordId: string) => `${PHOTO_TEXT_KIND}:${recordId}`
 // ---------------------------------------------------------------------------
 
 /** Each live client sub-account with the phones its owner texts from, and the phones that are never an owner's. */
-async function phoneOwners(): Promise<{ owners: PhoneOwner[]; notOwner: string[] }> {
+export async function phoneOwners(): Promise<{ owners: PhoneOwner[]; notOwner: string[] }> {
   const [accounts, numbers, config] = await Promise.all([
     prisma.hlAccount.findMany({
       where: { archivedAt: null, client: { is: { archivedAt: null, lifecycle: { notIn: GONE } } } },

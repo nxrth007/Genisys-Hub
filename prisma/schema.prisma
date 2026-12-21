@@ -796,6 +796,9 @@ model Client {
 
   /// Win-back sequences run after a failed trial-end charge (src/lib/winback).
   winbackCampaigns        WinbackCampaign[]
+
+  /// Website changes the client asked for, on Sites → Changes Board (src/lib/site-changes).
+  siteChangeTickets       SiteChangeTicket[]
 }
 
 // -----------------------------------------------------------------------------
@@ -3881,4 +3884,58 @@ model PendingBuild {
   updatedAt    DateTime  @updatedAt
 
   @@index([status, receivedAt])
+}
+
+/// A change a client asked for on their website: one card on Sites → Changes Board
+/// (src/lib/site-changes). The daily scan writes them from alex@leadgenisys.com's email and the
+/// texts clients send to Lead Genisys's GHL line; staff can add one by hand.
+model SiteChangeTicket {
+  id          String    @id @default(cuid())
+  /// Shown as #1, #2...: the database gives the next one and never reuses one.
+  number      Int       @unique @default(autoincrement())
+  /// Whose site. Null when the scan couldn't tell who sent it (see clientGuess).
+  clientId    String?
+  client      Client?   @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  /// new | todo | working | review | done | parked (src/lib/site-changes/plan.ts)
+  status      String    @default("new")
+  /// Why it was parked: needs_info | not_a_change | duplicate | other.
+  parkReason  String?
+  /// One line: what to change.
+  summary     String
+  /// Everything needed to make the change: wording, numbers, which photo.
+  details     String    @db.Text
+  /// Which page: Home, About, Services, Gallery, Contact, Whole site...
+  page        String?
+  /// text | photos | contact_info | services | hours | business_name | design | new_page | remove | legal | domain | form_or_chat | other
+  kind        String?
+  /// The client's own words.
+  quote       String?   @db.Text
+  /// The whole message it came from (cleaned), so the card shows it without opening Gmail or GHL.
+  original    String?   @db.Text
+  /// email | text | manual
+  source      String
+  /// email:<gmail message id>:<n> | text:<ghl message id>:<n> | manual:<uuid>. The scan never writes one twice.
+  sourceKey   String    @unique
+  /// The Gmail thread id or the GHL conversation id.
+  threadRef   String?
+  /// Who it came from: "Rob Atkinson <rob@example.com>", "+16035551234".
+  fromLabel   String?
+  receivedAt  DateTime
+  /// [{ name, mime, url?, gmail?: { messageId, attachmentId } }]
+  attachments Json?
+  /// How sure the scan was that this is a change request (0–1).
+  confidence  Float?
+  /// Why a person should look before it's changed (the name toll-free verification checks...).
+  caution     String?
+  /// The scan's guess at whose it is when the sender didn't match a client: a Client id, never applied on its own.
+  clientGuess String?
+  /// 'scan' or the staff member who added it.
+  createdBy   String
+  /// [{ at, by, what }], newest last.
+  history     Json?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([status, receivedAt])
+  @@index([clientId])
 }

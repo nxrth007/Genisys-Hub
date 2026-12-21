@@ -383,6 +383,94 @@ export async function sendEmail(params: {
   return result.data
 }
 
+// ---------------------------------------------------------------------------
+// Reading mail by search (Sites → Changes Board, src/lib/site-changes/scan.ts).
+// Read-only: nothing here marks, labels or moves a message.
+// ---------------------------------------------------------------------------
+
+/** Message ids matching a Gmail search, newest first, paged up to `max`. */
+export async function listMailIds(accountEmail: string, q: string, max = 500): Promise<{ id: string; threadId: string | null }[]> {
+  const { gmail } = await getAuthenticatedClient(accountEmail)
+  const out: { id: string; threadId: string | null }[] = []
+  let pageToken: string | undefined
+  while (out.length < max) {
+    const res = await gmail.users.messages.list({ userId: 'me', q, maxResults: Math.min(500, max - out.length), pageToken })
+    for (const m of res.data.messages ?? []) if (m.id) out.push({ id: m.id, threadId: m.threadId ?? null })
+    pageToken = res.data.nextPageToken ?? undefined
+    if (!pageToken) break
+  }
+  return out
+}
+
+export type MailHead = {
+  id: string
+  threadId: string | null
+  from: string
+  subject: string
+  date: Date
+  snippet: string
+  listUnsubscribe: string | null
+  precedence: string | null
+  autoSubmitted: string | null
+}
+
+/** A message's headers and snippet only (cheap), to decide whether it's worth reading. */
+export async function readMailHead(accountEmail: string, id: string): Promise<MailHead> {
+  const { gmail } = await getAuthenticatedClient(accountEmail)
+  const res = await gmail.users.messages.get({
+    userId: 'me',
+    id,
+    format: 'metadata',
+    metadataHeaders: ['From', 'Subject', 'Date', 'List-Unsubscribe', 'Precedence', 'Auto-Submitted'],
+  })
+  const headers = res.data.payload?.headers ?? []
+  const get = (name: string) => headers.find((h) => h.name?.toLowerCase() === name.toLowerCase())?.value || null
+  const internal = Number(res.data.internalDate)
+  return {
+    id,
+    threadId: res.data.threadId ?? null,
+    from: get('From') ?? '',
+    subject: get('Subject') ?? '',
+    date: Number.isFinite(internal) && internal > 0 ? new Date(internal) : new Date(get('Date') || Date.now()),
+    snippet: res.data.snippet ?? '',
+    listUnsubscribe: get('List-Unsubscribe'),
+    precedence: get('Precedence'),
+    autoSubmitted: get('Auto-Submitted'),
+  }
+}
+
+export type MailFile = { name: string; mime: string; size: number; attachmentId: string }
+
+type FilePart = { filename?: string | null; mimeType?: string | null; body?: { attachmentId?: string | null; size?: number | null }; parts?: FilePart[] }
+
+/** Every attached file in a message's parts. Tiny images (signature icons) are left out. */
+function filesIn(part: FilePart | undefined, out: MailFile[] = []): MailFile[] {
+  if (!part) return out
+  const id = part.body?.attachmentId
+  const size = part.body?.size ?? 0
+  if (part.filename && id && !(part.mimeType?.startsWith('image/') && size < 15_000)) {
+    out.push({ name: part.filename, mime: part.mimeType || 'application/octet-stream', size, attachmentId: id })
+  }
+  for (const p of part.parts ?? []) filesIn(p, out)
+  return out
+}
+
+/** A message's text (plain, else HTML) and its attached files. */
+export async function readMailBody(accountEmail: string, id: string): Promise<{ text: string; html: string; files: MailFile[] }> {
+  const { gmail } = await getAuthenticatedClient(accountEmail)
+  const res = await gmail.users.messages.get({ userId: 'me', id, format: 'full' })
+  const payload = res.data.payload ?? {}
+  const { text, html } = extractBody(payload as MailPart)
+  return { text, html, files: filesIn(payload as FilePart) }
+}
+
+/** One attached file's bytes. */
+export async function readMailAttachment(accountEmail: string, messageId: string, attachmentId: string): Promise<Buffer> {
+  const { gmail } = await getAuthenticatedClient(accountEmail)
+  const res = await gmail.users.messages.attachments.get({ userId: 'me', messageId, id: attachmentId })
+  return Buffer.from(res.data.data ?? '', 'base64url')
+}
+
 export async function listConnectedAccounts() {
   return prisma.gmailAccount.findMany({
     select: {

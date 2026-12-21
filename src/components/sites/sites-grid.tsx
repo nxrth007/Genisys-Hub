@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useState } from 'react'
-import { Check, Folder, Loader2, MessageSquareWarning, Phone, Search, SearchX } from 'lucide-react'
+import { Check, ClipboardList, Folder, Loader2, MessageSquareWarning, Phone, Search, SearchX } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { PageHeader } from '@/components/ui/page-header'
 import type { SiteFolder } from '@/lib/sites'
@@ -46,7 +46,7 @@ function matches(f: SiteFolder, filter: Filter, billing: Billing): boolean {
 }
 
 /** The portfolio: a folder per client, ✓ when their site is live, ! when they still need one. */
-export function SitesGrid({ folders, now, view = 'all' }: { folders: SiteFolder[]; now: number; view?: SiteView }) {
+export function SitesGrid({ folders, now, view = 'all', changesNew = 0 }: { folders: SiteFolder[]; now: number; view?: SiteView; changesNew?: number }) {
   const [query, setQuery] = useState('')
   // Opens on the view in the URL (?view=), which a folder's "All sites" and the browser's Back carry.
   const [filter, setFilter] = useState<Filter>(view)
@@ -83,6 +83,21 @@ export function SitesGrid({ folders, now, view = 'all' }: { folders: SiteFolder[
         title="Sites"
         subtitle={`Every client’s website: ${live} live, ${folders.length - live} still need one. Open a folder for their status, site link and the toll-free number that goes on the site.`}
         breadcrumbs={[{ label: 'Genisys' }, { label: 'Sites' }]}
+        actions={
+          // Sites → Changes Board (src/lib/site-changes): website changes clients asked for, with how many are new.
+          <Link
+            href="/sites/changes"
+            className="inline-flex items-center gap-2.5 rounded-xl border border-foreground/20 bg-foreground px-5 py-3 text-[15px] font-semibold text-background shadow-sm transition hover:opacity-90"
+          >
+            <ClipboardList className="h-5 w-5" />
+            Changes Board
+            {changesNew > 0 && (
+              <span className="rounded-full bg-primary px-2 py-0.5 text-[12px] font-semibold tabular-nums text-primary-foreground" aria-label={`${changesNew} new`}>
+                {changesNew} new
+              </span>
+            )}
+          </Link>
+        }
       />
       <div className="flex flex-wrap items-center gap-3">
         <label className="relative flex w-full max-w-xs items-center">

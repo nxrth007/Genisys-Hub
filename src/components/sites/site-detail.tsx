@@ -18,6 +18,7 @@ import { ClientReportCard } from './client-report-card'
 import { SiteUpdateButton } from './site-update-button'
 import { SeoWorkCard } from './seo-work-card'
 import { UploadsCard } from './uploads-card'
+import { ChangeRequestsCard } from './change-requests-card'
 import { RepoSelect, SiteLink, useRepoGuesses, type PickerClient, type RepoMatchClient } from '@/components/clients/site-repo-pickers'
 import { StripeStatus } from '@/components/clients/subscriptions-panel'
 
@@ -1118,6 +1119,9 @@ export function SiteDetailView({
       <AnswerChecksCard d={d} />
 
       <SiteBuildCard d={d} canAct={canAsk} onOpenBuilder={d.builder ? () => setBuilderOpen(true) : null} />
+
+      {/* Website changes they asked for (Sites → Changes Board), when there are any. */}
+      <ChangeRequestsCard clientId={d.client.id} />
 
       {/* What they attached on the onboarding form, so the build needs no trip to Clients. */}
       <UploadsCard clientId={d.client.id} uploads={d.uploads} />
