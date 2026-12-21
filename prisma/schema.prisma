@@ -3933,6 +3933,8 @@ model SiteChangeTicket {
   createdBy   String
   /// [{ at, by, what }], newest last.
   history     Json?
+  /// Phase 2's Implement: the instruction Claude drafted, each send to Lovable, what Lovable and GitHub said, the publish (src/lib/site-changes/implement-plan.ts ImplementState).
+  implement   Json?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 

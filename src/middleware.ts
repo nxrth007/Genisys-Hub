@@ -36,6 +36,9 @@ const PUBLIC_PATHS = [
   // Win-back offer links texted and emailed to past-due clients: a token-scoped
   // redirect to Stripe's own payment pages (src/lib/winback). No Hub data in it.
   '/api/public/winback-offer',
+  // Photos a client emailed with a website change, for Lovable's agent to download when the Changes Board sends
+  // it the change: a signed link to one picture of one ticket, 3 days (src/lib/site-changes/implement-plan.ts).
+  '/api/public/site-change-file',
   // Agent registration endpoint needs to be reachable anonymously.
   '/api/agent/register',
   // Client self-registration — anonymous email + password POST that

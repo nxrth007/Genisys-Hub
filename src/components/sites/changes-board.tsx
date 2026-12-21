@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, ArrowRight, Check, ExternalLink, Folder, Loader2, Mail, MessageSquare, Paperclip, PenLine, Plus, RefreshCw, RotateCcw, Search, UserRoundSearch, X } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Check, CircleCheck, ExternalLink, Folder, GitCompare, Loader2, Mail, MessageSquare, Paperclip, PenLine, Plus, RefreshCw, RotateCcw, Rocket, Search, Send, Sparkles, UserRoundSearch, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { PageHeader } from '@/components/ui/page-header'
 import type { BoardData, TicketView } from '@/lib/site-changes/board'
@@ -11,8 +11,9 @@ import { COLUMNS, KIND_LABEL, PARK_LABEL, PARK_REASONS, type ParkReason, type Ti
 
 /**
  * Sites → Changes Board (src/lib/site-changes): a column per status, a card per change a client
- * asked for. The scan fills New each morning; a person moves each card on. Nothing here changes a
- * website (Phase 2 adds Implement).
+ * asked for. The scan fills New each morning; a person moves each card on. Implement (the ticket's
+ * window) has Claude write the change for Lovable, sends it (admin), and publishes it (admin) after
+ * the Hub has checked Lovable's work in GitHub (src/lib/site-changes/implement.ts).
  */
 
 const QUERY_KEY = ['site-changes'] as const
@@ -31,7 +32,18 @@ async function send(url: string, method: 'POST' | 'PATCH', body?: unknown): Prom
   }
 }
 
-export function ChangesBoard({ initial, openTicket = null, clientFilter = null }: { initial: BoardData; openTicket?: string | null; clientFilter?: string | null }) {
+export function ChangesBoard({
+  initial,
+  openTicket = null,
+  clientFilter = null,
+  canSend = false,
+}: {
+  initial: BoardData
+  openTicket?: string | null
+  clientFilter?: string | null
+  /** An admin: may send to Lovable (credits) and publish. */
+  canSend?: boolean
+}) {
   const qc = useQueryClient()
   const q = useQuery<BoardData>({
     queryKey: QUERY_KEY,
@@ -41,8 +53,8 @@ export function ChangesBoard({ initial, openTicket = null, clientFilter = null }
       return res.json()
     },
     initialData: initial,
-    // While a scan runs, look again every 5 seconds for its tickets and its end.
-    refetchInterval: (query) => (query.state.data?.running ? 5000 : 60_000),
+    // While a scan runs, look again every 5 seconds for its tickets and its end; while Lovable works, every 15.
+    refetchInterval: (query) => (query.state.data?.running ? 5000 : query.state.data?.tickets.some((t) => t.status === 'working' || t.implement?.github?.status === 'pending') ? 15_000 : 60_000),
   })
   const data = q.data
   const [query, setQuery] = useState('')
@@ -119,11 +131,12 @@ export function ChangesBoard({ initial, openTicket = null, clientFilter = null }
         )}
       </div>
 
-      <div className="no-scrollbar -mx-1 flex gap-3 overflow-x-auto px-1 pb-2 lg:grid lg:overflow-visible" style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(0, 1fr))` }}>
+      {/* Columns share the width, but never narrower than a readable card: a narrow window scrolls sideways. */}
+      <div className="-mx-1 grid gap-3 overflow-x-auto px-1 pb-2" style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(230px, 1fr))` }}>
         {columns.map((col) => {
           const cards = shown.filter((t) => t.status === col.status)
           return (
-            <section key={col.status} aria-label={col.label} className="flex w-[290px] shrink-0 flex-col gap-2 rounded-xl border border-border bg-surface p-2 lg:w-auto lg:min-w-0">
+            <section key={col.status} aria-label={col.label} className="flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-surface p-2">
               <header className="flex items-baseline justify-between gap-2 px-1.5 pt-1" title={col.hint}>
                 <h2 className="text-[13px] font-semibold text-foreground">{col.label}</h2>
                 <span className="text-[12px] tabular-nums text-muted-foreground">{cards.length}</span>
@@ -144,7 +157,17 @@ export function ChangesBoard({ initial, openTicket = null, clientFilter = null }
         })}
       </div>
 
-      {open && <TicketDialog key={open.id} t={open} clients={data.clients} onClose={() => setOpenId(null)} onChanged={refresh} />}
+      {open && (
+        <TicketDialog
+          key={open.id}
+          t={open}
+          clients={data.clients}
+          canSend={canSend}
+          alongside={data.tickets.filter((o) => o.id !== open.id && o.status === 'review' && !!open.client && o.client?.id === open.client.id).map((o) => o.number)}
+          onClose={() => setOpenId(null)}
+          onChanged={refresh}
+        />
+      )}
       {adding && (
         <AddDialog
           clients={data.clients}
@@ -253,6 +276,7 @@ function TicketCard({ t, onOpen, onChanged }: { t: TicketView; onOpen: () => voi
           {t.caution && <AlertTriangle className="h-3.5 w-3.5 text-amber-500" aria-label="Look before changing" />}
           {t.confidence !== null && t.confidence < 0.7 && <span className="text-amber-600 dark:text-amber-400">not sure</span>}
         </span>
+        <LovableLine t={t} />
       </button>
       {t.status === 'new' && (
         <div className="flex flex-wrap gap-1.5">
@@ -275,6 +299,32 @@ function TicketCard({ t, onOpen, onChanged }: { t: TicketView; onOpen: () => voi
   )
 }
 
+/** On a card: where Lovable is with it, and what GitHub showed. */
+function LovableLine({ t }: { t: TicketView }) {
+  const im = t.implement
+  if (!im) return null
+  if (t.status === 'working') {
+    return (
+      <span className={cn('inline-flex items-center gap-1.5 text-[11.5px]', im.problem ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground')}>
+        {im.problem ? <AlertTriangle className="h-3.5 w-3.5" /> : <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+        {im.lovable?.state === 'waiting' ? 'Lovable is waiting for you' : im.problem ? 'Lovable: needs a look' : 'Lovable is working'}
+      </span>
+    )
+  }
+  if (t.status === 'review') {
+    const g = im.github?.status
+    return (
+      <span className={cn('inline-flex items-center gap-1.5 text-[11.5px]', g === 'nothing' ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground')}>
+        {g === 'changed' ? <CircleCheck className="h-3.5 w-3.5 text-emerald-500" /> : g === 'nothing' ? <AlertTriangle className="h-3.5 w-3.5" /> : <GitCompare className="h-3.5 w-3.5" />}
+        {g === 'changed' ? `${im.github!.files.length} file${im.github!.files.length === 1 ? '' : 's'} changed` : g === 'nothing' ? 'No code changed' : g === 'pending' ? 'Checking GitHub…' : 'Not checked in GitHub'}
+      </span>
+    )
+  }
+  if (t.status === 'done' && im.published) return <span className="inline-flex items-center gap-1.5 text-[11.5px] text-muted-foreground"><Rocket className="h-3.5 w-3.5" /> Published {day(im.published.at)}</span>
+  if (t.status === 'todo' && im.problem) return <span className="inline-flex items-center gap-1.5 text-[11.5px] text-amber-600 dark:text-amber-400"><AlertTriangle className="h-3.5 w-3.5" /> Lovable didn’t finish</span>
+  return null
+}
+
 function Overlay({ label, onClose, busy, children }: { label: string; onClose: () => void; busy?: boolean; children: React.ReactNode }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !busy && onClose()
@@ -292,7 +342,22 @@ function Overlay({ label, onClose, busy, children }: { label: string; onClose: (
 
 const fieldClass = 'w-full rounded-lg border border-border bg-card px-3 py-2 text-[13px] text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40'
 
-function TicketDialog({ t, clients, onClose, onChanged }: { t: TicketView; clients: { id: string; name: string }[]; onClose: () => void; onChanged: () => void }) {
+function TicketDialog({
+  t,
+  clients,
+  canSend,
+  alongside,
+  onClose,
+  onChanged,
+}: {
+  t: TicketView
+  clients: { id: string; name: string }[]
+  canSend: boolean
+  /** Other tickets for this site waiting in Check it: a publish sends them live too. */
+  alongside: number[]
+  onClose: () => void
+  onChanged: () => void
+}) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [editing, setEditing] = useState(false)
@@ -319,7 +384,9 @@ function TicketDialog({ t, clients, onClose, onChanged }: { t: TicketView; clien
         ? [{ label: 'Done', body: { status: 'done' }, primary: true, icon: <Check className="h-4 w-4" /> }, { label: 'Back to New', body: { status: 'new' } }]
         : t.status === 'done' || t.status === 'parked'
           ? [{ label: 'Reopen', body: { status: 'todo' }, primary: true, icon: <RotateCcw className="h-4 w-4" /> }]
-          : []
+          : t.status === 'review'
+            ? [{ label: 'Done without publishing', body: { status: 'done' } }, { label: 'Back to To do', body: { status: 'todo' } }]
+            : [{ label: 'Stop waiting (back to To do)', body: { status: 'todo' } }]
 
   return (
     <Overlay label={`Change #${t.number}`} onClose={onClose} busy={busy}>
@@ -422,6 +489,8 @@ function TicketDialog({ t, clients, onClose, onChanged }: { t: TicketView; clien
           </section>
         )}
 
+        <ImplementPanel t={t} canSend={canSend} alongside={alongside} busy={busy} setBusy={setBusy} onChanged={onChanged} />
+
         <section className="flex flex-col gap-1 text-[12px] text-muted-foreground">
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <SourceIcon t={t} />
@@ -505,6 +574,225 @@ function TicketDialog({ t, clients, onClose, onChanged }: { t: TicketView; clien
         )}
       </div>
     </Overlay>
+  )
+}
+
+const smallButton = 'inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-[12.5px] text-foreground hover:bg-muted disabled:opacity-50'
+const bigButton = 'inline-flex h-9 items-center gap-1.5 rounded-lg bg-foreground px-4 text-[13px] font-medium text-background hover:opacity-90 disabled:opacity-50'
+
+/** Why Implement isn't offered (the server checks the same, and more). */
+function implementBlocked(t: TicketView): string | null {
+  if (!t.client) return 'Choose whose site this is, then Claude can write it for Lovable.'
+  if (t.kind === 'domain') return 'Lovable can’t connect a domain: use Connect domain in their Sites folder.'
+  return null
+}
+
+/**
+ * Implement, in the ticket's window: Claude writes the instruction → a person sends it to Lovable →
+ * the Hub follows Lovable and checks GitHub → a person publishes.
+ */
+function ImplementPanel({
+  t,
+  canSend,
+  alongside,
+  busy,
+  setBusy,
+  onChanged,
+}: {
+  t: TicketView
+  canSend: boolean
+  alongside: number[]
+  busy: boolean
+  setBusy: (b: boolean) => void
+  onChanged: () => void
+}) {
+  const im = t.implement
+  const [text, setText] = useState(im?.draft?.text ?? '')
+  const [doing, setDoing] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [fixing, setFixing] = useState(false)
+  const [showSent, setShowSent] = useState(false)
+  // A new draft from Claude replaces what's in the box (set while rendering, React's way to follow a prop).
+  const draftAt = im?.draft?.at ?? null
+  const [seenDraft, setSeenDraft] = useState(draftAt)
+  if (draftAt !== seenDraft) {
+    setSeenDraft(draftAt)
+    if (im?.draft?.text) setText(im.draft.text)
+  }
+
+  if (t.status === 'parked' || (t.status === 'done' && !im?.published)) return null
+  const blocked = implementBlocked(t)
+
+  async function act(action: 'draft' | 'send' | 'check' | 'publish', label: string) {
+    setBusy(true)
+    setDoing(label)
+    setError(null)
+    const r = await send(`/api/sites/changes/${t.id}/implement`, 'POST', action === 'send' ? { action, instruction: text } : { action })
+    setBusy(false)
+    setDoing(null)
+    if (!r.ok) return setError(r.error)
+    if (action === 'send') setFixing(false)
+    onChanged()
+  }
+
+  const spin = (label: string) => (doing === label ? <Loader2 className="h-4 w-4 animate-spin" /> : null)
+
+  const editor = (sendLabel: string) => (
+    <div className="flex flex-col gap-2">
+      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={8} className={cn(fieldClass, 'font-mono text-[12px] leading-relaxed')} aria-label="Instruction for Lovable" disabled={busy} />
+      {im?.draft && im.draft.questions.length > 0 && (
+        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12.5px]">
+          <p className="font-medium">Settle these first (or park it as Needs info):</p>
+          <ul className="mt-1 list-disc pl-5">
+            {im.draft.questions.map((q, i) => (
+              <li key={i}>{q}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" disabled={busy || !canSend || text.trim().length < 10} onClick={() => void act('send', 'send')} className={bigButton}>
+          {spin('send') ?? <Send className="h-4 w-4" />} {sendLabel}
+        </button>
+        <button type="button" disabled={busy} onClick={() => void act('draft', 'draft')} className={smallButton}>
+          {spin('draft') ?? <Sparkles className="h-3.5 w-3.5" />} Write it again
+        </button>
+      </div>
+      <p className="text-[11.5px] text-muted-foreground">
+        {canSend ? 'Sending costs Lovable credits. Nothing goes live until you press Publish.' : 'Only an admin can send to Lovable (it costs credits).'}
+        {im?.draft ? ` Written by Claude for ${im.draft.by}, ${when(im.draft.at)}.` : ''}
+      </p>
+    </div>
+  )
+
+  let body: React.ReactNode = null
+  if (t.status === 'done' && im?.published) {
+    body = (
+      <p className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
+        <Rocket className="h-4 w-4" /> Published by {im.published.by}, {when(im.published.at)}
+        {im.published.status === 'running' ? ' (Lovable was still building it)' : ''}.
+      </p>
+    )
+  } else if (t.status === 'working') {
+    body = (
+      <div className="flex flex-col gap-2">
+        <p className="flex items-center gap-2 text-[13px]">
+          {im?.lovable?.state === 'waiting' ? <AlertTriangle className="h-4 w-4 text-amber-500" /> : <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+          {im?.lovable?.state === 'waiting' ? 'Lovable stopped to ask a person something.' : 'Lovable is working on it. The Hub checks every minute.'}
+        </p>
+        {im?.problem && <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12.5px]">{im.problem}</p>}
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" disabled={busy} onClick={() => void act('check', 'check')} className={smallButton}>
+            {spin('check') ?? <RefreshCw className="h-3.5 w-3.5" />} Check now
+          </button>
+          {im?.sent && (
+            <a href={im.sent.editorUrl} target="_blank" rel="noopener noreferrer" className={smallButton}>
+              <ExternalLink className="h-3.5 w-3.5" /> Open in Lovable
+            </a>
+          )}
+        </div>
+      </div>
+    )
+  } else if (t.status === 'review' && im) {
+    const g = im.github
+    body = (
+      <div className="flex flex-col gap-3">
+        {im.lovable?.note && (
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[11.5px] text-muted-foreground">Lovable says{im.lovable.credits != null ? ` (${im.lovable.credits} credits)` : ''}:</span>
+            <p className="max-h-40 overflow-auto whitespace-pre-wrap rounded-lg border border-border bg-card px-3 py-2 text-[12.5px] wrap-anywhere">{im.lovable.note}</p>
+          </div>
+        )}
+        {g?.status === 'changed' && (
+          <div className="flex flex-col gap-1 text-[12.5px]">
+            <p className="flex items-center gap-1.5">
+              <CircleCheck className="h-4 w-4 text-emerald-500" /> GitHub shows {g.files.length} site file{g.files.length === 1 ? '' : 's'} changed:
+            </p>
+            <ul className="pl-6 font-mono text-[11.5px] text-muted-foreground">
+              {g.files.slice(0, 8).map((f) => (
+                <li key={f} className="wrap-anywhere">{f}</li>
+              ))}
+              {g.files.length > 8 && <li>and {g.files.length - 8} more</li>}
+            </ul>
+          </div>
+        )}
+        {g?.status === 'nothing' && (
+          <p className="flex gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12.5px]">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" /> {g.why} Lovable’s note may not be true: look in Lovable before publishing.
+          </p>
+        )}
+        {g?.status === 'pending' && (
+          <p className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" /> {g.why}
+          </p>
+        )}
+        {g?.status === 'unchecked' && <p className="text-[12.5px] text-muted-foreground">Not checked in GitHub: {g.why}</p>}
+        <div className="flex flex-wrap items-center gap-2">
+          {g?.compareUrl && (
+            <a href={g.compareUrl} target="_blank" rel="noopener noreferrer" className={smallButton}>
+              <GitCompare className="h-3.5 w-3.5" /> See the changes on GitHub
+            </a>
+          )}
+          {im.lovable?.previewUrl && (
+            <a href={im.lovable.previewUrl} target="_blank" rel="noopener noreferrer" className={smallButton}>
+              <ExternalLink className="h-3.5 w-3.5" /> Lovable’s preview
+            </a>
+          )}
+          {im.sent && (
+            <a href={im.sent.editorUrl} target="_blank" rel="noopener noreferrer" className={smallButton}>
+              <ExternalLink className="h-3.5 w-3.5" /> Open in Lovable
+            </a>
+          )}
+        </div>
+        <div className="flex flex-col gap-1.5 rounded-lg border border-border bg-card px-3 py-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" disabled={busy || !canSend} onClick={() => void act('publish', 'publish')} className={bigButton}>
+              {spin('publish') ?? <Rocket className="h-4 w-4" />} Publish
+            </button>
+            <button type="button" disabled={busy} onClick={() => setFixing((v) => !v)} className={smallButton}>
+              <PenLine className="h-3.5 w-3.5" /> {fixing ? 'Don’t send a fix' : 'Send Lovable a fix'}
+            </button>
+          </div>
+          <p className="text-[11.5px] text-muted-foreground">
+            {canSend ? 'Publish puts Lovable’s latest version of the whole site live, as Publish → Update in Lovable.' : 'Only an admin can publish.'}
+            {alongside.length > 0 ? ` ${alongside.map((n) => `#${n}`).join(', ')} for this site ${alongside.length === 1 ? 'is' : 'are'} in Check it too and will go live with it.` : ''}
+          </p>
+        </div>
+        {fixing && editor('Send the fix')}
+      </div>
+    )
+  } else if (blocked) {
+    body = <p className="text-[12.5px] text-muted-foreground">{blocked}</p>
+  } else if (!im?.draft) {
+    body = (
+      <div className="flex flex-col gap-1.5">
+        <button type="button" disabled={busy} onClick={() => void act('draft', 'draft')} className={cn(bigButton, 'w-fit')}>
+          {spin('draft') ?? <Sparkles className="h-4 w-4" />} Write it for Lovable
+        </button>
+        <p className="text-[11.5px] text-muted-foreground">Claude writes the instruction for Lovable (a few cents). You read it before anything is sent.</p>
+      </div>
+    )
+  } else {
+    body = editor(im.sent ? 'Send to Lovable again' : 'Send to Lovable')
+  }
+
+  return (
+    <section className="flex flex-col gap-2 rounded-lg border border-border bg-surface px-3 py-3">
+      <h3 className="eyebrow text-muted-foreground">Implement</h3>
+      {t.status !== 'working' && t.status !== 'review' && im?.problem && (
+        <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12.5px]">{im.problem}</p>
+      )}
+      {body}
+      {im?.sent && (t.status === 'working' || t.status === 'review') && (
+        <>
+          <button type="button" onClick={() => setShowSent((v) => !v)} className="w-fit text-[12px] text-foreground/80 underline-offset-2 hover:underline">
+            {showSent ? 'Hide what was sent' : `What was sent (${im.sent.by}, ${when(im.sent.at)})`}
+          </button>
+          {showSent && <pre className="max-h-60 overflow-auto whitespace-pre-wrap rounded-lg border border-border bg-card p-3 font-sans text-[12px] text-foreground/90 wrap-anywhere">{im.sent.text}</pre>}
+        </>
+      )}
+      {error && <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-[12.5px] text-foreground">{error}</p>}
+    </section>
   )
 }
 

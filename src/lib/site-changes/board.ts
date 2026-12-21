@@ -18,6 +18,7 @@ import {
   type ScanSummary,
   type TicketStatus,
 } from './plan'
+import { implementView, type ImplementView } from './implement-plan'
 
 /** Sites → Changes Board: what the board shows, and the edits it makes (./plan.ts has the rules). */
 
@@ -51,6 +52,8 @@ export type TicketView = {
   guess: { id: string; name: string } | null
   createdBy: string
   history: HistoryEntry[]
+  /** Phase 2: the instruction for Lovable, what Lovable and GitHub said, the publish. */
+  implement: ImplementView | null
   updatedAt: string
 }
 
@@ -103,6 +106,7 @@ function view(t: Row, names: Map<string, string>): TicketView {
     guess: !t.clientId && t.clientGuess && names.has(t.clientGuess) ? { id: t.clientGuess, name: names.get(t.clientGuess)! } : null,
     createdBy: t.createdBy,
     history: readHistory(t.history),
+    implement: implementView(t.implement),
     updatedAt: t.updatedAt.toISOString(),
   }
 }
@@ -154,10 +158,11 @@ export async function editTicket(id: string, body: Record<string, unknown>, by: 
   // Only update while it's still in the status this edit was checked against: two people pressing at once can't both move it.
   const moved = await prisma.siteChangeTicket.updateMany({ where: { id, status: current.status }, data: { ...checked.patch, ...extra, history } })
   if (!moved.count) return { ok: false, status: 409, error: 'Someone else just changed this ticket. Refresh and try again.' }
-  return { ok: true, ticket: await one(id) }
+  return { ok: true, ticket: await ticketView(id) }
 }
 
-async function one(id: string): Promise<TicketView> {
+/** One ticket as the board shows it. */
+export async function ticketView(id: string): Promise<TicketView> {
   const [row] = await ticketRows({ id })
   const names = new Map((await siteClients()).map((c) => [c.id, c.name]))
   return view(row, names)
@@ -186,7 +191,7 @@ export async function addTicket(body: Record<string, unknown>, by: string): Prom
     },
     select: { id: true },
   })
-  return { ok: true, ticket: await one(row.id) }
+  return { ok: true, ticket: await ticketView(row.id) }
 }
 
 /** One of a ticket's attachments: the bytes from Gmail, or the GHL link to send the browser to. */

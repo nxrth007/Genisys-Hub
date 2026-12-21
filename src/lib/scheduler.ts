@@ -67,6 +67,7 @@ import { maybeSweepDomainRequests } from './hl/domain-request'
 import { maybeSweepSiteRequests } from './hl/site-request'
 import { maybeRunPhotoTexts } from './hl/photo-texts'
 import { maybeScanSiteChanges } from './site-changes/scan'
+import { maybeSweepImplements } from './site-changes/implement'
 import { maybeSweepWidgetSwaps } from './hl/widget-swap'
 import { maybeAdvanceA2p } from './hl/a2p'
 import { maybeSendCalendarReminders } from './hl/calendar-notify'
@@ -738,6 +739,12 @@ export function initScheduler() {
     void maybeRunPhotoTexts().catch((err) => console.error('[scheduler] photo texts failed:', err))
     // Sites → Changes Board: once a day from 7 AM ET, read alex@'s email and clients' texts to the GHL line for website changes they asked for (live Hub only).
     void maybeScanSiteChanges().catch((err) => console.error('[scheduler] site changes scan failed:', err))
+    // Changes Board tickets sent to Lovable: ask Lovable where it is, check GitHub when it's done (live Hub only).
+    void maybeSweepImplements()
+      .then((n) => {
+        if (n) console.log(`[scheduler] site changes: ${n} ticket(s) moved on by Lovable`)
+      })
+      .catch((err) => console.error('[scheduler] site changes implement sweep failed:', err))
     // Client sites moving from GoHighLevel's form and chat to Genisys OS's: only the ones a person queued.
     void maybeSweepWidgetSwaps()
       .then((n) => {

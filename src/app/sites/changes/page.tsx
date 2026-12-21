@@ -17,5 +17,5 @@ export default async function ChangesPage({ searchParams }: { searchParams: Prom
   if (role !== 'admin' && role !== 'member') redirect('/today')
   const sp = await searchParams
   const one = (v: string | string[] | undefined) => (typeof v === 'string' && v.trim() ? v.trim() : null)
-  return <ChangesBoard initial={await board()} openTicket={one(sp.ticket)} clientFilter={one(sp.client)} />
+  return <ChangesBoard initial={await board()} openTicket={one(sp.ticket)} clientFilter={one(sp.client)} canSend={role === 'admin'} />
 }

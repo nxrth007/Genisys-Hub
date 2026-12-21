@@ -5,14 +5,14 @@ import { z } from 'zod'
  * database (tests/site-changes.test.mjs). ./scan.ts reads alex@leadgenisys.com's email and the
  * texts clients send to Lead Genisys's GHL line once a day, asks Claude which messages ask for a
  * change to the client's website, and writes each change as a SiteChangeTicket. ./board.ts serves
- * the board. Nothing here changes a website: the board is for people (Phase 2 adds Implement).
+ * the board. Nothing here changes a website: Implement (./implement-plan.ts) does, a press at a time.
  */
 
 // ---------------------------------------------------------------------------
 // Statuses and columns
 // ---------------------------------------------------------------------------
 
-/** working and review are Phase 2's (Implement → Lovable working → Check it). */
+/** working and review are Implement's (./implement.ts): Send to Lovable → Lovable working → Check it. */
 export const STATUSES = ['new', 'todo', 'working', 'review', 'done', 'parked'] as const
 export type TicketStatus = (typeof STATUSES)[number]
 export const isStatus = (v: unknown): v is TicketStatus => typeof v === 'string' && (STATUSES as readonly string[]).includes(v)
@@ -27,7 +27,7 @@ export const PARK_LABEL: Record<ParkReason, string> = {
   other: 'Parked',
 }
 
-/** The board's columns, left to right. Phase 1 has no Lovable steps, so working/review show only once something is in them. */
+/** The board's columns, left to right. The Lovable steps show only once something is in them. */
 export const COLUMNS: { status: TicketStatus; label: string; hint: string; always: boolean }[] = [
   { status: 'new', label: 'New', hint: 'Found by the scan or added by hand; nobody has looked yet.', always: true },
   { status: 'todo', label: 'To do', hint: 'A real change that should be made.', always: true },
@@ -40,7 +40,7 @@ export const COLUMNS: { status: TicketStatus; label: string; hint: string; alway
 /** What a press may do to a ticket in each status. Parking needs a reason; anything can be reopened to To do. */
 export function canMove(from: TicketStatus, to: TicketStatus): boolean {
   if (from === to) return false
-  if (to === 'working' || to === 'review') return false // only Implement (Phase 2) moves a ticket there
+  if (to === 'working' || to === 'review') return false // only Implement (./implement.ts) moves a ticket there
   return true
 }
 
