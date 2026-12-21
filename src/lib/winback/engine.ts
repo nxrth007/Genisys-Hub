@@ -5,34 +5,24 @@
  * happened before this shipped. The rules and the words are in ./plan.ts;
  * ./dispatch.ts sends.
  *
- * Reading Stripe uses the Payments page's read-only key. The two writes the
- * offer needs (a coupon on the subscription, a credit note on the open
- * invoice) use their own Vault entry, "Stripe Billing Write Key" — a
- * restricted key with Coupons: Write, Subscriptions: Write, Credit notes:
- * Write, Billing portal: Write and Invoices: Read. Until Alex adds it, the
- * offer can't be applied and messages 2 and 3 hold (decideSend).
+ * Reading Stripe uses the Payments page's key. The writes the offer needs (a
+ * coupon on the subscription, a credit note on the open invoice) use the
+ * Hub's own Stripe key, "Stripe Official Restricted" (rk_live_…vmym), which
+ * Alex gave Coupons, Credit notes and Subscriptions: Write — checked live
+ * with a no-op probe (canWriteOffer), never assumed. Alex widens the key he
+ * has; there is no separate win-back key (2026-12-21).
  */
 import { prisma } from '@/lib/prisma'
 import { hubLink } from '@/lib/hub-alerts'
-import { firstSecret, stripeCustomer } from '@/lib/stripe-onboarding'
+import { createHash } from 'node:crypto'
+import { firstSecret, stripeCustomer, STRIPE_KEY_ENTRIES } from '@/lib/stripe-onboarding'
 import { invoicePeriodStart } from '@/lib/stripe-onboarding-plan'
 import { billingSnapshot, paymentsStripeKey, stripeRead } from '@/lib/stripe-billing'
-import {
-  nextSendTime,
-  OFFER_AMOUNT_OFF_CENTS,
-  OFFER_MONTHS,
-  qualifyTrialConversionFailure,
-  renderProofLine,
-  STEP1_DELAY_MS,
-  STEP_CHANNELS,
-  winbackMessage,
-  type ProofRender,
-} from './plan'
-import { getWinbackSeoProof } from './proof'
+import { MESSAGE_DELAY_MS, nextSendTime, OFFER_AMOUNT_OFF_CENTS, OFFER_MONTHS, qualifyTrialConversionFailure, winbackChannel, winbackMessage, workTier, type WinbackWork } from './plan'
+import { getWinbackWork } from './proof'
 
-export const WINBACK_WRITE_KEY_ENTRIES = ['Stripe Billing Write Key']
-/** What to tick when making the write key in Stripe → Developers → API keys → Create restricted key. */
-export const WINBACK_WRITE_KEY_PERMISSIONS = ['Coupons: Write', 'Subscriptions: Write', 'Credit notes: Write', 'Billing portal configuration: Write', 'Customer portal: Write', 'Invoices: Read', 'Customers: Read']
+/** The Hub's own Stripe key writes the offer ("Stripe Official Restricted", rk_live_…vmym). */
+export const WINBACK_WRITE_KEY_ENTRIES = STRIPE_KEY_ENTRIES
 
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -77,9 +67,37 @@ export async function stripeWrite(path: string, params: Record<string, string>, 
   }
 }
 
-/** Whether the write key is in the Vault (the UI says so before Alex approves anything). */
-export async function hasWriteKey(): Promise<boolean> {
-  return !!(await firstSecret(WINBACK_WRITE_KEY_ENTRIES))
+let writeProbe: { at: number; fingerprint: string; ok: boolean } | null = null
+
+/**
+ * Can the key apply the offer? Asks Stripe to make a coupon with no amount: a
+ * key without Coupons: Write is refused (401/403) before the check, a key with
+ * it gets "must provide amount_off" (400). Nothing is created. Kept 10
+ * minutes; a Stripe hiccup isn't kept and reads as "not yet".
+ */
+export async function canWriteOffer(): Promise<boolean> {
+  const key = await firstSecret(WINBACK_WRITE_KEY_ENTRIES)
+  if (!key) return false
+  const fingerprint = createHash('sha256').update(key.value).digest('hex')
+  if (writeProbe && writeProbe.fingerprint === fingerprint && Date.now() - writeProbe.at < 10 * 60_000) return writeProbe.ok
+  try {
+    const res = await fetch(`${STRIPE}/coupons`, { method: 'POST', headers: { Authorization: `Bearer ${key.value}`, 'Content-Type': 'application/x-www-form-urlencoded' }, body: '', cache: 'no-store', signal: AbortSignal.timeout(10_000) })
+    await res.arrayBuffer().catch(() => null)
+    if (res.status === 400) writeProbe = { at: Date.now(), fingerprint, ok: true }
+    else if (res.status === 401 || res.status === 403) writeProbe = { at: Date.now(), fingerprint, ok: false }
+    else return false
+    return writeProbe.ok
+  } catch {
+    return false
+  }
+}
+
+/** Stripe's own payment page for an open invoice (invoice.stripe.com/…), or null when it isn't open or can't be read. */
+export async function payUrlFor(invoiceId: string): Promise<{ url: string | null; status: string | null }> {
+  const invoice = await readStripe(`/invoices/${encodeURIComponent(invoiceId)}`)
+  if (!invoice) return { url: null, status: null }
+  const status = str(invoice.status)
+  return { url: status === 'open' ? str(invoice.hosted_invoice_url) : null, status }
 }
 
 async function readStripe(path: string): Promise<Obj | null> {
@@ -188,8 +206,8 @@ export async function enrollWinback(o: EnrollInput): Promise<EnrollOutcome> {
 
   const customer = await stripeCustomer(customerId)
   const client = await resolveClient(customer?.email ?? null, customer?.name ?? null)
-  const proof = await getWinbackSeoProof(client?.id ?? null)
-  const proofRender = renderProofLine(proof)
+  const work = await getWinbackWork(client?.id ?? null)
+  const tier = workTier(work)
 
   const campaign = await prisma.winbackCampaign.create({
     data: {
@@ -204,48 +222,77 @@ export async function enrollWinback(o: EnrollInput): Promise<EnrollOutcome> {
       amountDueCents,
       attemptCount: o.attempt ?? 1,
       billingReason,
-      status: proofRender && client ? 'active' : 'needs_review',
-      stoppedReason: proofRender ? (client ? null : 'no Hub client matches this Stripe customer: check the match, then re-enroll') : 'no live site to point at: a person takes it from here',
-      seoSnapshot: proof as unknown as object,
-      seoTier: proofRender?.tier ?? null,
+      status: tier && client ? 'active' : 'needs_review',
+      stoppedReason: tier ? (client ? null : 'no Hub client matches this Stripe customer: check the match, then re-enroll') : 'no live site to point at: a person takes it from here',
+      seoSnapshot: work as unknown as object,
+      seoTier: tier,
       source: o.source,
       livemode: o.livemode,
     },
   })
-  await log(campaign.id, 'created', { source: o.source, qualified: true, clientId: client?.id ?? null, tier: proofRender?.tier ?? null })
+  await log(campaign.id, 'created', { source: o.source, qualified: true, clientId: client?.id ?? null, tier })
 
-  if (!proofRender || !client) {
+  if (!tier || !client) {
     return { outcome: 'needs_review', campaignId: campaign.id, why: campaign.stoppedReason ?? 'needs review' }
   }
 
-  await renderAndQueueMessages(campaign.id, { name: campaign.customerName, business: client.name, proofRender, failedAtMs: o.failedAtMs, source: o.source, hasPhone: !!campaign.customerPhone, hasEmail: !!campaign.customerEmail, offerToken: campaign.offerToken })
-  return { outcome: 'created', campaignId: campaign.id, clientName: client.name, tier: proofRender.tier }
+  // A backfilled failure happened days ago: the message goes 20 minutes from now instead.
+  const base = o.source === 'backfill' ? Date.now() : o.failedAtMs
+  await renderAndQueueMessage(campaign.id, { name: campaign.customerName, business: client.name, work, dueAtMs: nextSendTime(base + MESSAGE_DELAY_MS), hasPhone: !!campaign.customerPhone, hasEmail: !!campaign.customerEmail, invoiceId: o.invoiceId, amountDueCents })
+  return { outcome: 'created', campaignId: campaign.id, clientName: client.name, tier }
 }
 
 /** The public link the messages carry: a Hub redirect that outlives any Stripe session. */
 export const offerUrlFor = (offerToken: string) => hubLink(`/api/public/winback-offer/${offerToken}`)
 
-async function renderAndQueueMessages(campaignId: string, o: { name: string | null; business: string | null; proofRender: ProofRender; failedAtMs: number; source: 'webhook' | 'backfill'; hasPhone: boolean; hasEmail: boolean; offerToken: string }): Promise<void> {
-  const smsOptOut = (await setting('winback.smsOptOut')) === 'true'
-  const offerUrl = offerUrlFor(o.offerToken)
-  // A backfilled failure happened days ago: message 1 goes 20 minutes from now instead.
-  const step1Base = o.source === 'backfill' ? Date.now() : o.failedAtMs
-  const rows: Array<{ campaignId: string; step: number; channel: string; dueAt: Date | null; renderedSubject: string | null; renderedBody: string }> = []
-  for (const step of [1, 2, 3] as const) {
-    for (const channel of STEP_CHANNELS[step]) {
-      if (channel === 'sms' && !o.hasPhone) continue
-      if (channel === 'email' && !o.hasEmail) continue
-      const copy = winbackMessage(step, channel, { name: o.name, business: o.business, proofLine: o.proofRender.line, offerUrl, smsOptOut })
-      rows.push({ campaignId, step, channel, dueAt: step === 1 ? new Date(nextSendTime(step1Base + STEP1_DELAY_MS)) : null, renderedSubject: copy.subject, renderedBody: copy.body })
-    }
-  }
-  if (!rows.length) {
+async function renderAndQueueMessage(campaignId: string, o: { name: string | null; business: string | null; work: WinbackWork; dueAtMs: number; hasPhone: boolean; hasEmail: boolean; invoiceId: string; amountDueCents: number | null }): Promise<void> {
+  const channel = winbackChannel(o.hasEmail, o.hasPhone)
+  if (!channel) {
     await prisma.winbackCampaign.update({ where: { id: campaignId }, data: { status: 'needs_review', stoppedReason: 'no phone and no email to reach them at' } })
     await log(campaignId, 'blocked', { reason: 'no_contact_details' })
     return
   }
-  await prisma.winbackMessage.createMany({ data: rows })
-  await log(campaignId, 'rendered', { messages: rows.map((r) => `${r.step}:${r.channel}`), offerUrl })
+  const smsOptOut = (await setting('winback.smsOptOut')) === 'true'
+  const pay = await payUrlFor(o.invoiceId)
+  // No pay link renders "[pay link]", which brokenRender holds: the page shows it, nothing sends.
+  const copy = winbackMessage(channel, { name: o.name, business: o.business, work: o.work, payUrl: pay.url, amountDueCents: o.amountDueCents, smsOptOut })
+  await prisma.winbackMessage.create({ data: { campaignId, step: 1, channel, dueAt: new Date(o.dueAtMs), renderedSubject: copy.subject, renderedBody: copy.body } })
+  await log(campaignId, 'rendered', { channel, payLink: !!pay.url, invoiceStatus: pay.status })
+}
+
+/**
+ * Re-read the work done and re-render a campaign's message, replacing every
+ * message that hasn't gone (the 3-message drafts before 2026-12-21, or a
+ * message rendered before more SEO work landed). Never touches a sent one:
+ * a campaign that has sent anything is left alone.
+ */
+export async function rerenderWinback(campaignId: string): Promise<{ ok: boolean; why: string }> {
+  const c = await prisma.winbackCampaign.findUnique({ where: { id: campaignId }, include: { client: { select: { name: true } }, messages: { select: { status: true } } } })
+  if (!c) return { ok: false, why: 'no such campaign' }
+  if (!['active', 'needs_review'].includes(c.status)) return { ok: false, why: `campaign ${c.status}` }
+  if (c.messages.some((m) => m.status === 'sent' || m.status === 'sending')) return { ok: false, why: 'a message already went' }
+  if (!c.clientId) return { ok: false, why: 'no Hub client matched' }
+  const work = await getWinbackWork(c.clientId)
+  const tier = workTier(work)
+  await prisma.winbackMessage.deleteMany({ where: { campaignId: c.id, status: { in: ['queued', 'skipped', 'canceled', 'failed'] } } })
+  await prisma.winbackCampaign.update({
+    where: { id: c.id },
+    data: { seoSnapshot: work as unknown as object, seoTier: tier, ...(tier ? {} : { status: 'needs_review', stoppedReason: 'no live site to point at: a person takes it from here' }) },
+  })
+  if (!tier) return { ok: false, why: 'no live site' }
+  if (c.status === 'needs_review' && c.stoppedReason?.startsWith('no live site')) {
+    await prisma.winbackCampaign.update({ where: { id: c.id }, data: { status: 'active', stoppedReason: null } })
+  }
+  await renderAndQueueMessage(c.id, { name: c.customerName, business: c.client?.name ?? null, work, dueAtMs: nextSendTime(Date.now() + MESSAGE_DELAY_MS), hasPhone: !!c.customerPhone, hasEmail: !!c.customerEmail, invoiceId: c.stripeInvoiceId, amountDueCents: c.amountDueCents })
+  await log(c.id, 'rerendered', { tier })
+  return { ok: true, why: 'rendered' }
+}
+
+export async function rerenderAllWinback(): Promise<Array<{ campaignId: string; who: string | null; ok: boolean; why: string }>> {
+  const open = await prisma.winbackCampaign.findMany({ where: { status: { in: ['active', 'needs_review'] }, clientId: { not: null } }, select: { id: true, customerName: true } })
+  const out: Array<{ campaignId: string; who: string | null; ok: boolean; why: string }> = []
+  for (const c of open) out.push({ campaignId: c.id, who: c.customerName, ...(await rerenderWinback(c.id)) })
+  return out
 }
 
 // --- The offer in Stripe ---------------------------------------------------------------
@@ -254,8 +301,8 @@ async function renderAndQueueMessages(campaignId: string, o: { name: string | nu
  * Make the $150/month offer real in Stripe, idempotently: a once coupon
  * (−$147) on the subscription covers the next cycle, and a credit note on the
  * open trial-end invoice brings the amount Stripe is retrying down to $150 —
- * two discounted months in all. Runs when Alex approves a campaign; messages
- * 2 and 3 hold until it has worked (decideSend's offer_not_applied).
+ * two discounted months in all. Runs when Alex approves a campaign; the
+ * message holds until it has worked (decideSend's offer_not_applied).
  */
 export async function applyWinbackOffer(campaignId: string): Promise<{ ok: boolean; error: string | null }> {
   const c = await prisma.winbackCampaign.findUnique({ where: { id: campaignId } })
@@ -340,7 +387,7 @@ export async function setSetting(key: string, value: string): Promise<void> {
 
 /** Every switch the dispatcher reads, for the gate and the /winback page. */
 export async function winbackSwitches(): Promise<{ enabled: boolean; dryRun: boolean; killEnv: boolean; killDb: boolean; smsOptOut: boolean; writeKey: boolean }> {
-  const [killDb, smsOptOut, writeKey] = await Promise.all([setting('winback.killSwitch'), setting('winback.smsOptOut'), hasWriteKey()])
+  const [killDb, smsOptOut, writeKey] = await Promise.all([setting('winback.killSwitch'), setting('winback.smsOptOut'), canWriteOffer()])
   return {
     enabled: process.env.WINBACK_ENABLED === 'true',
     dryRun: process.env.WINBACK_DRY_RUN !== 'false',

@@ -3,7 +3,7 @@ import { auth } from '@/auth'
 import { requireAdmin } from '@/lib/auth-helpers'
 import { canAccessPayments } from '@/lib/payments-access'
 import { prisma } from '@/lib/prisma'
-import { applyWinbackOffer, backfillWinback, log, offerUrlFor, setSetting, stopWinback, winbackSwitches } from '@/lib/winback/engine'
+import { applyWinbackOffer, backfillWinback, log, offerUrlFor, rerenderAllWinback, rerenderWinback, setSetting, stopWinback, winbackSwitches } from '@/lib/winback/engine'
 import { brokenRender, decideSend, inSendWindow } from '@/lib/winback/plan'
 
 /**
@@ -14,8 +14,10 @@ import { brokenRender, decideSend, inSendWindow } from '@/lib/winback/plan'
  *   the latest log lines, and the switches as the dispatcher reads them.
  * POST { action, id? }:
  *   backfill         scan Stripe for failed trial-end conversions and enroll them
- *   approveCampaign  Alex's go-ahead: every message of it may send, and the
+ *   approveCampaign  Alex's go-ahead: its message may send, and the
  *                    $150 offer is applied in Stripe (coupon + credit note)
+ *   rerender         re-read the work done and re-render the message (id, or
+ *                    every open campaign without one); never touches a sent one
  *   unapproveCampaign  take the go-ahead back
  *   approveMessage / skipMessage   one message instead of the whole campaign
  *   stopCampaign     stop it for good (queued messages canceled)
@@ -36,7 +38,7 @@ async function deniedOr(): Promise<{ denied: NextResponse | null; email: string 
 }
 
 /** Why a queued message hasn't gone, in the words the gate uses. */
-function waitingWhy(m: { status: string; step: number; channel: string; approved: boolean; renderedBody: string | null; dueAt: Date | null }, c: { status: string; approved: boolean; offerAppliedAt: Date | null }, s: Awaited<ReturnType<typeof winbackSwitches>>, now: number): string | null {
+function waitingWhy(m: { status: string; channel: string; approved: boolean; renderedBody: string | null; dueAt: Date | null }, c: { status: string; approved: boolean; offerAppliedAt: Date | null; client: { lifecycle: string } | null }, s: Awaited<ReturnType<typeof winbackSwitches>>, now: number): string | null {
   if (m.status !== 'queued') return null
   if (!m.dueAt) return 'waits for the step before it to go'
   if (m.dueAt.getTime() > now) return `due ${m.dueAt.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })} ET`
@@ -49,7 +51,7 @@ function waitingWhy(m: { status: string; step: number; channel: string; approved
     campaignApproved: c.approved,
     messageApproved: m.approved,
     stopSignal: null,
-    step: m.step,
+    clientChurned: c.client?.lifecycle === 'churned',
     channel: m.channel as 'sms' | 'email',
     offerApplied: !!c.offerAppliedAt,
     renderedBody: m.renderedBody,
@@ -61,7 +63,8 @@ function waitingWhy(m: { status: string; step: number; channel: string; approved
   if (d.action === 'defer') return d.reason === 'outside_window' ? 'waits for 9 AM Eastern' : 'an SMS already went today'
   if (d.action === 'hold') {
     if (d.reason === 'awaiting_approval') return 'waiting for your approval'
-    if (d.reason === 'offer_not_applied') return 'waiting for the $150 offer in Stripe (approve the campaign, or add the write key and retry)'
+    if (d.reason === 'offer_not_applied') return 'waiting for the $150 offer in Stripe (approve the campaign, or press Retry offer)'
+    if (d.reason === 'client_churned') return 'held: the client is churned and their site redirects to our sign-up page (Un-churn on Clients first)'
     return 'the render looks broken: it will not send'
   }
   return d.reason === 'disabled' ? 'WINBACK_ENABLED is off' : d.reason.startsWith('kill') ? 'kill switch is on' : d.reason
@@ -75,7 +78,7 @@ export async function GET() {
     prisma.winbackCampaign.findMany({
       orderBy: { createdAt: 'desc' },
       take: 200,
-      include: { client: { select: { id: true, name: true } }, messages: { orderBy: [{ step: 'asc' }, { channel: 'asc' }] } },
+      include: { client: { select: { id: true, name: true, lifecycle: true } }, messages: { orderBy: [{ step: 'asc' }, { channel: 'asc' }] } },
     }),
     winbackSwitches(),
     prisma.winbackLog.findMany({ orderBy: { createdAt: 'desc' }, take: 100 }),
@@ -103,6 +106,11 @@ export async function POST(req: Request) {
     const out = await backfillWinback()
     console.log(`[winback] ${email} ran the backfill: ${out.rows.length} subscription(s) looked at`)
     return NextResponse.json(out)
+  }
+  if (action === 'rerender') {
+    const rows = id ? [{ campaignId: id, who: null, ...(await rerenderWinback(id)) }] : await rerenderAllWinback()
+    console.log(`[winback] ${email} re-rendered ${rows.filter((r) => r.ok).length} of ${rows.length} campaign(s)`)
+    return NextResponse.json({ rows })
   }
   if (action === 'killOn' || action === 'killOff') {
     await setSetting('winback.killSwitch', action === 'killOn' ? 'true' : 'false')

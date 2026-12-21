@@ -1,9 +1,12 @@
 /**
  * The win-back dispatcher: every minute the scheduler asks, and anything due
  * goes through the full gate (src/lib/winback/plan.ts decideSend) right before
- * it sends — kill switches, the master switch, dry run, fresh stop signals,
- * Alex's approval, the 9 AM–7 PM Eastern window, one SMS per client per day,
- * and at most SENDS_PER_TICK real sends a tick.
+ * it sends — kill switches, the master switch, dry run, fresh stop signals, a
+ * churned client, Alex's approval, the offer applied in Stripe, the 9 AM–7 PM
+ * Eastern window, one SMS per client per day, and at most SENDS_PER_TICK real
+ * sends a tick. Right before a real send the Stripe pay link is read fresh
+ * (Stripe's hosted invoice page), and an invoice that's no longer open stops
+ * the campaign instead.
  *
  * Stop signals checked here, right before a send (the webhook stops campaigns
  * on invoice.paid and cancellations the moment Stripe says so):
@@ -19,7 +22,7 @@ import { prisma } from '@/lib/prisma'
 import { getConversationMessages, sendSmsToPhone } from '@/lib/ghl'
 import { sendEmail } from '@/lib/gmail'
 import { decideSend, isOptOut, nextSendTime, SENDS_PER_TICK, type SendGate } from './plan'
-import { log, setting, stopWinback, winbackSwitches } from './engine'
+import { log, payUrlFor, setting, stopWinback, winbackSwitches } from './engine'
 
 const SMS_VAULT_ENTRY = 'GHL Genisys Token'
 const DEFAULT_FROM_EMAIL = 'alex@leadgenisys.com'
@@ -37,7 +40,7 @@ type DueMessage = NonNullable<Awaited<ReturnType<typeof dueMessages>>>[number]
 function dueMessages(now: Date) {
   return prisma.winbackMessage.findMany({
     where: { status: 'queued', dueAt: { not: null, lte: now }, campaign: { status: 'active' } },
-    include: { campaign: true },
+    include: { campaign: { include: { client: { select: { lifecycle: true } } } } },
     orderBy: { dueAt: 'asc' },
     take: 25,
   })
@@ -119,25 +122,37 @@ async function smsSentToday(c: DueMessage['campaign'], now: number): Promise<boo
   return !!row
 }
 
-/** Once a step's first message has gone, the next step's messages get their due time (anchored on the real send). */
-async function scheduleNextStep(campaignId: string, step: number, sentAtMs: number): Promise<void> {
-  const next = step + 1
-  if (next > 3) return
-  const gap = next === 2 ? 24 * 3600_000 : 72 * 3600_000
-  const dueAt = new Date(nextSendTime(sentAtMs + gap))
-  const updated = await prisma.winbackMessage.updateMany({ where: { campaignId, step: next, status: 'queued', dueAt: null }, data: { dueAt } })
-  if (updated.count) await log(campaignId, 'scheduled', { step: next, dueAt: dueAt.toISOString() })
+const STRIPE_PAY_LINK = /https:\/\/invoice\.stripe\.com\/\S+/
+
+/**
+ * The body with Stripe's pay link read fresh, or null when the invoice is no
+ * longer open (paid, voided): the campaign stops instead of sending. A Stripe
+ * hiccup keeps the link the message was rendered with.
+ */
+async function freshBody(m: DueMessage): Promise<string | null> {
+  const body = m.renderedBody ?? ''
+  const pay = await payUrlFor(m.campaign.stripeInvoiceId)
+  if (pay.status && pay.status !== 'open') {
+    await stopWinback({ invoiceId: m.campaign.stripeInvoiceId }, pay.status === 'paid' ? 'stopped_paid' : 'stopped_manual', `the invoice is ${pay.status}: nothing to win back`)
+    return null
+  }
+  return pay.url ? body.replace(STRIPE_PAY_LINK, pay.url) : body
 }
 
 async function sendOne(m: DueMessage, now: number): Promise<'sent' | 'failed'> {
   const c = m.campaign
   try {
+    const body = await freshBody(m)
+    if (body === null) {
+      await prisma.winbackMessage.update({ where: { id: m.id }, data: { status: 'canceled' } }).catch(() => null)
+      return 'failed'
+    }
     if (m.channel === 'sms') {
       if (!c.customerPhone) throw new Error('no phone on the campaign')
       const config = await prisma.remindersConfig.findUnique({ where: { id: 'singleton' }, select: { senderPhone: true } }).catch(() => null)
       const res = await sendSmsToPhone(SMS_VAULT_ENTRY, {
         phone: c.customerPhone,
-        message: m.renderedBody ?? '',
+        message: body,
         firstName: c.customerName?.split(/\s+/)[0],
         companyName: c.customerName ?? undefined,
         fromNumber: config?.senderPhone?.trim() || undefined,
@@ -150,11 +165,10 @@ async function sendOne(m: DueMessage, now: number): Promise<'sent' | 'failed'> {
     } else {
       if (!c.customerEmail) throw new Error('no email on the campaign')
       const from = (await setting('winback.fromEmail'))?.trim() || DEFAULT_FROM_EMAIL
-      const result = await sendEmail({ accountEmail: from, fromName: DEFAULT_FROM_NAME, to: c.customerEmail, subject: m.renderedSubject ?? 'Your website', body: m.renderedBody ?? '' })
+      const result = await sendEmail({ accountEmail: from, fromName: DEFAULT_FROM_NAME, to: c.customerEmail, subject: m.renderedSubject ?? 'Your website with Lead Genisys', body })
       await prisma.winbackMessage.update({ where: { id: m.id }, data: { status: 'sent', sentAt: new Date(now), providerId: result.id ?? null, error: null } })
       await log(c.id, 'sent', { step: m.step, channel: 'email', to: c.customerEmail, from, gmailId: result.id ?? null }, m.id)
     }
-    await scheduleNextStep(c.id, m.step, now)
     return 'sent'
   } catch (err) {
     const why = (err instanceof Error ? err.message : String(err)).slice(0, 300)
@@ -207,7 +221,7 @@ export async function maybeRunWinback(now: number = Date.now()): Promise<{ sent:
         campaignApproved: c.approved,
         messageApproved: m.approved,
         stopSignal: signals.get(c.id) ?? null,
-        step: m.step,
+        clientChurned: c.client?.lifecycle === 'churned',
         channel: m.channel as 'sms' | 'email',
         offerApplied: !!c.offerAppliedAt,
         renderedBody: m.renderedBody,

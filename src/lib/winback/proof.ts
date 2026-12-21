@@ -1,12 +1,12 @@
 /**
- * The SEO facts a win-back message may cite, for one client: the latest Search
- * Console snapshot the engine collected (SeoRun.snapshot.gsc), the live pages
- * built (SeoPost), the SEO work ledger, and the live site itself. Read once at
- * enrollment and frozen on WinbackCampaign.seoSnapshot, so all three messages
- * tell the same story. Read-only everywhere.
+ * What we've done for one client, for the win-back message: the site itself,
+ * the SEO work log (ServiceLedgerEntry kind "seo" — the hand-written posts,
+ * page rewrites, Google and Bing submissions), the engine's live posts
+ * (SeoPost), and the latest Search Console snapshot (SeoRun.snapshot.gsc).
+ * Stored on WinbackCampaign.seoSnapshot when the message renders. Read-only.
  */
 import { prisma } from '@/lib/prisma'
-import type { WinbackSeoProof } from './plan'
+import { EMPTY_WORK, workFromLog, type WinbackWork } from './plan'
 
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -34,52 +34,36 @@ function gscOf(runs: Array<{ snapshot: unknown }>): Obj | null {
   return null
 }
 
-export async function getWinbackSeoProof(clientId: string | null): Promise<WinbackSeoProof> {
-  const empty: WinbackSeoProof = {
-    domain: null,
-    topQueries: [],
-    pagesWithImpressions: 0,
-    totalImpressions: 0,
-    totalClicks: 0,
-    priorImpressions: null,
-    builtPages: 0,
-    seoLedgerEntries: 0,
-    foundationInstalled: false,
-  }
-  if (!clientId) return empty
+export async function getWinbackWork(clientId: string | null): Promise<WinbackWork> {
+  if (!clientId) return { ...EMPTY_WORK }
   const [client, site, ledger] = await Promise.all([
     prisma.client.findUnique({ where: { id: clientId }, select: { siteUrl: true } }),
     prisma.seoSite.findFirst({
       where: { clientId },
       select: {
         liveUrl: true,
-        foundationStatus: true,
         runs: { orderBy: { createdAt: 'desc' }, take: 8, select: { snapshot: true } },
         posts: { where: { status: 'live' }, select: { id: true } },
       },
     }),
-    prisma.serviceLedgerEntry.count({ where: { clientId, kind: 'seo' } }),
+    prisma.serviceLedgerEntry.findMany({ where: { clientId, kind: 'seo' }, select: { title: true, detail: true } }),
   ])
   const domain = domainOf(client?.siteUrl) ?? domainOf(site?.liveUrl)
   const gsc = site ? gscOf(site.runs) : null
   const totals = gsc && isObj(gsc.totals) ? gsc.totals : null
-  const prior = gsc && isObj(gsc.prior) ? gsc.prior : null
   const topQueries = (gsc && Array.isArray(gsc.topQueries) ? gsc.topQueries : [])
     .filter(isObj)
     .filter((q) => typeof q.query === 'string' && q.query.trim() && num(q.impressions) > 0)
     .sort((a, b) => num(b.impressions) - num(a.impressions))
-    .slice(0, 3)
+    .slice(0, 2)
     .map((q) => String(q.query).trim())
-  const topPages = gsc && Array.isArray(gsc.topPages) ? gsc.topPages.filter(isObj) : []
+  const logged = workFromLog(ledger)
   return {
+    ...logged,
+    // The engine's posts and the hand-written ones can overlap in the log: the larger count, never the sum.
+    blogPosts: Math.max(logged.blogPosts, site?.posts.length ?? 0),
     domain,
     topQueries,
-    pagesWithImpressions: topPages.filter((p) => num(p.impressions) > 0).length,
     totalImpressions: totals ? num(totals.impressions) : 0,
-    totalClicks: totals ? num(totals.clicks) : 0,
-    priorImpressions: prior ? num(prior.impressions) : null,
-    builtPages: site?.posts.length ?? 0,
-    seoLedgerEntries: ledger,
-    foundationInstalled: site?.foundationStatus === 'installed',
   }
 }

@@ -2,9 +2,8 @@
  * Pause, resume and cancel a Stripe subscription from the Clients page's
  * subscriptions table. The read side (stripe-billing.ts) stays read-only.
  *
- * The key: a "Stripe Billing Write Key" in the Vault when there is one (the
- * entry win-back uses), else the Hub's own Stripe key ("Stripe Official
- * Restricted"), which Alex gave Subscriptions: Write in Stripe on 2026-12-19.
+ * The key: the Hub's own Stripe key ("Stripe Official Restricted"), which Alex
+ * gave Subscriptions: Write in Stripe on 2026-12-19 (win-back uses it too).
  * The buttons unlock only once Stripe confirms the key may write subscriptions.
  *
  *   pause         collection paused (pause_collection[behavior]=void): new
@@ -18,11 +17,8 @@
 import { createHash } from 'node:crypto'
 import { firstSecret, STRIPE_KEY_ENTRIES } from '@/lib/stripe-onboarding'
 import { invalidateBillingSnapshot } from '@/lib/stripe-billing'
-import { WINBACK_WRITE_KEY_ENTRIES } from '@/lib/winback/engine'
 
-/** A key of its own for writes, when the Vault has one (win-back's). */
-export const SUBSCRIPTION_WRITE_KEY_ENTRIES = WINBACK_WRITE_KEY_ENTRIES
-/** Else the Hub's main Stripe key, once it has Subscriptions: Write. Win-back never falls back to it. */
+/** The Hub's main Stripe key, once it has Subscriptions: Write. */
 export const SUBSCRIPTION_FALLBACK_KEY_ENTRIES = STRIPE_KEY_ENTRIES
 export const SUBSCRIPTION_ACTIONS = ['pause', 'resume', 'cancel_end', 'undo_cancel', 'cancel_now'] as const
 export type SubscriptionAction = (typeof SUBSCRIPTION_ACTIONS)[number]
@@ -35,9 +31,9 @@ type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v)
 type Key = { name: string; value: string }
 
-/** The key to pause and cancel with: the write key when the Vault has one, else the main Stripe key (null when neither). */
+/** The key to pause and cancel with (null when the Vault has none). */
 async function subscriptionKey(): Promise<Key | null> {
-  return (await firstSecret(SUBSCRIPTION_WRITE_KEY_ENTRIES)) ?? (await firstSecret(SUBSCRIPTION_FALLBACK_KEY_ENTRIES))
+  return firstSecret(SUBSCRIPTION_FALLBACK_KEY_ENTRIES)
 }
 
 const PROBE_TTL_MS = 60_000
@@ -71,8 +67,6 @@ async function canWriteSubscriptions(key: Key): Promise<boolean> {
 }
 
 export async function canChangeSubscriptions(): Promise<boolean> {
-  const own = await firstSecret(SUBSCRIPTION_WRITE_KEY_ENTRIES)
-  if (own) return true
   const main = await firstSecret(SUBSCRIPTION_FALLBACK_KEY_ENTRIES)
   return !!main && (await canWriteSubscriptions(main))
 }

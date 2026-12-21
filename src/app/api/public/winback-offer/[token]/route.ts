@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { paymentsStripeKey, stripeRead } from '@/lib/stripe-billing'
-import { hasWriteKey, log, stripeWrite } from '@/lib/winback/engine'
+import { canWriteOffer, log, stripeWrite } from '@/lib/winback/engine'
 
 /**
- * The link a win-back message carries: /api/public/winback-offer/<token>.
+ * The link the first win-back drafts carried: /api/public/winback-offer/<token>.
+ * Since 2026-12-21 the message links Stripe's own invoice page instead (a
+ * Render address read as phishing); this stays so any old link still works.
  * Stripe's own payment pages expire, so the message links the Hub and the Hub
  * sends them on, fresh, when they click:
  *
@@ -42,7 +44,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ token: stri
   }
 
   // No open invoice to show (paid, voided, or unreadable): let them fix the card instead.
-  if (await hasWriteKey()) {
+  if (await canWriteOffer()) {
     const portal = await stripeWrite('/billing_portal/sessions', { customer: campaign.stripeCustomerId, 'flow_data[type]': 'payment_method_update', return_url: 'https://free.leadgenisys.com' }, `winback-portal-${token}-${Date.now()}`)
     const url = portal.ok && isObj(portal.data) && typeof portal.data.url === 'string' ? portal.data.url : null
     if (url) return NextResponse.redirect(url, 302)

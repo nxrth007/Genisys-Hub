@@ -33,7 +33,7 @@ type Msg = {
 
 type Campaign = {
   id: string
-  client: { id: string; name: string } | null
+  client: { id: string; name: string; lifecycle: string } | null
   customerName: string | null
   customerEmail: string | null
   customerPhone: string | null
@@ -92,15 +92,18 @@ export default function WinbackPage() {
       const res = await fetch('/api/admin/winback', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(a) })
       const out = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(out.error || `HTTP ${res.status}`)
-      return out as { rows?: Array<{ customer: string | null; outcome: string }>; offer?: { ok: boolean; error: string | null } | null }
+      return out as { rows?: Array<{ customer?: string | null; outcome?: string; ok?: boolean; why?: string }>; offer?: { ok: boolean; error: string | null } | null }
     },
     onSuccess: (out, a) => {
-      if (a.action === 'backfill' && out.rows) {
+      if (a.action === 'rerender' && out.rows) {
+        const done = out.rows.filter((r) => r.ok).length
+        setMsg({ ok: true, text: `Re-rendered ${done} of ${out.rows.length} campaign(s) from the latest work log.` })
+      } else if (a.action === 'backfill' && out.rows) {
         const created = out.rows.filter((r) => r.outcome === 'created').length
-        const review = out.rows.filter((r) => r.outcome.startsWith('needs review')).length
+        const review = out.rows.filter((r) => r.outcome?.startsWith('needs review')).length
         setMsg({ ok: true, text: `Scanned ${out.rows.length} past-due subscription(s): ${created} enrolled, ${review} need a look, the rest were already in or didn't qualify.` })
       } else if (a.action === 'approveCampaign') {
-        setMsg(out.offer && !out.offer.ok ? { ok: false, text: `Approved, but the $150 offer couldn't be applied in Stripe: ${out.offer.error}. Messages 2 and 3 hold until it works (Retry offer).` } : { ok: true, text: 'Approved. The $150 offer is applied in Stripe; messages go out on schedule inside 9 AM–7 PM ET.' })
+        setMsg(out.offer && !out.offer.ok ? { ok: false, text: `Approved, but the $150 offer couldn't be applied in Stripe: ${out.offer.error}. The message holds until it works (Retry offer).` } : { ok: true, text: 'Approved. The $150 offer is applied in Stripe; the message goes out inside 9 AM–7 PM ET.' })
       } else {
         setMsg(null)
       }
@@ -122,10 +125,13 @@ export default function WinbackPage() {
     <div className="space-y-4 p-6">
       <PageHeader
         title="Win-back"
-        subtitle="A trial ends, the $297 charge declines, and a three-message sequence (SEO proof + the $150/month case-study offer) goes out — only after your approval, inside 9 AM–7 PM Eastern, and it stops itself the moment they pay, cancel, reply or text STOP."
+        subtitle="A trial ends, the $297 charge declines, and one message goes out: what we built and did for their SEO, plus $150/month for two months with Stripe's own pay link. Only after your approval, inside 9 AM–7 PM Eastern, and never once they pay, cancel or reply."
         breadcrumbs={[{ label: 'Genisys' }, { label: 'Win-back' }]}
         actions={
           <div className="flex items-center gap-2">
+            <button type="button" className={btn} disabled={act.isPending} onClick={() => act.mutate({ action: 'rerender' })} title="Re-read every open campaign's work log and re-render its message. Never touches one that has sent.">
+              <RefreshCw className="h-3.5 w-3.5" /> Re-render messages
+            </button>
             <button type="button" className={btn} disabled={act.isPending} onClick={() => act.mutate({ action: 'backfill' })} title="Look at every past-due Stripe subscription that had a trial and enroll the failed conversions (the first 8 included). Safe to run twice.">
               {act.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />} Scan Stripe for failed conversions
             </button>
@@ -149,7 +155,7 @@ export default function WinbackPage() {
           <Pill on={s.enabled} yes="Sending engine on" no="Sending engine off (WINBACK_ENABLED)" />
           <Pill on={!s.dryRun} yes="Live sends" no="Dry run — nothing sends (WINBACK_DRY_RUN)" warnWhenOff={false} />
           <Pill on={!kill} yes="Kill switch off" no="KILL SWITCH ON" />
-          <Pill on={s.writeKey} yes="Stripe write key in the Vault" no='No "Stripe Billing Write Key" in the Vault — the $150 offer can’t be applied yet' />
+          <Pill on={s.writeKey} yes="Stripe key can apply the $150 offer" no='“Stripe Official Restricted” can’t write coupons yet — the $150 offer can’t be applied' />
           <span className="text-muted-foreground">{q.data?.inWindow ? 'Inside the send window (9 AM–7 PM ET)' : 'Outside the send window: due messages wait for 9 AM ET'}</span>
         </div>
       )}
@@ -175,7 +181,7 @@ export default function WinbackPage() {
                 <th className="py-2.5 pr-3 font-medium">Client</th>
                 <th className="px-2 py-2.5 font-medium">Failed</th>
                 <th className="px-2 py-2.5 font-medium">Amount</th>
-                <th className="px-2 py-2.5 font-medium">Proof</th>
+                <th className="px-2 py-2.5 font-medium">Work</th>
                 <th className="px-2 py-2.5 font-medium">Messages</th>
                 <th className="px-2 py-2.5 font-medium">Status</th>
                 <th className="px-2 py-2.5 text-right font-medium">Approval</th>
@@ -229,6 +235,7 @@ function CampaignRow({ c, sent, isOpen, toggle, act, busy }: { c: Campaign; sent
             <span className="block truncate text-[13.5px] font-semibold">{c.customerName ?? 'Unknown'}</span>
           )}
           <span className="block truncate text-[12px] text-muted-foreground">{[c.customerEmail, c.customerPhone].filter(Boolean).join(' · ') || 'no contact details'}</span>
+          {c.client?.lifecycle === 'churned' && c.status === 'active' && <span className="mt-0.5 block text-[12px] leading-snug text-warning">Churned: held until you Un-churn them on Clients</span>}
           {c.stoppedReason && <span className="mt-0.5 block text-[12px] leading-snug text-muted-foreground/80">{c.stoppedReason}</span>}
           {c.offerError && (
             <span className="mt-0.5 flex items-start gap-1 text-[12px] leading-snug text-warning">
@@ -242,9 +249,9 @@ function CampaignRow({ c, sent, isOpen, toggle, act, busy }: { c: Campaign; sent
           {c.source === 'backfill' ? ' · backfill' : ''}
         </td>
         <td className="px-2 py-3 tabular-nums">{money(c.amountDueCents)}</td>
-        <td className="px-2 py-3 text-[12.5px]">{c.seoTier ? `Tier ${c.seoTier}` : '—'}</td>
+        <td className="px-2 py-3 text-[12.5px]">{c.seoTier === 1 ? 'On Google' : c.seoTier === 2 ? 'SEO done' : c.seoTier === 3 ? 'Site only' : '—'}</td>
         <td className="px-2 py-3 text-[12.5px] tabular-nums">
-          {sent}/{c.messages.length} sent
+          {c.messages.length === 0 ? '—' : sent ? 'sent' : c.messages[0].channel === 'email' ? 'email' : 'text'}
         </td>
         <td className="px-2 py-3">
           <span className={cn('text-[12.5px]', good && 'text-emerald-500', bad && 'text-warning')}>{label}</span>
@@ -256,7 +263,7 @@ function CampaignRow({ c, sent, isOpen, toggle, act, busy }: { c: Campaign; sent
               className={btnPrimary}
               disabled={busy}
               onClick={() => {
-                if (window.confirm(`Approve the win-back for ${c.client?.name ?? c.customerName ?? 'this client'}?\n\nThis applies the $150/month × 2 offer in Stripe (a credit note on the open invoice + a coupon on the subscription) and lets the three messages send on schedule — for real only once dry run is off.`)) act('approveCampaign', c.id)
+                if (window.confirm(`Approve the win-back for ${c.client?.name ?? c.customerName ?? 'this client'}?\n\nThis applies the $150/month × 2 offer in Stripe (a credit note on the open invoice + a coupon on the subscription) and lets the message send — for real only once dry run is off.`)) act('approveCampaign', c.id)
               }}
             >
               <Check className="h-3.5 w-3.5" /> Approve
@@ -286,7 +293,7 @@ function CampaignRow({ c, sent, isOpen, toggle, act, busy }: { c: Campaign; sent
                   <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted-foreground">
                     {m.channel === 'sms' ? <MessageSquare className="h-3.5 w-3.5" /> : <Mail className="h-3.5 w-3.5" />}
                     <span className="font-medium text-foreground">
-                      Message {m.step} · {m.channel.toUpperCase()}
+                      {m.channel === 'email' ? 'Email' : 'Text'}
                     </span>
                     {m.renderedSubject && <span className="truncate">“{m.renderedSubject}”</span>}
                     <span className="ml-auto inline-flex items-center gap-2">
@@ -297,7 +304,7 @@ function CampaignRow({ c, sent, isOpen, toggle, act, busy }: { c: Campaign; sent
                           failed
                         </span>
                       ) : m.status === 'queued' ? (
-                        <span>{m.waiting ?? (m.dueAt ? `due ${day(m.dueAt)}` : 'waits for the step before it')}</span>
+                        <span>{m.waiting ?? (m.dueAt ? `due ${day(m.dueAt)}` : 'not scheduled')}</span>
                       ) : (
                         <span>{m.status}</span>
                       )}
@@ -323,7 +330,7 @@ function CampaignRow({ c, sent, isOpen, toggle, act, busy }: { c: Campaign; sent
                 </div>
               ))}
               <p className="text-[12px] text-muted-foreground">
-                Offer link in messages 2–3: <span className="font-mono">{c.offerUrl}</span>
+                The pay link is Stripe’s own invoice page, read fresh right before it sends
                 {c.offerAppliedAt ? ` · $150 offer applied in Stripe ${day(c.offerAppliedAt)}` : ' · offer not applied in Stripe yet'}
               </p>
             </div>

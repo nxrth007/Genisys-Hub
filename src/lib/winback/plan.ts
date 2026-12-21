@@ -1,23 +1,19 @@
 /**
- * Win-back (Alex, 2026-12-17): every trial-end $297 charge so far has declined
- * card-side (insufficient funds, expired cards), and the only thing that
- * happened was a team alert nobody acts on. So when the trial-end conversion
- * invoice fails, the Hub runs a three-message recovery sequence — Alex's own
- * wording, a line of real SEO proof for that client, and a $150/month
- * two-month case-study offer — over SMS (the Lead Genisys GHL line) and email.
+ * Win-back (Alex, 2026-12-17; one message since 2026-12-21): when the trial-end
+ * $297 charge declines, the Hub sends ONE message: who we are, what we've done
+ * for them (their site, the SEO work log, what Google already shows), and
+ * $150/month for two months with Stripe's own payment link. Email when we have
+ * their address (from alex@, the inbox their onboarding emails came from), else
+ * a text from the Lead Genisys GHL line. About 20 minutes after the failure,
+ * inside the 9 AM–7 PM Eastern window.
  *
- *   1  15–30 min after the failure, inside the send window: SMS + email
- *   2  24 h after message 1 went: email
- *   3  72 h after message 2 went: SMS + email
- *
- * Follow-ups anchor on the real send time of the message before, so one that
- * waited overnight never compresses the gap. Everything sends through the
- * gate in decideSend: kill switch, master switch, dry run, stop signals,
- * Alex's approval, the 9 AM–7 PM Eastern window, one SMS per client per day.
+ * Everything sends through the gate in decideSend: kill switch, master switch,
+ * dry run, stop signals, a churned client (their site redirects), the offer
+ * already applied in Stripe, Alex's approval.
  *
  * This file is the rules and the words, with no Hub in it
  * (tests/winback-plan.test.mjs loads it). src/lib/winback/engine.ts enrolls
- * and stops campaigns, proof.ts reads the SEO facts, dispatch.ts sends.
+ * and stops campaigns, proof.ts reads the work done, dispatch.ts sends.
  */
 import { firstName } from '../gbp-plan'
 
@@ -53,14 +49,17 @@ export function nextSendTime(dueMs: number): number {
   return t // unreachable: 400 steps cover well over a day
 }
 
-// --- The sequence ------------------------------------------------------------
+// --- The message timing ---------------------------------------------------------
 
-/** Message 1 goes this long after the failure (then waits for the window). */
-export const STEP1_DELAY_MS = 20 * 60_000
-/** Message 2 follows 24 h after message 1 went; message 3, 72 h after message 2. */
-export const STEP_GAP_MS: Record<2 | 3, number> = { 2: 24 * 3600_000, 3: 72 * 3600_000 }
-/** Which channels each step uses. */
-export const STEP_CHANNELS: Record<1 | 2 | 3, Array<'sms' | 'email'>> = { 1: ['sms', 'email'], 2: ['email'], 3: ['sms', 'email'] }
+/** The one message goes this long after the failure (then waits for the window). */
+export const MESSAGE_DELAY_MS = 20 * 60_000
+
+/** One message per client: email when we have their address (room for the work list, from the inbox their onboarding emails came from), else a text. */
+export function winbackChannel(hasEmail: boolean, hasPhone: boolean): 'email' | 'sms' | null {
+  if (hasEmail) return 'email'
+  if (hasPhone) return 'sms'
+  return null
+}
 
 // --- Which failures qualify ----------------------------------------------------
 
@@ -92,61 +91,115 @@ export function qualifyTrialConversionFailure(f: FailedInvoiceFacts): { ok: true
   return { ok: true }
 }
 
-// --- The SEO proof -------------------------------------------------------------
-
-/** The facts about a client's SEO the messages may cite (src/lib/winback/proof.ts reads them). */
-export type WinbackSeoProof = {
-  /** "acmeroofing.com" — the live site's domain, when there is one. */
-  domain: string | null
-  /** Up to 3 top queries by impressions (impressions > 0), from the latest GSC snapshot. */
-  topQueries: string[]
-  pagesWithImpressions: number
-  totalImpressions: number
-  totalClicks: number
-  priorImpressions: number | null
-  /** Live posts/pages the engine or the team built (SeoPost status "live"). */
-  builtPages: number
-  /** SEO work entries in the service ledger (kind "seo"). */
-  seoLedgerEntries: number
-  foundationInstalled: boolean
-}
-
-export type ProofRender = { tier: 1 | 2 | 3; line: string }
-
-const quoteList = (qs: string[]) => qs.map((q) => `"${q}"`).join(qs.length === 3 ? ', ' : ' and ').replace(/, ("[^"]+")$/, ' and $1')
+// --- What we've done for them ---------------------------------------------------
 
 /**
- * The proof line, by tier: 1 real Google Search Console visibility, 2 pages
- * built, 3 a live site. Null means there is nothing true to say (no site at
- * all): don't enroll, flag it for a person. Never an empty token, a zero, or
- * a date.
+ * The work a win-back message may list, for one client: their site, the SEO
+ * work log (ServiceLedgerEntry kind "seo": hand-written posts, page rewrites,
+ * Google and Bing submissions), and what Google already shows. proof.ts reads
+ * it; the message only ever says what is in here.
  */
-export function renderProofLine(p: WinbackSeoProof): ProofRender | null {
-  if (p.topQueries.length > 0) {
-    const pages = p.pagesWithImpressions > 0 ? `, and ${p.pagesWithImpressions} of your ${p.pagesWithImpressions === 1 ? 'page is' : 'pages are'} getting impressions` : ''
-    const gain = p.priorImpressions !== null && p.priorImpressions > 0 && p.totalImpressions > p.priorImpressions ? ', with impressions up on the month before' : ''
-    return { tier: 1, line: `So far your site is showing up on Google for ${quoteList(p.topQueries.slice(0, 3))}${pages}${gain}.` }
+export type WinbackWork = {
+  /** "acmeroofing.com" — the site we built, when there is one. */
+  domain: string | null
+  /** Blog posts published on the live site (the work log's "N blog posts published", or the engine's live posts, whichever is more). */
+  blogPosts: number
+  /** Service pages + the titles and descriptions Google shows were rewritten. */
+  servicePages: boolean
+  /** Each service-area page got its own local notes. */
+  serviceAreaNotes: boolean
+  /** Sitemap submitted to Google Search Console. */
+  google: boolean
+  /** Added to Bing Webmaster Tools. */
+  bing: boolean
+  /** The Google Business Profile is linked from the site. */
+  gbpLinked: boolean
+  /** Images shrunk so pages load faster. */
+  fasterPages: boolean
+  /** Up to 2 searches Google already shows the site for (impressions > 0), from the latest Search Console snapshot. */
+  topQueries: string[]
+  totalImpressions: number
+}
+
+export const EMPTY_WORK: WinbackWork = {
+  domain: null,
+  blogPosts: 0,
+  servicePages: false,
+  serviceAreaNotes: false,
+  google: false,
+  bing: false,
+  gbpLinked: false,
+  fasterPages: false,
+  topQueries: [],
+  totalImpressions: 0,
+}
+
+/** The work log's SEO rows, read into facts. Posts counted only when the row says they were published. */
+export function workFromLog(rows: Array<{ title: string; detail: string | null }>): Omit<WinbackWork, 'domain' | 'topQueries' | 'totalImpressions'> {
+  const w = { blogPosts: 0, servicePages: false, serviceAreaNotes: false, google: false, bing: false, gbpLinked: false, fasterPages: false }
+  for (const r of rows) {
+    const t = r.title ?? ''
+    const d = r.detail ?? ''
+    const posts = d.match(/\b(\d+) blog posts? published\b/i)
+    if (posts) w.blogPosts += Number(posts[1])
+    if (/service page content|search titles/i.test(t)) w.servicePages = true
+    if (/service-area page/i.test(t)) w.serviceAreaNotes = true
+    if (/sitemap submitted to google/i.test(t)) w.google = true
+    if (/bing webmaster/i.test(t)) w.bing = true
+    if (/google business profile|google profile link/i.test(t)) w.gbpLinked = true
+    if (/load faster|oversized images/i.test(t)) w.fasterPages = true
   }
-  if (p.builtPages > 0 && p.domain) {
-    const foundation = p.foundationInstalled ? ', with the technical SEO foundation in place' : ''
-    return { tier: 2, line: `So far we've built out ${p.builtPages} ${p.builtPages === 1 ? 'page' : 'pages'} on ${p.domain} targeting your services and service areas${foundation}.` }
-  }
-  if (p.domain && (p.seoLedgerEntries > 0 || p.foundationInstalled)) {
-    return { tier: 2, line: `So far we've set up the technical SEO foundation on ${p.domain} and are building out your service pages.` }
-  }
-  if (p.domain) {
-    return { tier: 3, line: `Your custom site is live at ${p.domain}, and we're building out its local search presence in your service area.` }
-  }
+  return w
+}
+
+/** 1 Google already shows the site, 2 SEO work done, 3 only the site; null: no site, nothing true to say (a person takes it). */
+export function workTier(w: WinbackWork): 1 | 2 | 3 | null {
+  if (!w.domain) return null
+  if (w.totalImpressions > 0 && w.topQueries.length > 0) return 1
+  if (w.blogPosts > 0 || w.servicePages || w.serviceAreaNotes || w.google || w.bing || w.gbpLinked || w.fasterPages) return 2
+  return 3
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+const quoted = (qs: string[]) => qs.map((q) => `"${q}"`).join(' and ')
+
+function searchEngines(w: WinbackWork): string | null {
+  if (w.google && w.bing) return 'Google and Bing'
+  if (w.google) return 'Google'
+  if (w.bing) return 'Bing'
   return null
 }
 
-// --- The messages ---------------------------------------------------------------
+/** The email's list, one line per thing done, in the order a contractor cares about. */
+export function workList(w: WinbackWork): string[] {
+  if (!w.domain) return []
+  const out = [`Built your website, ${w.domain}`]
+  if (w.blogPosts > 0) out.push(`Wrote and published ${plural(w.blogPosts, 'blog post', 'blog posts')} aimed at searches in your service area`)
+  if (w.servicePages) out.push('Rewrote your service pages and the titles Google shows in search results')
+  if (w.serviceAreaNotes) out.push('Added local details to each of your service-area pages')
+  if (w.gbpLinked) out.push('Linked your Google Business Profile to the site')
+  if (w.fasterPages) out.push('Made your pages load faster')
+  const engines = searchEngines(w)
+  if (engines) out.push(`Submitted your site to ${engines} so ${engines.includes(' and ') ? 'they index' : 'it indexes'} it`)
+  if (w.totalImpressions > 0 && w.topQueries.length > 0) out.push(`Google has already shown your site ${plural(w.totalImpressions, 'time', 'times')} in search, for things like ${quoted(w.topQueries.slice(0, 2))}`)
+  return out
+}
 
-export const SEJ_URL = 'https://www.searchenginejournal.com/seo/how-long-seo-takes/'
+/** The text's version: the three biggest things, in one sentence. */
+function workClause(w: WinbackWork): string {
+  const parts = [`built ${w.domain}`]
+  if (w.blogPosts > 0) parts.push(`published ${plural(w.blogPosts, 'blog post', 'blog posts')} for local searches`)
+  else if (w.servicePages) parts.push('rewrote your service pages for Google')
+  const engines = searchEngines(w)
+  if (engines) parts.push(`submitted it to ${engines}`)
+  return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')}${parts.length > 2 ? ',' : ''} and ${parts[parts.length - 1]}`
+}
+
+// --- The message ---------------------------------------------------------------
+
 /** The offer: $297 − $147 = $150/month for two months (a 50% coupon would give $148.50). */
 export const OFFER_AMOUNT_OFF_CENTS = 14_700
 export const OFFER_MONTHS = 2
-export const OFFER_PROMO_EXPIRES_DAYS = 7
 /** Appended to SMS only when the Hub setting winback.smsOptOut is on (Alex's call). */
 export const SMS_OPTOUT_LINE = 'Reply STOP to opt out'
 
@@ -155,51 +208,44 @@ const SIGN_OFF = 'Alex\nLead Genisys'
 export type WinbackCopyInput = {
   name: string | null
   business: string | null
-  /** From renderProofLine. */
-  proofLine: string
-  /** The campaign's public offer redirect; steps 2 and 3 need it. */
-  offerUrl: string | null
+  work: WinbackWork
+  /** Stripe's own payment page for the open invoice (invoice.stripe.com): it reads $150 once the offer is applied. */
+  payUrl: string | null
+  /** What the failed charge was for, e.g. 29700. */
+  amountDueCents: number | null
   smsOptOut?: boolean
 }
 
 export type WinbackCopy = { subject: string | null; body: string }
 
+const dollars = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`
+
 /**
- * The words of each message. Steps 1 and 3 are Alex's wording kept intact
- * (the proof slots in after the first sentence); step 2 is the draft for his
- * review. No dates, no call offers, no lead or ranking promises.
+ * The one win-back message (Alex, 2026-12-21: "one concise message ... including
+ * what we've done for them"). It says who we are and that they signed up with
+ * us, lists the real work, and makes the $150/month offer with Stripe's own
+ * payment link. No dates, no call offers, no lead or ranking promises.
  */
-export function winbackMessage(step: 1 | 2 | 3, channel: 'sms' | 'email', o: WinbackCopyInput): WinbackCopy {
+export function winbackMessage(channel: 'sms' | 'email', o: WinbackCopyInput): WinbackCopy {
   const first = firstName(o.name) || 'there'
   const business = o.business?.trim() || 'your business'
-  const offer = o.offerUrl ?? '[offer link]'
-  if (step === 1) {
-    const sms = `Hey ${first}, your site has a lot of potential. ${o.proofLine} I'd like to do a case study on your brand. There's not much competition in your area for the search terms we're indexing for.`
-    if (channel === 'sms') return { subject: null, body: o.smsOptOut ? `${sms} ${SMS_OPTOUT_LINE}` : sms }
-    return {
-      subject: `A case study on ${business}`,
-      body: [`Hey ${first},`, `Your site has a lot of potential. ${o.proofLine}`, `I'd like to do a case study on your brand. There's not much competition in your area for the search terms we're indexing for.`, SIGN_OFF].join('\n\n'),
-    }
-  }
-  if (step === 2) {
-    const core = `I'd still like to feature ${business} as a case study. For case-study partners we're offering half off for the next two months, $150/month. This isn't something we offer to anyone else; it covers our working costs while we keep indexing your pages.`
-    if (channel === 'sms') {
-      const sms = `Hey ${first}, ${core} ${o.proofLine} Here's why SEO takes a few months to compound: ${SEJ_URL} You can lock in $150/month here: ${offer}`
-      return { subject: null, body: o.smsOptOut ? `${sms} ${SMS_OPTOUT_LINE}` : sms }
-    }
-    return {
-      subject: '$150/month for the next two months',
-      body: [`Hey ${first},`, core, o.proofLine, `Here's why SEO takes a few months to compound: ${SEJ_URL}`, `You can lock in $150/month here: ${offer}`, SIGN_OFF].join('\n\n'),
-    }
-  }
-  const closer = `It would be a shame to lose all this progress — building an online presence is a necessary and crucial part of building a business nowadays.`
+  const pay = o.payUrl ?? '[pay link]'
+  const payment = o.amountDueCents && o.amountDueCents > 0 ? `the ${dollars(o.amountDueCents)} payment` : 'the first payment'
+  const offer = `$${(29_700 - OFFER_AMOUNT_OFF_CENTS) / 100}/month for the next two months`
   if (channel === 'sms') {
-    const sms = `Hey ${first}, ${o.proofLine} ${closer} The $150/month case-study rate is still open here: ${offer}`
+    const sms = `Hey ${first}, it's Alex from Lead Genisys. Your trial ended and ${payment} for ${business} didn't go through. So far we've ${workClause(o.work)}. I'd hate for you to lose that progress, so if you want to keep going I can do ${offer}: ${pay}`
     return { subject: null, body: o.smsOptOut ? `${sms} ${SMS_OPTOUT_LINE}` : sms }
   }
   return {
-    subject: 'The progress on your site',
-    body: [`Hey ${first},`, `${o.proofLine} ${closer}`, `The $150/month case-study rate is still open here: ${offer}`, SIGN_OFF].join('\n\n'),
+    subject: 'Your website with Lead Genisys',
+    body: [
+      `Hey ${first},`,
+      `It's Alex from Lead Genisys. Your trial ended and ${payment} for ${business} didn't go through, so here's what we've done for you so far:`,
+      workList(o.work).map((l) => `- ${l}`).join('\n'),
+      `SEO builds up over a few months, and I'd hate for you to lose this progress. If you want to keep going, I can do ${offer}. You can pay here: ${pay}`,
+      `If you'd rather not continue, just reply and let me know.`,
+      SIGN_OFF,
+    ].join('\n\n'),
   }
 }
 
@@ -233,9 +279,10 @@ export type SendGate = {
   messageApproved: boolean
   /** Why the campaign must stop (they paid, canceled, replied, opted out), or null. */
   stopSignal: string | null
-  step: number
+  /** The client is churned in the Hub: their site redirects to our sign-up page, so "we built your site" would be a lie until they're un-churned. */
+  clientChurned: boolean
   channel: 'sms' | 'email'
-  /** Steps 2–3 promise $150/month: the discount must be applied in Stripe first. */
+  /** The message promises $150/month: the discount must be applied in Stripe first. */
   offerApplied: boolean
   renderedBody: string | null
   /** An SMS already went to this client in the last 24 h. */
@@ -247,10 +294,10 @@ export type SendDecision =
   | { action: 'send' }
   | { action: 'dry_run' }
   | { action: 'defer'; reason: 'outside_window' | 'sms_daily_cap' }
-  | { action: 'hold'; reason: 'awaiting_approval' | 'offer_not_applied' | 'broken_render' }
+  | { action: 'hold'; reason: 'awaiting_approval' | 'offer_not_applied' | 'broken_render' | 'client_churned' }
   | { action: 'block'; reason: string }
 
-/** Every rule between a due message and a client's phone, in order. Evaluated right before every send. */
+/** Every rule between a due message and a client, in order. Evaluated right before every send. */
 export function decideSend(g: SendGate): SendDecision {
   if (g.killEnv) return { action: 'block', reason: 'kill_env' }
   if (g.killDb) return { action: 'block', reason: 'kill_db' }
@@ -258,11 +305,12 @@ export function decideSend(g: SendGate): SendDecision {
   if (g.campaignStatus !== 'active') return { action: 'block', reason: `campaign ${g.campaignStatus}` }
   if (g.stopSignal) return { action: 'block', reason: g.stopSignal }
   if (brokenRender(g.renderedBody)) return { action: 'hold', reason: 'broken_render' }
-  if (g.step >= 2 && !g.offerApplied) return { action: 'hold', reason: 'offer_not_applied' }
+  if (g.clientChurned) return { action: 'hold', reason: 'client_churned' }
   if (!inSendWindow(g.now)) return { action: 'defer', reason: 'outside_window' }
   if (g.channel === 'sms' && g.smsSentToday) return { action: 'defer', reason: 'sms_daily_cap' }
   if (g.dryRun) return { action: 'dry_run' }
   if (!g.campaignApproved && !g.messageApproved) return { action: 'hold', reason: 'awaiting_approval' }
+  if (!g.offerApplied) return { action: 'hold', reason: 'offer_not_applied' }
   return { action: 'send' }
 }
 
