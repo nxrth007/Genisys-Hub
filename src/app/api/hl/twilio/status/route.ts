@@ -1,5 +1,7 @@
 import { prisma } from '@/lib/prisma'
 import { fireTrigger } from '@/lib/hl/automation'
+import { noteAlertArrived, noteAlertFailed } from '@/lib/hl/alert-failures'
+import { readAlertQuery } from '@/lib/hl/alert-failures-plan'
 import { recordSmsStatus } from '@/lib/hl/messages'
 import { isFromTwilio, twilioParams } from '@/lib/hl/twilio'
 
@@ -19,7 +21,10 @@ const ERRORS: Record<string, string> = {
 /** Codes meaning the number itself can't take texts (not a passing carrier hiccup). */
 const INVALID_NUMBER = new Set(['30003', '30005', '30006', '21614', '21211'])
 
-/** POST /api/hl/twilio/status: delivery receipts for texts Genisys OS sent. */
+/**
+ * POST /api/hl/twilio/status: delivery receipts for texts Genisys OS sent. An owner alert's says whose it was
+ * (?alert=, which Twilio signs with the rest): one that never arrived is kept for the Office.
+ */
 export async function POST(req: Request) {
   const p = await twilioParams(req)
   if (!(await isFromTwilio(req, p))) return new Response('Forbidden', { status: 403 })
@@ -27,6 +32,12 @@ export async function POST(req: Request) {
   const status = (p.MessageStatus || p.SmsStatus || '').toLowerCase()
   if (sid && status) {
     const code = p.ErrorCode
+    const alert = readAlertQuery(new URL(req.url).searchParams)
+    if (alert) {
+      if (status === 'failed' || status === 'undelivered') await noteAlertFailed({ ...alert, channel: 'sms', to: p.To ?? '', sid, code: Number(code) || null })
+      else if (status === 'delivered' && p.To) await noteAlertArrived(alert.accountId, p.To)
+      return new Response(null, { status: 204 })
+    }
     const error = code ? `${ERRORS[code] ?? 'Delivery failed'} (Twilio ${code})` : null
     await recordSmsStatus(sid, status, error)
     // The number can't get texts at all: workflows listening for that (GHL's "Twilio validation error") run.

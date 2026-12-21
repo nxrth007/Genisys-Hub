@@ -1,14 +1,17 @@
 import { NextResponse } from 'next/server'
 import { hlError, hlGuard, jsonBody, str } from '@/lib/hl/http'
 import { twilioOverview } from '@/lib/hl/twilio'
+import { readTwilioWatch } from '@/lib/hl/twilio-watch'
+import { balanceLine, twilioWarning } from '@/lib/hl/twilio-watch-plan'
 import { readTwilioSettings, saveTwilioSettings } from '@/lib/hl/verification'
 
-/** GET: is Twilio connected, and is Genisys's business profile approved (toll-free verification needs it)? */
+/** GET: is Twilio connected, how much money is left (as last checked), and is Genisys's business profile approved (toll-free verification needs it)? */
 export async function GET() {
   const guard = await hlGuard()
   if (guard instanceof NextResponse) return guard
-  const [overview, settings] = await Promise.all([twilioOverview(), readTwilioSettings()])
-  return NextResponse.json({ ...overview, settings })
+  const [overview, settings, watch] = await Promise.all([twilioOverview(), readTwilioSettings(), readTwilioWatch().catch(() => null)])
+  const balance = watch ? { line: balanceLine(watch), warning: twilioWarning(watch, new Date())?.text ?? null, checkedAt: watch.checkedAt } : null
+  return NextResponse.json({ ...overview, settings, balance })
 }
 
 /** PUT { customerProfileSid?, notificationEmail? } */

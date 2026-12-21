@@ -7,7 +7,7 @@ import { SetupSummary } from '@/components/genisys-os/agency'
 import { SpamFilterCard } from '@/components/genisys-os/spam-filter'
 import { Card, PageHeader, Spinner, hlFetch } from '@/components/genisys-os/ui'
 
-type Twilio = { ok: boolean; error: string | null; accountName: string | null; accountType: string | null; profiles: { status: string; kind: string }[]; hubNumber: string | null }
+type Twilio = { ok: boolean; error: string | null; accountName: string | null; accountType: string | null; profiles: { status: string; kind: string }[]; hubNumber: string | null; balance: { line: string | null; warning: string | null } | null }
 type Porkbun = { connected: boolean; sandbox: boolean; account: string | null; error: string | null; spendLimitCents: number | null; monthlySpendCents: number | null }
 
 function Row({ icon, title, ok, detail }: { icon: React.ReactNode; title: string; ok: boolean | null; detail: string }) {
@@ -35,13 +35,14 @@ export default function AgencySettingsPage() {
         <Row
           icon={<Phone className="h-5 w-5" />}
           title="Phone system: Twilio"
-          ok={twilio.isLoading ? null : !!twilio.data?.ok && twilio.data.accountType !== 'Trial'}
+          ok={twilio.isLoading ? null : !!twilio.data?.ok && twilio.data.accountType !== 'Trial' && !twilio.data.balance?.warning}
           detail={
-            twilio.data?.ok
+            twilio.data?.balance?.warning ??
+            (twilio.data?.ok
               ? twilio.data.accountType === 'Trial'
                 ? `Connected${twilio.data.accountName ? `: ${twilio.data.accountName}` : ''}, but still a free trial: one number, texts only to verified phones, no A2P. Upgrade it in the Twilio Console (pay as you go).`
-                : `Connected${twilio.data.accountName ? `: ${twilio.data.accountName}` : ''}${twilio.data.hubNumber ? ` · Owner alerts go from Lead Genisys’s ${twilio.data.hubNumber} until a client’s own number is approved` : ' · Lead Genisys has no approved number, so owner alerts wait for each client’s own'}`
-              : (twilio.data?.error ?? 'Add “Twilio Account SID” and “Twilio Auth Token” to the Vault.')
+                : `Connected${twilio.data.accountName ? `: ${twilio.data.accountName}` : ''}${twilio.data.balance?.line ? ` · ${twilio.data.balance.line}` : ''}${twilio.data.hubNumber ? ` · Owner alerts go from Lead Genisys’s ${twilio.data.hubNumber} until a client’s own number is approved` : ' · Lead Genisys has no approved number, so owner alerts wait for each client’s own'}`
+              : (twilio.data?.error ?? 'Add “Twilio Account SID” and “Twilio Auth Token” to the Vault.'))
           }
         />
         <Row

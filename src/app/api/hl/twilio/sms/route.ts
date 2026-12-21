@@ -5,6 +5,7 @@ import { readProfile } from '@/lib/hl/accounts'
 import { recordInboundSms, textingReady } from '@/lib/hl/messages'
 import { forwardTextBody, ownerPhones } from '@/lib/hl/number-plan'
 import { lockedOut } from '@/lib/hl/open-account'
+import { noteAlertFailed } from '@/lib/hl/alert-failures'
 import { noteOwnerAlert } from '@/lib/hl/owner-alerts'
 import { handleOwnerText } from '@/lib/hl/owner-text'
 import { isFromTwilio, sendTwilioSms, twilioParams, twiml } from '@/lib/hl/twilio'
@@ -49,15 +50,16 @@ export async function POST(req: Request) {
     after(async () => {
       // From the business number once it can text, so the owner's reply there reaches the lead; until then from Genisys's.
       const relay = textingReady(number).ok
+      const about = { accountId: number.accountId, contactId: r.contact.id }
       const from = relay ? number.number : (await genisysSender())?.number
-      if (!from) return console.warn('[genisys-os] text forward skipped: Lead Genisys has no approved number to send it from')
+      if (!from) return noteAlertFailed({ ...about, channel: 'sms', to, error: 'there’s no approved number to send it from' })
       const name = [r.contact.firstName, r.contact.lastName].filter(Boolean).join(' ')
       const body = forwardTextBody({ business: profile.businessName || account?.name || 'Your business', from: p.From, name, body: p.Body ?? '', media: media.length, relay })
       try {
-        await sendTwilioSms({ from, to, body })
+        await sendTwilioSms({ from, to, body, alert: about })
         await noteOwnerAlert(number.accountId, [to], r.contact.id)
       } catch (err) {
-        console.warn('[genisys-os] text forward failed:', err instanceof Error ? err.message : err)
+        await noteAlertFailed({ ...about, channel: 'sms', to, error: err })
       }
     })
   }

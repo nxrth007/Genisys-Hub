@@ -7,6 +7,7 @@ import { upsertContact } from './contacts'
 import { sendTwilioSms } from './twilio'
 import { genisysSender } from './genisys-sender'
 import { noteOwnerAlert } from './owner-alerts'
+import { noteAlertFailed } from './alert-failures'
 import { notifyInbox } from './push'
 
 /**
@@ -131,34 +132,52 @@ export async function sendSmsToContact(o: { accountId: string; contactId: string
  * An owner notification text. From the sub-account's number once it can text;
  * until then from Genisys's own approved number (Lead Genisys's, see
  * genisys-sender.ts), so owners hear about leads even before verification
- * finishes, or before they have a number at all. `about` is the lead it's
- * about: a reply from the owner's phone then goes to them (owner-text.ts).
+ * finishes, or before they have a number at all. `alert` marks it as an
+ * owner alert and names the lead it's about: a reply from the owner's phone
+ * then goes to them (owner-text.ts), and one that doesn't get through shows
+ * in the Office (alert-failures.ts).
  */
-export async function sendInternalSms(accountId: string, to: string[], body: string, about?: { contactId: string }): Promise<SendResult> {
-  if (!to.length) return { ok: false, detail: 'No notification phone on the sub-account (Settings → Business Profile)' }
+export async function sendInternalSms(accountId: string, to: string[], body: string, alert?: { contactId: string | null }): Promise<SendResult> {
+  const missed = async (phone: string, error?: unknown) => {
+    if (alert) await noteAlertFailed({ accountId, contactId: alert.contactId, channel: 'sms', to: phone, error })
+  }
+  if (!to.length) {
+    await missed('')
+    return { ok: false, detail: 'No notification phone on the sub-account (Settings → Business Profile)' }
+  }
   const number = await sendingNumber(accountId)
   const from = textingReady(number).ok && number ? number.number : (await genisysSender())?.number
-  if (!from) return { ok: false, detail: 'No number to text from: this sub-account’s number can’t text yet, and Lead Genisys has no approved number either' }
+  if (!from) {
+    await missed(to[0], 'there’s no approved number to send it from')
+    return { ok: false, detail: 'No number to text from: this sub-account’s number can’t text yet, and Lead Genisys has no approved number either' }
+  }
   const results: string[] = []
   const reached: string[] = []
   let ok = false
   for (const phone of to) {
     try {
-      await sendTwilioSms({ from, to: phone, body })
+      await sendTwilioSms({ from, to: phone, body, ...(alert ? { alert: { accountId, contactId: alert.contactId } } : {}) })
       ok = true
       reached.push(phone)
       results.push(`sent to ${phone}`)
     } catch (err) {
       results.push(`${phone}: ${err instanceof Error ? err.message : String(err)}`)
+      await missed(phone, err)
     }
   }
-  if (about && reached.length) await noteOwnerAlert(accountId, reached, about.contactId).catch((err) => console.warn('[genisys-os] owner alert not noted:', err instanceof Error ? err.message : err))
+  if (alert?.contactId && reached.length) await noteOwnerAlert(accountId, reached, alert.contactId).catch((err) => console.warn('[genisys-os] owner alert not noted:', err instanceof Error ? err.message : err))
   return { ok, detail: results.join('; ') }
 }
 
-/** An owner notification email, sent from the Hub's Google account. */
-export async function sendInternalEmail(accountId: string, to: string[], subject: string, body: string): Promise<SendResult> {
-  if (!to.length) return { ok: false, detail: 'No notification email on the sub-account (Settings → Business Profile)' }
+/** An owner notification email, sent from the Hub's Google account. `alert` as in sendInternalSms. */
+export async function sendInternalEmail(accountId: string, to: string[], subject: string, body: string, alert?: { contactId: string | null }): Promise<SendResult> {
+  const missed = async (address: string, error?: unknown) => {
+    if (alert) await noteAlertFailed({ accountId, contactId: alert.contactId, channel: 'email', to: address, error })
+  }
+  if (!to.length) {
+    await missed('')
+    return { ok: false, detail: 'No notification email on the sub-account (Settings → Business Profile)' }
+  }
   const account = await prisma.hlAccount.findUnique({ where: { id: accountId }, select: { profile: true, name: true } })
   const business = readProfile(account?.profile).businessName || account?.name || 'Genisys'
   const from = process.env.AGENT_APPROVAL_FROM_EMAIL || (await getWriterAccountEmail())
@@ -171,6 +190,7 @@ export async function sendInternalEmail(accountId: string, to: string[], subject
       results.push(`sent to ${address}`)
     } catch (err) {
       results.push(`${address}: ${err instanceof Error ? err.message : String(err)}`)
+      await missed(address, err)
     }
   }
   return { ok, detail: results.join('; ') }

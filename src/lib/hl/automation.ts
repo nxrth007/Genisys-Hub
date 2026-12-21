@@ -413,7 +413,7 @@ async function runStep(step: HlStep, c: Ctx, index: number): Promise<StepResult>
     }
     case 'internal_email': {
       const to = emailList(cfg.to?.trim() ? render(cfg.to) : profile.notifyEmail)
-      const r = await sendInternalEmail(c.accountId, to, render(cfg.subject) || 'New lead', render(cfg.body))
+      const r = await sendInternalEmail(c.accountId, to, render(cfg.subject) || 'New lead', render(cfg.body), { contactId: c.contact.id })
       return { ok: r.ok, detail: r.detail }
     }
     case 'wait': {

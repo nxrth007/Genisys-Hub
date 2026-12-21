@@ -6,12 +6,16 @@ import { prisma } from '@/lib/prisma'
 import { gbpOfficeItems } from '@/lib/gbp-setup'
 import { ghlPhoneSystemLink } from '@/lib/ghl-number/queue'
 import { readProfile } from '@/lib/hl/accounts'
+import { recentAlertFailures } from '@/lib/hl/alert-failures'
+import { alertItems } from '@/lib/hl/alert-failures-plan'
 import { readChoices } from '@/lib/hl/domain-plan'
 import { ringTo } from '@/lib/hl/number-plan'
 import { bareHost, siteDomainChoice } from '@/lib/hl/site-plan'
 import { photoTextOffice } from '@/lib/hl/photo-texts'
 import { LEAVE_OUT_HINT } from '@/lib/hl/photo-texts-plan'
 import { pauseAnswerableInHub, readSavedPause } from '@/lib/hl/site-pause'
+import { readTwilioWatch } from '@/lib/hl/twilio-watch'
+import { balanceLine, twilioWarning } from '@/lib/hl/twilio-watch-plan'
 import { deriveOffice, emptyInput, SUBACCOUNT_OPEN_MS, type OfficeInput, type OfficeState, type RenderMonitorIn } from './mapping'
 
 const DAY = 24 * 60 * 60_000
@@ -322,6 +326,11 @@ export async function buildOfficeState(now = new Date()): Promise<OfficeState> {
     })
   }
   input.gbpFailed = profiles.filter((p) => p.status === 'failed').map((p) => ({ clientId: p.clientId, clientName: p.clientName, detail: p.detail, at: p.at }))
+  // Sentinel: owner alerts that didn't get through, and our Twilio account running dry (src/lib/hl).
+  const [failures, twilio] = await Promise.all([safe('owner alerts', () => recentAlertFailures(now), []), safe('twilio watch', readTwilioWatch, null)])
+  const warning = twilio ? twilioWarning(twilio, now) : null
+  input.alarms = [...(warning ? [{ ...warning, link: '/genisys-os/agency/settings' }] : []), ...alertItems(failures, now).map((i) => ({ ...i, kind: 'error' as const }))]
+  input.twilioBalance = twilio ? balanceLine(twilio) : null
   // Site forms made the client's own (src/lib/ghl-form): Atlas shows them like the workflow copy job.
   const formJobs = await safe('form jobs', () =>
     prisma.ghlFormJob.findMany({

@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { getSecretByName } from '@/lib/vault-service'
 import { HlInputError } from './http'
 import { genisysSender } from './genisys-sender'
+import { alertQuery, type AlertTag } from './alert-failures-plan'
 
 /**
  * Twilio for Genisys OS: the Hub's own Twilio account (Vault "Twilio Account
@@ -132,9 +133,10 @@ export async function releaseNumber(numberId: string): Promise<void> {
   await prisma.hlPhoneNumber.update({ where: { id: numberId }, data: { status: 'released', isDefault: false } })
 }
 
-export async function sendTwilioSms(o: { from: string; to: string; body: string }): Promise<{ sid: string; status: string }> {
+/** `alert`: an owner alert, so its delivery receipt says whose it was and a failed one shows in the Office (./alert-failures.ts). */
+export async function sendTwilioSms(o: { from: string; to: string; body: string; alert?: AlertTag }): Promise<{ sid: string; status: string }> {
   const client = await twilioClient()
-  const m = await client.messages.create({ from: o.from, to: o.to, body: o.body, statusCallback: hookUrl(HOOKS.status) })
+  const m = await client.messages.create({ from: o.from, to: o.to, body: o.body, statusCallback: `${hookUrl(HOOKS.status)}${o.alert ? alertQuery(o.alert) : ''}` })
   return { sid: m.sid, status: m.status }
 }
 

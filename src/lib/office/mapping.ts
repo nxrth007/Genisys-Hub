@@ -29,7 +29,7 @@ export const ROSTER: readonly RosterEntry[] = [
   { id: 'echo', name: 'Echo', role: 'A2P registration', color: '#f472b6', source: 'Journey stage "a2p", HlA2p, HlNumberRequest' },
   { id: 'tally', name: 'Tally', role: 'Tracker & QA', color: '#facc15', source: 'Journey stage "qa"' },
   { id: 'scout', name: 'Scout', role: 'SEO engine', color: '#22d3ee', source: 'SeoRun, AppSetting "gbp.send.*"' },
-  { id: 'sentinel', name: 'Sentinel', role: 'Render monitor', color: '#ef4444', source: 'AppSetting "render.monitor"' },
+  { id: 'sentinel', name: 'Sentinel', role: 'Alerts & uptime', color: '#ef4444', source: 'AppSetting "render.monitor", "hl.twilio.watch", HlRecord "alert_failed"' },
 ] as const
 
 export const STAGE_BOT: Record<string, BotId> = {
@@ -174,6 +174,9 @@ export type PhotoResultIn = { accountId: string; clientId: string | null; client
 /** A client's Google profile page that didn't go out (src/lib/gbp-setup.ts). */
 export type GbpFailedIn = { clientId: string; clientName: string; detail: string | null; at: Date }
 /** A domain Forge suggests: Porkbun's all-in first-year price and the renewal, in cents. */
+/** Something the Hub itself noticed is broken: an owner alert that didn't get through, or our Twilio account in trouble (src/lib/hl/alert-failures-plan.ts, twilio-watch-plan.ts). */
+export type AlarmIn = { id: string; kind: 'stuck' | 'error'; text: string; at: Date; link: string | null }
+
 export type DomainChoiceView = { name: string; costCents: number; renewalCents: number | null }
 /** A client's domain question once answered (src/lib/hl/domain-request.ts). */
 export type DomainRequestIn = { id: string; accountId?: string; clientName: string; status: string; name: string | null; detail: string | null; decidedAt: Date | null; updatedAt: Date }
@@ -255,6 +258,9 @@ export type OfficeInput = {
   siteRequests?: SiteRequestIn[]
   gbpFailed?: GbpFailedIn[]
   photoResults?: PhotoResultIn[]
+  alarms?: AlarmIn[]
+  /** "$43.10 left, about $7.20 a day" */
+  twilioBalance?: string | null
 }
 
 export const emptyInput = (): OfficeInput => ({
@@ -1057,6 +1063,13 @@ export function deriveOffice(input: OfficeInput, now: Date, opts: { demo?: boole
     if (rm.lastDigestAt) feed(`rm:${rm.lastDigestAt.getTime()}`, rm.lastDigestAt, 'sentinel', 'Sent the Render log digest', 'thinking')
   }
 
+  // Owner alerts that didn't get through, and our Twilio account.
+  for (const a of input.alarms ?? []) {
+    add('sentinel', { status: a.kind === 'error' ? 'error' : 'needs_you', task: clip(a.text), icon: a.kind === 'error' ? 'error' : 'alert', at: a.at })
+    request(a.id, 'sentinel', a.kind, a.text, a.at, a.link)
+    feed(a.id, a.at, 'sentinel', a.text, a.kind === 'error' ? 'error' : 'needs_you')
+  }
+
   // Handoffs (stage bot -> next stage bot) feed Alfred too.
   const handoffs = deriveHandoffs(input.journeyEvents, now)
 
@@ -1069,7 +1082,7 @@ export function deriveOffice(input: OfficeInput, now: Date, opts: { demo?: boole
     echo: 'No A2P filings moving',
     tally: 'Nothing to check off',
     scout: 'No SEO runs right now',
-    sentinel: rm ? 'Render monitor is off (RENDER_MONITOR_ENABLED)' : 'Render monitor has no state yet',
+    sentinel: input.twilioBalance ? `No failed owner alerts. Twilio: ${input.twilioBalance}` : 'Watching for owner alerts that don’t get through',
   }
 
   const bots: OfficeBot[] = ROSTER.filter((r) => r.id !== 'alfred').map((r) => {

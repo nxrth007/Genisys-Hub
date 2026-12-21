@@ -53,6 +53,8 @@ import { maybeCheckStripeOnboarding } from './stripe-onboarding'
 import { maybeReconcileDisputes } from './disputes/run'
 import { redactSecrets } from './disputes/plan'
 import { maybeRunRenderMonitor } from './render-monitor-run'
+import { maybeWatchTwilio } from './hl/twilio-watch'
+import { twilioWarning } from './hl/twilio-watch-plan'
 import { maybeHealLovableSync } from './seo/lovable-sync-heal'
 import { maybeRunDomainGuard } from './seo/domain-guard'
 import { maybeRunChurnSites } from './churn-site'
@@ -608,6 +610,13 @@ export function initScheduler() {
         if (r?.problems.length) console.log(`[scheduler] render monitor: ${r.problems.length} problem(s), ${r.sent} text(s) sent`)
       })
       .catch((err) => console.error('[scheduler] render monitor failed:', err instanceof Error ? err.message : String(err)))
+    // Twilio: is our account active, and how much money is left? (every 15 min; the Office shows the warning)
+    void maybeWatchTwilio()
+      .then((w) => {
+        const warning = w && twilioWarning(w, new Date())
+        if (warning) console.warn(`[scheduler] twilio: ${warning.text}`)
+      })
+      .catch((err) => console.error('[scheduler] twilio watch failed:', err instanceof Error ? err.message : String(err)))
     // Genisys OS: resume automation runs whose wait is over, and check
     // toll-free verifications Twilio is still reviewing (every 30 min).
     void recoverStuckRuns()
