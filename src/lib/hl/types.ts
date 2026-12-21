@@ -410,6 +410,10 @@ export type HlFormSettings = {
   showLogo?: boolean
   /** Chat widget: the message that pops up beside the button, as GHL's does ('' = none; unset = the heading). */
   greeting?: string
+  /** Let visitors add photos to what they send (default off; ./form-photos.ts). */
+  photoUpload?: boolean
+  /** The words over the photo picker; unset = DEFAULT_PHOTO_LABEL. */
+  photoLabel?: string
   /** Review survey: ratings at or above this (out of 5) go to the Google review link; lower ones leave feedback. */
   reviewThreshold?: number
   /** Where those links go for this form. Blank = the sub-account's (Business Profile), else the Hub's hosted pages. */

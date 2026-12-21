@@ -3,6 +3,7 @@ import type { Prisma } from '@/generated/prisma/client'
 import { readProfile } from './accounts'
 import { fireTrigger } from './automation'
 import { logActivity, upsertContact } from './contacts'
+import { keepableFormPhotos } from './form-photos'
 import { senderOf } from './form-screen-plan'
 import { ownLegalLinks, type OwnLegalLinks } from './legal-links'
 import { toE164 } from './phone'
@@ -85,14 +86,15 @@ export async function publicForm(formId: string, shownOn?: string | null): Promi
   }
 }
 
-export type SubmitOutcome = { ok: true; thankYou: string; submissionId: string } | { ok: false; error: string; field?: string }
+export type SubmitOutcome = { ok: true; thankYou: string; submissionId: string; /** Photos sent that couldn't be kept. */ photosFailed: number } | { ok: false; error: string; field?: string }
 
 /**
  * Check and store a submission. It waits as "screening" until the spam screen (./form-screen.ts, run right
  * after the visitor is thanked) holds it as a sales pitch or delivers it (deliverSubmission): only then does
  * it become a contact, an inbox line and the automations. The visitor is thanked the same either way.
+ * `files` are kept only on a form with photos switched on, and one that can't be read never costs the lead.
  */
-export async function submitForm(formId: string, raw: Record<string, unknown>, meta: { ip: string | null; pageUrl: string | null }): Promise<SubmitOutcome> {
+export async function submitForm(formId: string, raw: Record<string, unknown>, meta: { ip: string | null; pageUrl: string | null }, files: Blob[] = []): Promise<SubmitOutcome> {
   const form = await publicForm(formId)
   if (!form) return { ok: false, error: 'This form is no longer available.' }
   const answers: Record<string, string> = {}
@@ -121,6 +123,7 @@ export async function submitForm(formId: string, raw: Record<string, unknown>, m
   }
   // Who sent it, kept apart so the same sender on other clients' forms can be found.
   const sender = senderOf(answers, form.fields)
+  const { photos, failed } = form.settings.photoUpload === true ? await keepableFormPhotos(files) : { photos: [], failed: 0 }
   const sub = await prisma.hlFormSubmission.create({
     data: {
       formId: form.id,
@@ -131,10 +134,11 @@ export async function submitForm(formId: string, raw: Record<string, unknown>, m
       status: 'screening',
       senderPhone: sender.phone,
       senderEmail: sender.emailKey,
+      ...(photos.length ? { photos: { create: photos } } : {}),
     },
     select: { id: true },
   })
-  return { ok: true, thankYou: form.settings.thankYou || 'Thanks! We’ll be in touch shortly.', submissionId: sub.id }
+  return { ok: true, thankYou: form.settings.thankYou || 'Thanks! We’ll be in touch shortly.', submissionId: sub.id, photosFailed: failed }
 }
 
 /** A submission's answers by field key, without its consent ticks. */
@@ -149,7 +153,7 @@ export function answersOf(data: unknown): Record<string, string> {
  * false when another got there first. `note` adds a line under the answers (one the team let through late).
  */
 export async function deliverSubmission(id: string, o: { claimedAt: Date; screen: Prisma.InputJsonValue; note?: string }): Promise<boolean> {
-  const sub = await prisma.hlFormSubmission.findUnique({ where: { id }, include: { form: { select: { name: true, kind: true, fields: true } } } })
+  const sub = await prisma.hlFormSubmission.findUnique({ where: { id }, include: { form: { select: { name: true, kind: true, fields: true } }, photos: { select: { id: true }, orderBy: { position: 'asc' } } } })
   if (!sub || sub.status !== 'screening' || sub.claimedAt?.getTime() !== o.claimedAt.getTime()) return false
   const fields = asFields(sub.form.fields)
   const answers = answersOf(sub.data)
@@ -178,15 +182,15 @@ export async function deliverSubmission(id: string, o: { claimedAt: Date; screen
     data: { status: 'delivered', contactId: contact.id, screen: o.screen, claimedAt: null },
   })
   if (!won.count) return false
-  const summary = fields
-    .filter((f) => answers[f.key])
-    .map((f) => `${f.label}: ${answers[f.key]}`)
-    .join('\n')
+  const photos = sub.photos.map((p) => p.id)
+  const summary = [...fields.filter((f) => answers[f.key]).map((f) => `${f.label}: ${answers[f.key]}`), ...(photos.length ? [`Photos: ${photos.length}`] : [])].join('\n')
   await logActivity(sub.accountId, contact.id, `${formKind === 'chat' ? 'Chat widget' : sub.form.name}\n${summary}${o.note ? `\n\n${o.note}` : ''}`, {
     formId: sub.formId,
     consent,
     marketingConsent,
     pageUrl: sub.pageUrl,
+    // Conversations shows them under the answers (request-photos.tsx).
+    ...(photos.length ? { photos } : {}),
   })
   await fireFormTriggers(sub.formId, { accountId: sub.accountId, contactId: contact.id, created, formKind, answers })
   return true

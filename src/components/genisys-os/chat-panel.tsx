@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { inkOn, shade } from '@/lib/hl/color'
 import type { HlConsentBox, HlField, HlFormSettings } from '@/lib/hl/types'
 import { BrandAvatar as Avatar, UsFlag, phonePretty as pretty, phoneTyping as typing } from './brand-bits'
+import { PhotoField, photosFailedText, postForm, usePhotoPicker } from './photo-field'
 import { Linked, type PolicyLinks } from './public-form'
 
 /**
@@ -62,6 +63,8 @@ export function ChatPanel({ formId, business, logo, fields, settings, legal, pag
   const [error, setError] = useState<{ text: string; field?: string } | null>(null)
   const [sent, setSent] = useState<{ text: string; phone: string | null } | null>(null)
   const [reply, setReply] = useState<string | null>(null)
+  const [photosNote, setPhotosNote] = useState<string | null>(null)
+  const picker = usePhotoPicker()
   const end = useRef<HTMLDivElement>(null)
   const boxes = settings.consents
   const key = (c: HlConsentBox) => (c.kind === 'marketing' ? 'marketing_consent' : 'sms_consent')
@@ -102,15 +105,13 @@ export function ChatPanel({ formId, business, logo, fields, settings, legal, pag
     setBusy(true)
     setError(null)
     try {
-      const res = await fetch(`/api/hl/public/forms/${formId}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ ...values, ...Object.fromEntries(boxes.map((c) => [key(c), !!ticked[key(c)]])), _page: pageUrl ?? document.referrer, _hp: (document.getElementById('hl-hp') as HTMLInputElement | null)?.value ?? '' }),
-      })
-      const data = (await res.json().catch(() => ({}))) as { error?: string; field?: string; thankYou?: string }
+      const answers = { ...values, ...Object.fromEntries(boxes.map((c) => [key(c), !!ticked[key(c)]])), _page: pageUrl ?? document.referrer, _hp: (document.getElementById('hl-hp') as HTMLInputElement | null)?.value ?? '' }
+      const res = await postForm(formId, answers, picker.photos)
+      const data = (await res.json().catch(() => ({}))) as { error?: string; field?: string; thankYou?: string; photosFailed?: number }
       if (!res.ok) return flag(data.error || 'Something went wrong. Please try again.', data.field)
       const message = fields.find((f) => f.type === 'textarea' && values[f.key]?.trim())
       const name = values.full_name || values.first_name || ''
+      setPhotosNote(photosFailedText(data.photosFailed))
       setSent({ text: message ? values[message.key].trim() : `Hi, I'm ${name || 'interested'}.`, phone: phoneKey && values[phoneKey] ? pretty(values[phoneKey]) : null })
       // A moment of "typing" before the reply, as a person would.
       setTimeout(() => setReply(data.thankYou || settings.thankYou || 'Thanks! We’ll text you back shortly.'), 1100)
@@ -235,6 +236,7 @@ export function ChatPanel({ formId, business, logo, fields, settings, legal, pag
                 />
               ),
             )}
+            {settings.photoUpload && <PhotoField picker={picker} settings={settings} disabled={busy} />}
             <input id="hl-hp" name="_hp" tabIndex={-1} autoComplete="off" className="absolute -left-[9999px] h-0 w-0 opacity-0" aria-hidden />
             {boxes.length > 0 && (
               <div className="mt-0.5 flex flex-col gap-2.5 border-t border-[#F2F4F7] px-0.5 pt-3">
@@ -263,6 +265,14 @@ export function ChatPanel({ formId, business, logo, fields, settings, legal, pag
               <div className="max-w-[82%] whitespace-pre-line rounded-[18px] rounded-br-[6px] px-3.5 py-2.5 text-[14.5px] leading-[1.45] shadow-[0_1px_2px_rgba(16,24,40,.08)]" style={{ background: `linear-gradient(135deg, ${shade(color, 0.08)}, ${color})`, color: ink }}>
                 {sent.text}
               </div>
+              {picker.photos.length > 0 && (
+                <div className="flex max-w-[82%] flex-wrap justify-end gap-1.5">
+                  {picker.photos.map((p, i) => (
+                    // eslint-disable-next-line @next/next/no-img-element -- a photo on the visitor's own device
+                    <img key={p.id} src={p.url} alt={`Photo ${i + 1}`} className="h-16 w-16 rounded-xl object-cover" />
+                  ))}
+                </div>
+              )}
               <span className="mr-1 flex items-center gap-1 text-[11px] text-[#98A2B3]">
                 Sent
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
@@ -275,6 +285,11 @@ export function ChatPanel({ formId, business, logo, fields, settings, legal, pag
               {reply ? (
                 <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
                   <Bubble>{reply}</Bubble>
+                  {photosNote && (
+                    <Bubble delay={120} follows>
+                      {photosNote}
+                    </Bubble>
+                  )}
                   {sent.phone && (
                     <Bubble delay={220} follows>
                       We’ll text you at <span className="font-semibold">{sent.phone}</span>.
@@ -309,7 +324,7 @@ export function ChatPanel({ formId, business, logo, fields, settings, legal, pag
             <button
               type="submit"
               form="hl-chat"
-              disabled={busy}
+              disabled={busy || picker.adding}
               className="flex h-11 w-full items-center justify-center gap-2 rounded-xl text-[15px] font-semibold transition hover:brightness-[1.06] active:scale-[.99] disabled:opacity-70"
               style={{ background: `linear-gradient(135deg, ${shade(color, 0.1)}, ${color} 60%, ${shade(color, -0.06)})`, color: ink, boxShadow: `0 8px 18px -8px ${color}, inset 0 1px 0 rgba(255,255,255,.22)` }}
             >

@@ -12,19 +12,20 @@ async function load(id: string, contactId: string) {
   return contact && contact.accountId === id ? contact : null
 }
 
-/** GET: the contact with its conversation, opportunities and automation runs. */
+/** GET: the contact with its conversation, opportunities, automation runs and the photos they sent with a form. */
 export async function GET(_req: Request, { params }: Ctx) {
   const { id, contactId } = await params
   const guard = await hlAccountGuard(id)
   if (guard instanceof NextResponse) return guard
   const contact = await load(id, contactId)
   if (!contact) return NextResponse.json({ error: 'Contact not found' }, { status: 404 })
-  const [messages, opportunities, runs] = await Promise.all([
+  const [messages, opportunities, runs, photos] = await Promise.all([
     prisma.hlMessage.findMany({ where: { contactId }, orderBy: { createdAt: 'asc' }, take: 500 }),
     prisma.hlOpportunity.findMany({ where: { contactId }, include: { pipeline: { select: { name: true, stages: true } } }, orderBy: { createdAt: 'desc' } }),
     prisma.hlWorkflowRun.findMany({ where: { contactId }, include: { workflow: { select: { name: true } } }, orderBy: { createdAt: 'desc' }, take: 20 }),
+    prisma.hlFormPhoto.findMany({ where: { submission: { contactId } }, orderBy: [{ createdAt: 'desc' }, { position: 'asc' }], take: 60, select: { id: true } }),
   ])
-  return NextResponse.json({ contact, messages, opportunities, runs })
+  return NextResponse.json({ contact, messages, opportunities, runs, photos })
 }
 
 /**

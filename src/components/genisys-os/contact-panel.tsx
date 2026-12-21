@@ -3,12 +3,13 @@
 import Link from 'next/link'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Mail, Phone, Plus, Tag, Trash2, Workflow, X } from 'lucide-react'
+import { Image as ImageIcon, Mail, Phone, Plus, Tag, Trash2, Workflow, X } from 'lucide-react'
 import { prettyPhone } from '@/lib/hl/merge'
 import type { HlStage } from '@/lib/hl/types'
 import { contactLabel, SOURCE_LABEL, useEmailSetup, type ContactRow } from './bits'
 import { Avatar, Badge, Button, ErrorNote, Input, Select, Toggle, fmtDateTime, hlFetch, timeAgo } from './ui'
 import { confirmAction } from './confirm'
+import { RequestPhotos } from './request-photos'
 import { useHlViewer } from './viewer'
 
 export type ContactDetail = {
@@ -28,9 +29,11 @@ export type ContactDetail = {
   }[]
   opportunities: { id: string; name: string; status: string; value: number; stageId: string; pipeline: { name: string; stages: HlStage[] } }[]
   runs: { id: string; status: string; createdAt: string; nextRunAt: string | null; workflow: { name: string } }[]
+  /** Sent with a website form or chat, newest first. */
+  photos: { id: string }[]
 }
 
-/** The right-hand contact card in Conversations: details, consent, tags, pipeline and automations. */
+/** The right-hand contact card in Conversations: details, photos they sent, consent, tags, pipeline and automations. */
 export function ContactPanel({ accountId, detail, onDeleted }: { accountId: string; detail: ContactDetail; onDeleted: () => void }) {
   const qc = useQueryClient()
   const { admin } = useHlViewer()
@@ -105,6 +108,15 @@ export function ContactPanel({ accountId, detail, onDeleted }: { accountId: stri
           <button type="button" onClick={() => setEdit(true)} className="self-start text-[13px] font-semibold text-primary hover:underline">
             Edit details
           </button>
+        </div>
+      )}
+
+      {detail.photos.length > 0 && (
+        <div>
+          <p className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-foreground/90">
+            <ImageIcon className="h-3.5 w-3.5" /> Photos they sent
+          </p>
+          <RequestPhotos accountId={accountId} ids={detail.photos.map((p) => p.id)} />
         </div>
       )}
 

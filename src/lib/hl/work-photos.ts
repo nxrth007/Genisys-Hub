@@ -35,13 +35,18 @@ export const OWNER_TEXT_BY = (phone: string) => `owner-text:${phone}`
 /**
  * Web size, no metadata: re-encoded by sharp (Next's own image library) when it can; else a JPEG's
  * metadata segments dropped and the picture left as it is. Anything that can't be made safe that way
- * (sharp refused it and it isn't a JPEG that can be walked) is refused: `null`.
+ * (sharp refused it and it isn't a JPEG that can be walked) is refused: `null`. So is one over `maxPixels`,
+ * for photos anyone can send in: a small file can unpack to more memory than the Hub has.
  */
-export async function webPhoto(bytes: Uint8Array): Promise<{ bytes: Uint8Array; mime: string } | null> {
+export async function webPhoto(bytes: Uint8Array, o: { maxPixels?: number } = {}): Promise<{ bytes: Uint8Array; mime: string } | null> {
   const kind = imageKind(bytes)
   if (!kind) return null
   try {
     const sharp = (await import('sharp')).default
+    if (o.maxPixels) {
+      const { width, height } = await sharp(Buffer.from(bytes)).metadata()
+      if (width * height > o.maxPixels) return null
+    }
     const out = await sharp(Buffer.from(bytes)).rotate().resize({ width: MAX_SIDE, height: MAX_SIDE, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 82, mozjpeg: true }).toBuffer()
     return { bytes: new Uint8Array(out), mime: 'image/jpeg' }
   } catch (err) {

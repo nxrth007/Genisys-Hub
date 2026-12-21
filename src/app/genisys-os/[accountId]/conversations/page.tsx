@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils'
 import { prettyPhone } from '@/lib/hl/merge'
 import { contactLabel, useAccount, useEmailSetup } from '@/components/genisys-os/bits'
 import { ContactPanel, type ContactDetail } from '@/components/genisys-os/contact-panel'
+import { RequestPhotos, photoIds } from '@/components/genisys-os/request-photos'
 import { Avatar, Button, Empty, ErrorNote, Input, Modal, Spinner, Textarea, fmtDateTime, hlFetch, timeAgo } from '@/components/genisys-os/ui'
 import { NotYet, RecordsTable, rv, useSectionTab } from '@/components/genisys-os/section'
 import { useHlViewer } from '@/components/genisys-os/viewer'
@@ -336,7 +337,7 @@ function Thread({ accountId, detail, onBack, onInfo }: { accountId: string; deta
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-6 sm:py-5">
         <div className="mx-auto flex max-w-3xl flex-col gap-3">
           {detail.messages.map((m) => (
-            <MessageRow key={m.id} m={m} />
+            <MessageRow key={m.id} accountId={accountId} m={m} />
           ))}
           <div ref={bottom} />
         </div>
@@ -403,7 +404,7 @@ function Thread({ accountId, detail, onBack, onInfo }: { accountId: string; deta
   )
 }
 
-function MessageRow({ m }: { m: ContactDetail['messages'][number] }) {
+function MessageRow({ accountId, m }: { accountId: string; m: ContactDetail['messages'][number] }) {
   if (m.channel === 'call') {
     const missed = m.status === 'missed'
     return (
@@ -425,6 +426,7 @@ function MessageRow({ m }: { m: ContactDetail['messages'][number] }) {
           <span className="ml-auto text-[11.5px] font-normal text-primary/80">{fmtDateTime(m.createdAt)}</span>
         </p>
         {rest.length > 0 && <p className="mt-1.5 whitespace-pre-wrap text-[13px] text-foreground/90">{rest.join('\n')}</p>}
+        <RequestPhotos accountId={accountId} ids={photoIds(m.meta)} className="mt-2.5" />
       </div>
     )
   }

@@ -6,11 +6,13 @@ import { useParams, useRouter } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, Plus, RefreshCw, Trash2, TriangleAlert, Upload } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { DEFAULT_PHOTO_LABEL, MAX_FORM_PHOTOS } from '@/lib/hl/form-photo-limits'
 import { MARKETING_CONSENT_TEXT, SMS_CONSENT_TEXT } from '@/lib/hl/templates'
 import type { HlConsentBox, HlField, HlFieldType, HlFormSettings } from '@/lib/hl/types'
 import { Badge, Button, Card, ErrorNote, Field, Input, Select, Spinner, Tabs, Textarea, Toggle, fmtDateTime, hlFetch } from '@/components/genisys-os/ui'
 import { confirmAction } from '@/components/genisys-os/confirm'
 import { BackLink } from '@/components/genisys-os/back-link'
+import { RequestPhotos } from '@/components/genisys-os/request-photos'
 
 type FormDetail = {
   form: { id: string; name: string; kind: string; fields: HlField[]; settings: HlFormSettings & { consents: HlConsentBox[] } }
@@ -23,6 +25,7 @@ type FormDetail = {
     /** screening | held | delivered: the spam filter's (src/lib/hl/form-screen.ts). */
     status: string
     screen: { reason?: string; by?: string; releasedBy?: string; markedBy?: string } | null
+    photos: { id: string }[]
   }[]
   /** What blank settings fall back to. */
   defaults: { business: string; privacy: string | null; terms: string | null; fromProfile: { privacy: boolean; terms: boolean }; logo: string | null }
@@ -222,6 +225,25 @@ function FormEditor({ accountId, formId, data }: { accountId: string; formId: st
                 </Button>
               </div>
             </Card>
+            {/* A survey has its own page and post, which take no photos. */}
+            {data.form.kind !== 'survey' && (
+              <Card className="flex flex-col gap-4 p-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-[15px] font-semibold text-foreground">Photo upload</p>
+                    <p className="text-[12.5px] text-muted-foreground">
+                      {`Lets people add up to ${MAX_FORM_PHOTOS} photos to what they send. ${defaults.business} sees them with the request in Conversations and on the contact’s card.`}
+                    </p>
+                  </div>
+                  <Toggle checked={settings.photoUpload === true} onChange={(v) => setSettings({ ...settings, photoUpload: v })} label="Photo upload" />
+                </div>
+                {settings.photoUpload === true && (
+                  <Field label="Label">
+                    <Input value={settings.photoLabel ?? ''} onChange={(e) => setSettings({ ...settings, photoLabel: e.target.value })} placeholder={DEFAULT_PHOTO_LABEL} maxLength={80} />
+                  </Field>
+                )}
+              </Card>
+            )}
             <Card className="flex flex-col gap-4 p-5">
               <p className="text-[15px] font-semibold text-foreground">Wording</p>
               <Field label="Heading">
@@ -469,6 +491,7 @@ function FormEditor({ accountId, formId, data }: { accountId: string; formId: st
                       </div>
                     ))}
                   </dl>
+                  <RequestPhotos accountId={accountId} ids={s.photos.map((p) => p.id)} className="mt-2" />
                   {s.pageUrl && <p className="mt-1 truncate text-[12px] text-muted-foreground/70">From {s.pageUrl}</p>}
                 </li>
               ))}

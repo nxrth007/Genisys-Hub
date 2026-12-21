@@ -79,6 +79,8 @@ function cleanSettings(raw: unknown): HlFormSettings {
     // never stuck, and a survey's own review threshold fell back to 4).
     showLogo: s.showLogo !== false,
     greeting: t(s.greeting, 200),
+    photoUpload: s.photoUpload === true,
+    photoLabel: t(s.photoLabel, 80) || undefined,
     reviewThreshold: typeof s.reviewThreshold === 'number' && s.reviewThreshold >= 1 && s.reviewThreshold <= 5 ? Math.round(s.reviewThreshold) : undefined,
     privacyUrl: url(s.privacyUrl, 'privacy policy'),
     termsUrl: url(s.termsUrl, 'terms'),
@@ -103,7 +105,7 @@ export async function GET(req: Request, { params }: Ctx) {
       where: { formId },
       orderBy: { createdAt: 'desc' },
       take: 50,
-      include: { contact: { select: { id: true, firstName: true, lastName: true } } },
+      include: { contact: { select: { id: true, firstName: true, lastName: true } }, photos: { select: { id: true }, orderBy: { position: 'asc' } } },
     }),
     prisma.hlAccount.findUniqueOrThrow({ where: { id }, select: { name: true, profile: true } }),
   ])

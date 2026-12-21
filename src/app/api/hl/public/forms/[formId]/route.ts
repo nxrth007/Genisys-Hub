@@ -1,5 +1,7 @@
 import { NextResponse, after } from 'next/server'
 import { checkRateLimit, clientIp } from '@/lib/rate-limit'
+import { FORM_PHOTOS_KEY } from '@/lib/hl/form-photo-limits'
+import { cappedFormData } from '@/lib/hl/form-photos'
 import { publicForm, submitForm } from '@/lib/hl/forms'
 import { screenSubmission } from '@/lib/hl/form-screen'
 
@@ -11,7 +13,8 @@ type Ctx = { params: Promise<{ formId: string }> }
  *   GET:  the form's fields and wording.
  *   POST: a submission (JSON or form-encoded). Rate-limited per IP. Stored and
  *         thanked at once; then screened for sales pitches (src/lib/hl/form-screen.ts)
- *         before the owner hears of it or any automation runs.
+ *         before the owner hears of it or any automation runs. On a form with
+ *         photos switched on, a multipart post may carry them as `_photos`.
  */
 
 const CORS = {
@@ -39,10 +42,18 @@ export async function POST(req: Request, { params }: Ctx) {
   const limit = checkRateLimit(`hl-form:${ip ?? 'unknown'}`, 10, 10 * 60_000)
   if (!limit.ok) return NextResponse.json({ error: 'Too many submissions. Please try again in a few minutes.' }, { status: 429, headers: CORS })
   let raw: Record<string, unknown> = {}
+  const files: Blob[] = []
   const type = req.headers.get('content-type') ?? ''
   try {
     if (type.includes('application/json')) raw = (await req.json()) as Record<string, unknown>
-    else (await req.formData()).forEach((v, k) => (raw[k] = typeof v === 'string' ? v : ''))
+    else {
+      const form = await cappedFormData(req)
+      if (!form) return NextResponse.json({ error: 'Those photos are too big to send together. Remove one or two and try again.' }, { status: 413, headers: CORS })
+      form.forEach((v, k) => {
+        if (typeof v === 'string') raw[k] = v
+        else if (k === FORM_PHOTOS_KEY && v.size) files.push(v)
+      })
+    }
   } catch {
     return NextResponse.json({ error: 'Couldn’t read the form.' }, { status: 400, headers: CORS })
   }
@@ -50,13 +61,13 @@ export async function POST(req: Request, { params }: Ctx) {
   if (typeof raw._hp === 'string' && raw._hp) return NextResponse.json({ ok: true, thankYou: 'Thanks!' }, { headers: CORS })
   const pageUrl = typeof raw._page === 'string' ? raw._page.slice(0, 500) : req.headers.get('referer')
   try {
-    const r = await submitForm(formId, raw, { ip: ip ?? null, pageUrl })
+    const r = await submitForm(formId, raw, { ip: ip ?? null, pageUrl }, files)
     if (!r.ok) return NextResponse.json({ error: r.error, field: r.field }, { status: 400, headers: CORS })
     // A sales pitch is held here; a customer becomes a lead (contact, inbox line, automations). Any a restart
     // drops are picked up by the scheduler's minute (sweepScreening).
     after(() => screenSubmission(r.submissionId).catch((err) => console.error('[genisys-os] form screen failed:', err)))
     // The same thanks either way: a scalper can't tell they were held.
-    return NextResponse.json({ ok: true, thankYou: r.thankYou }, { headers: CORS })
+    return NextResponse.json({ ok: true, thankYou: r.thankYou, ...(r.photosFailed ? { photosFailed: r.photosFailed } : {}) }, { headers: CORS })
   } catch (err) {
     console.error('[genisys-os] form submit failed:', err)
     return NextResponse.json({ error: 'Something went wrong. Please call us instead.' }, { status: 500, headers: CORS })

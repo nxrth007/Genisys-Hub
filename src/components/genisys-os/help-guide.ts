@@ -234,7 +234,7 @@ export const HELP_TOPICS: HelpTopic[] = [
             bullets: [
               'Texts to and from your business number. Texts the system sends for you are marked **Automation**.',
               'Calls: a green line for an answered call, a red one for a missed call.',
-              'Website form and chat messages, and appointment updates, as blue cards.',
+              'Website form and chat messages, and appointment updates, as blue cards. If your form takes photos, the ones they sent are on the card: tap one to see it full size.',
               'Emails, once email is set up for your business.',
               'Notes from your team, in yellow. Customers never see these.',
             ],

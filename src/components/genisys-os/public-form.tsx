@@ -4,6 +4,7 @@ import { Fragment, useState } from 'react'
 import { formStyle } from '@/lib/hl/form-style'
 import type { HlConsentBox, HlField, HlFormSettings } from '@/lib/hl/types'
 import { LogoImg } from './logo-img'
+import { PhotoField, photosFailedText, postForm, usePhotoPicker } from './photo-field'
 
 /** The client's own policy pages; null where there's none (the words then show without a link). */
 export type PolicyLinks = { privacy: string | null; terms: string | null }
@@ -57,7 +58,8 @@ export function PublicForm({
   const [ticked, setTicked] = useState<Record<string, boolean>>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<{ text: string; field?: string } | null>(null)
-  const [done, setDone] = useState<string | null>(null)
+  const [done, setDone] = useState<{ text: string; note: string | null } | null>(null)
+  const picker = usePhotoPicker()
   const boxes = settings.consents
   const key = (c: HlConsentBox) => (c.kind === 'marketing' ? 'marketing_consent' : 'sms_consent')
 
@@ -71,14 +73,11 @@ export function PublicForm({
     setBusy(true)
     setError(null)
     try {
-      const res = await fetch(`/api/hl/public/forms/${formId}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ ...values, ...Object.fromEntries(boxes.map((c) => [key(c), !!ticked[key(c)]])), _page: pageUrl ?? document.referrer, _hp: (document.getElementById('hl-hp') as HTMLInputElement | null)?.value ?? '' }),
-      })
-      const data = (await res.json().catch(() => ({}))) as { error?: string; field?: string; thankYou?: string }
+      const answers = { ...values, ...Object.fromEntries(boxes.map((c) => [key(c), !!ticked[key(c)]])), _page: pageUrl ?? document.referrer, _hp: (document.getElementById('hl-hp') as HTMLInputElement | null)?.value ?? '' }
+      const res = await postForm(formId, answers, picker.photos)
+      const data = (await res.json().catch(() => ({}))) as { error?: string; field?: string; thankYou?: string; photosFailed?: number }
       if (!res.ok) setError({ text: data.error || 'Something went wrong. Please try again.', field: data.field })
-      else setDone(data.thankYou || 'Thanks! We’ll be in touch shortly.')
+      else setDone({ text: data.thankYou || 'Thanks! We’ll be in touch shortly.', note: photosFailedText(data.photosFailed) })
     } catch {
       setError({ text: 'Couldn’t send. Check your connection and try again.' })
     } finally {
@@ -97,7 +96,8 @@ export function PublicForm({
             <path d="M20 6 9 17l-5-5" />
           </svg>
         </div>
-        <p className="max-w-sm text-[16px] font-medium text-[var(--hl-text)]">{done}</p>
+        <p className="max-w-sm text-[16px] font-medium text-[var(--hl-text)]">{done.text}</p>
+        {done.note && <p className="max-w-sm text-[13px] text-[color-mix(in_srgb,var(--hl-text)_65%,transparent)]">{done.note}</p>}
       </div>
     )
   }
@@ -148,6 +148,7 @@ export function PublicForm({
           )}
         </label>
       ))}
+      {settings.photoUpload && <PhotoField picker={picker} settings={settings} disabled={busy} />}
       <input id="hl-hp" name="_hp" tabIndex={-1} autoComplete="off" className="absolute -left-[9999px] h-0 w-0 opacity-0" aria-hidden />
       {boxes.map((c) => (
         <label key={c.kind} className="flex items-start gap-2.5 text-[12px] leading-snug text-[color-mix(in_srgb,var(--hl-text)_72%,transparent)]">
@@ -167,10 +168,10 @@ export function PublicForm({
       {error && <p className="rounded-lg bg-[#FEF3F2] px-3 py-2 text-[13px] text-[#B42318]">{error.text}</p>}
       <button
         type="submit"
-        disabled={busy}
+        disabled={busy || picker.adding}
         className="mt-1 rounded-lg bg-[var(--hl-c)] px-4 py-3 text-[15px] font-semibold text-[var(--hl-btn-text)] shadow-sm transition hover:brightness-110 disabled:opacity-60"
       >
-        {busy ? 'Sending…' : settings.submitLabel || 'Submit'}
+        {busy ? (picker.photos.length ? 'Sending your photos…' : 'Sending…') : settings.submitLabel || 'Submit'}
       </button>
     </form>
   )

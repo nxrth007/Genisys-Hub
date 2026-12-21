@@ -3229,11 +3229,30 @@ model HlFormSubmission {
   senderPhone String?
   senderEmail String?
 
+  photos HlFormPhoto[]
+
   @@index([formId, createdAt])
   @@index([accountId, createdAt])
   @@index([status, createdAt])
   @@index([senderPhone])
   @@index([senderEmail])
+}
+
+/// A picture sent in with a website form or chat, on a form with photos switched on (HlFormSettings.photoUpload,
+/// off by default). Kept apart from HlMedia, which anyone can open: these can show the inside of a customer's
+/// home, so only the sub-account's own logins and Genisys see them (src/lib/hl/form-photos.ts).
+model HlFormPhoto {
+  id           String           @id @default(cuid())
+  submissionId String
+  submission   HlFormSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  /// The order they were picked in.
+  position     Int              @default(0)
+  mimeType     String
+  sizeBytes    Int
+  content      Bytes
+  createdAt    DateTime         @default(now())
+
+  @@index([submissionId, position])
 }
 
 /// The website-form spam screen's block and allow list (src/lib/hl/form-screen.ts), across every client's
