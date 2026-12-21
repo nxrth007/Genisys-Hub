@@ -1,0 +1,16 @@
+Commit d6773cb's message repeats 8cb5470's by mistake. What d6773cb really is:
+
+feat(sites): Implement on the Changes Board — Claude writes the change for Lovable, the Hub checks GitHub, a person publishes
+
+- "Write it for Lovable" (staff): Claude (Opus 5.5, low effort, $0.50 cap) writes one plain
+  instruction for Lovable's agent; open points come back as questions. Nothing is sent.
+- "Send to Lovable" (admin, Lovable credits): same checks as the live-site edit route; refused for
+  domain changes and while another ticket for the same site is with Lovable. The repo head is noted,
+  the send is written on the Website build log, the ticket moves to Lovable working.
+- The scheduler asks Lovable every minute (live Hub only). Done: GitHub compared before/after
+  (Lovable's own package.json/bun.lock bump set aside), ticket → Check it. Stopped/error → To do.
+- "Publish" (admin): deploy_project; other Check it tickets for the site go to Done with it.
+- Emailed photos reach Lovable via /api/public/site-change-file (signed, one picture, 3 days).
+- siteProject/notTheLiveSite moved to src/lib/hl/site-project.ts (route unchanged).
+- Columns share the width with a 230px minimum and scroll sideways when narrow.
+- New column SiteChangeTicket.implement (JSONB). Tests: tests/site-changes-implement*.test.mjs.
