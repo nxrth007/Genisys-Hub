@@ -4,7 +4,9 @@
  * for them (their site, the SEO work log, what Google already shows), and
  * $150/month for two months with Stripe's own payment link. Email when we have
  * their address (from alex@, the inbox their onboarding emails came from), else
- * a text from the Lead Genisys GHL line. About 20 minutes after the failure,
+ * a text from the Lead Genisys GHL line. Google's own numbers (impressions,
+ * visitors, the month before) come from the SEO "All sites" sweep when it's
+ * recent. About 20 minutes after the failure,
  * inside the 9 AM–7 PM Eastern window.
  *
  * Everything sends through the gate in decideSend: kill switch, master switch,
@@ -96,12 +98,14 @@ export function qualifyTrialConversionFailure(f: FailedInvoiceFacts): { ok: true
 /**
  * The work a win-back message may list, for one client: their site, the SEO
  * work log (ServiceLedgerEntry kind "seo": hand-written posts, page rewrites,
- * Google and Bing submissions), and what Google already shows. proof.ts reads
- * it; the message only ever says what is in here.
+ * Google and Bing submissions), and Google's own numbers from the SEO "All
+ * sites" sweep. proof.ts reads it; the message only ever says what is in here.
  */
 export type WinbackWork = {
   /** "acmeroofing.com" — the site we built, when there is one. */
   domain: string | null
+  /** Pages the site's sitemap lists (the latest index sweep, else the work log's "sitemap.xml (N pages)"), or 0 when unknown. */
+  sitePages: number
   /** Blog posts published on the live site (the work log's "N blog posts published", or the engine's live posts, whichever is more). */
   blogPosts: number
   /** Service pages + the titles and descriptions Google shows were rewritten. */
@@ -116,13 +120,17 @@ export type WinbackWork = {
   gbpLinked: boolean
   /** Images shrunk so pages load faster. */
   fasterPages: boolean
-  /** Up to 2 searches Google already shows the site for (impressions > 0), from the latest Search Console snapshot. */
-  topQueries: string[]
-  totalImpressions: number
+  /** Google Search Console, the last 28 days (a recent sweep only; 0 when stale or missing). */
+  impressions: number
+  /** The same for the 28 days before, or null when unknown. */
+  priorImpressions: number | null
+  /** Clicks from Google search to the site in the last 28 days. */
+  clicks: number
 }
 
 export const EMPTY_WORK: WinbackWork = {
   domain: null,
+  sitePages: 0,
   blogPosts: 0,
   servicePages: false,
   serviceAreaNotes: false,
@@ -130,13 +138,23 @@ export const EMPTY_WORK: WinbackWork = {
   bing: false,
   gbpLinked: false,
   fasterPages: false,
-  topQueries: [],
-  totalImpressions: 0,
+  impressions: 0,
+  priorImpressions: null,
+  clicks: 0,
 }
 
+/** Fewer impressions than this, and no visitor, reads as nothing working: the Google line stays out (Dillons had 2 in its first week). */
+export const MIN_IMPRESSIONS_TO_SHOW = 50
+
+/** Whether Google's numbers are worth quoting. */
+export const trafficWorthShowing = (w: WinbackWork) => w.impressions > 0 && (w.impressions >= MIN_IMPRESSIONS_TO_SHOW || w.clicks > 0)
+
+/** Google's numbers older than this read as "last month" no longer: the message leaves them out. */
+export const SEARCH_FRESH_DAYS = 21
+
 /** The work log's SEO rows, read into facts. Posts counted only when the row says they were published. */
-export function workFromLog(rows: Array<{ title: string; detail: string | null }>): Omit<WinbackWork, 'domain' | 'topQueries' | 'totalImpressions'> {
-  const w = { blogPosts: 0, servicePages: false, serviceAreaNotes: false, google: false, bing: false, gbpLinked: false, fasterPages: false }
+export function workFromLog(rows: Array<{ title: string; detail: string | null }>): Pick<WinbackWork, 'sitePages' | 'blogPosts' | 'servicePages' | 'serviceAreaNotes' | 'google' | 'bing' | 'gbpLinked' | 'fasterPages'> {
+  const w = { sitePages: 0, blogPosts: 0, servicePages: false, serviceAreaNotes: false, google: false, bing: false, gbpLinked: false, fasterPages: false }
   for (const r of rows) {
     const t = r.title ?? ''
     const d = r.detail ?? ''
@@ -144,7 +162,12 @@ export function workFromLog(rows: Array<{ title: string; detail: string | null }
     if (posts) w.blogPosts += Number(posts[1])
     if (/service page content|search titles/i.test(t)) w.servicePages = true
     if (/service-area page/i.test(t)) w.serviceAreaNotes = true
-    if (/sitemap submitted to google/i.test(t)) w.google = true
+    if (/sitemap submitted to google/i.test(t)) {
+      w.google = true
+      // "https://acme.com/sitemap.xml (30 pages)": sites only grow, so the largest count is the latest.
+      const pages = d.match(/sitemap\.xml \((\d+) pages?\)/i)
+      if (pages) w.sitePages = Math.max(w.sitePages, Number(pages[1]))
+    }
     if (/bing webmaster/i.test(t)) w.bing = true
     if (/google business profile|google profile link/i.test(t)) w.gbpLinked = true
     if (/load faster|oversized images/i.test(t)) w.fasterPages = true
@@ -155,13 +178,13 @@ export function workFromLog(rows: Array<{ title: string; detail: string | null }
 /** 1 Google already shows the site, 2 SEO work done, 3 only the site; null: no site, nothing true to say (a person takes it). */
 export function workTier(w: WinbackWork): 1 | 2 | 3 | null {
   if (!w.domain) return null
-  if (w.totalImpressions > 0 && w.topQueries.length > 0) return 1
+  if (trafficWorthShowing(w)) return 1
   if (w.blogPosts > 0 || w.servicePages || w.serviceAreaNotes || w.google || w.bing || w.gbpLinked || w.fasterPages) return 2
   return 3
 }
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
-const quoted = (qs: string[]) => qs.map((q) => `"${q}"`).join(' and ')
+const n = (x: number) => x.toLocaleString('en-US')
+const plural = (x: number, one: string, many: string) => `${n(x)} ${x === 1 ? one : many}`
 
 function searchEngines(w: WinbackWork): string | null {
   if (w.google && w.bing) return 'Google and Bing'
@@ -170,29 +193,35 @@ function searchEngines(w: WinbackWork): string | null {
   return null
 }
 
-/** The email's list, one line per thing done, in the order a contractor cares about. */
-export function workList(w: WinbackWork): string[] {
-  if (!w.domain) return []
-  const out = [`Built your website, ${w.domain}`]
-  if (w.blogPosts > 0) out.push(`Wrote and published ${plural(w.blogPosts, 'blog post', 'blog posts')} aimed at searches in your service area`)
-  if (w.servicePages) out.push('Rewrote your service pages and the titles Google shows in search results')
-  if (w.serviceAreaNotes) out.push('Added local details to each of your service-area pages')
-  if (w.gbpLinked) out.push('Linked your Google Business Profile to the site')
-  if (w.fasterPages) out.push('Made your pages load faster')
-  const engines = searchEngines(w)
-  if (engines) out.push(`Submitted your site to ${engines} so ${engines.includes(' and ') ? 'they index' : 'it indexes'} it`)
-  if (w.totalImpressions > 0 && w.topQueries.length > 0) out.push(`Google has already shown your site ${plural(w.totalImpressions, 'time', 'times')} in search, for things like ${quoted(w.topQueries.slice(0, 2))}`)
-  return out
+/** " with 38 pages, including 9 articles written for your area" (the parts we know), after "<domain> is live". */
+function siteDetail(w: WinbackWork): string {
+  // A sitemap count from before the posts went up would undercount: then just the articles.
+  const pages = w.sitePages > 0 && w.sitePages >= w.blogPosts ? ` with ${plural(w.sitePages, 'page', 'pages')}` : ''
+  const articles = w.blogPosts > 0 ? `${pages ? ', including' : ', with'} ${plural(w.blogPosts, 'article', 'articles')} written for your area` : ''
+  return `${pages}${articles}`
 }
 
-/** The text's version: the three biggest things, in one sentence. */
-function workClause(w: WinbackWork): string {
-  const parts = [`built ${w.domain}`]
-  if (w.blogPosts > 0) parts.push(`published ${plural(w.blogPosts, 'blog post', 'blog posts')} for local searches`)
-  else if (w.servicePages) parts.push('rewrote your service pages for Google')
+/** "Google showed it 3,978 times last month (up from 204) and sent 16 visitors to your site", or null when there's nothing real to say. */
+function trafficLine(w: WinbackWork): string | null {
+  if (!trafficWorthShowing(w)) return null
+  const before = w.priorImpressions === null || w.priorImpressions >= w.impressions ? '' : ` (up from ${n(w.priorImpressions)})`
+  const visits = w.clicks > 0 ? ` and sent ${plural(w.clicks, 'visitor', 'visitors')} to your site` : ''
+  return `Google showed it ${plural(w.impressions, 'time', 'times')} last month${before}${visits}`
+}
+
+/** The email's list: what's already working, then what we did. */
+export function workList(w: WinbackWork): string[] {
+  if (!w.domain) return []
+  const out = [`Your website, ${w.domain}, is live${siteDetail(w)}`]
+  const traffic = trafficLine(w)
+  if (traffic) out.push(traffic)
+  if (w.servicePages) out.push('We rewrote your service pages and the titles Google shows in search results')
+  if (w.serviceAreaNotes) out.push('Each of your service-area pages has its own local details')
+  if (w.gbpLinked) out.push('Your Google Business Profile is linked to the site')
+  if (w.fasterPages) out.push('We made your pages load faster')
   const engines = searchEngines(w)
-  if (engines) parts.push(`submitted it to ${engines}`)
-  return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')}${parts.length > 2 ? ',' : ''} and ${parts[parts.length - 1]}`
+  if (engines) out.push(`Your site is submitted to ${engines}`)
+  return out
 }
 
 // --- The message ---------------------------------------------------------------
@@ -205,9 +234,11 @@ export const SMS_OPTOUT_LINE = 'Reply STOP to opt out'
 
 const SIGN_OFF = 'Alex\nLead Genisys'
 
+/** What the plan includes besides the site (Alex's own list, 2026-12-21). */
+const PLAN_INCLUDES = 'hosting, new SEO articles for your area every month, your Google and Bing listings, a business line with texting and missed-call text-back, a website form and chat that reply to customers automatically, and the Genisys OS app to see every lead in one place'
+
 export type WinbackCopyInput = {
   name: string | null
-  business: string | null
   work: WinbackWork
   /** Stripe's own payment page for the open invoice (invoice.stripe.com): it reads $150 once the offer is applied. */
   payUrl: string | null
@@ -222,28 +253,32 @@ const dollars = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0
 
 /**
  * The one win-back message (Alex, 2026-12-21: "one concise message ... including
- * what we've done for them"). It says who we are and that they signed up with
- * us, lists the real work, and makes the $150/month offer with Stripe's own
- * payment link. No dates, no call offers, no lead or ranking promises.
+ * what we've done for them", in the voice of his recovery text to Fadi). Who we
+ * are, what's already working (Google's real numbers when there are any), what
+ * the plan covers, and $150/month for two months with Stripe's own payment link.
+ * No free month, no dates, no call offers, no lead or ranking promises.
  */
 export function winbackMessage(channel: 'sms' | 'email', o: WinbackCopyInput): WinbackCopy {
   const first = firstName(o.name) || 'there'
-  const business = o.business?.trim() || 'your business'
   const pay = o.payUrl ?? '[pay link]'
   const payment = o.amountDueCents && o.amountDueCents > 0 ? `the ${dollars(o.amountDueCents)} payment` : 'the first payment'
   const offer = `$${(29_700 - OFFER_AMOUNT_OFF_CENTS) / 100}/month for the next two months`
+  const opening = `this is Alex with Lead Genisys. Your trial ended and ${payment} didn't go through`
   if (channel === 'sms') {
-    const sms = `Hey ${first}, it's Alex from Lead Genisys. Your trial ended and ${payment} for ${business} didn't go through. So far we've ${workClause(o.work)}. I'd hate for you to lose that progress, so if you want to keep going I can do ${offer}: ${pay}`
+    const traffic = trafficLine(o.work)
+    const working = `${o.work.domain} is live${siteDetail(o.work)}${traffic ? `, and ${traffic}` : ''}`
+    const sms = `Hi ${first}, ${opening}, but a lot is already working: ${working}. SEO takes time to build, and I'd hate to lose this momentum, so if you want to keep going I can do ${offer}: ${pay}`
     return { subject: null, body: o.smsOptOut ? `${sms} ${SMS_OPTOUT_LINE}` : sms }
   }
   return {
     subject: 'Your website with Lead Genisys',
     body: [
-      `Hey ${first},`,
-      `It's Alex from Lead Genisys. Your trial ended and ${payment} for ${business} didn't go through, so here's what we've done for you so far:`,
+      `Hi ${first},`,
+      `It's Alex with Lead Genisys. Your trial ended and ${payment} didn't go through, but I want you to see how much is already working:`,
       workList(o.work).map((l) => `- ${l}`).join('\n'),
-      `SEO builds up over a few months, and I'd hate for you to lose this progress. If you want to keep going, I can do ${offer}. You can pay here: ${pay}`,
-      `If you'd rather not continue, just reply and let me know.`,
+      `Your plan also covers ${PLAN_INCLUDES}. For all we do each month, we're honestly undercutting ourselves.`,
+      `SEO takes time to build, but we're confident that as it does, you'll start seeing leads. I'd hate to lose this momentum, so if you want to keep going, I can do ${offer}. You can pay here: ${pay}`,
+      `If you have any questions, just reply here.`,
       SIGN_OFF,
     ].join('\n\n'),
   }

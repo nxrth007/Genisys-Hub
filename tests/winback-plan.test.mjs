@@ -86,9 +86,10 @@ const LOG = [
 
 const WORK = { ...plan.EMPTY_WORK, domain: 'acmeroofing.com', ...plan.workFromLog(LOG) }
 
-test('the work log reads into facts: published posts counted, unpublished ones not', () => {
+test('the work log reads into facts: published posts counted, unpublished ones not, sitemap pages kept', () => {
   const w = plan.workFromLog(LOG)
   assert.equal(w.blogPosts, 9)
+  assert.equal(w.sitePages, 30)
   assert.equal(w.servicePages, true)
   assert.equal(w.serviceAreaNotes, true)
   assert.equal(w.google, true)
@@ -97,12 +98,13 @@ test('the work log reads into facts: published posts counted, unpublished ones n
   assert.equal(w.fasterPages, true)
   const none = plan.workFromLog([])
   assert.equal(none.blogPosts, 0)
+  assert.equal(none.sitePages, 0)
   assert.equal(none.google, false)
 })
 
 test('the tier: on Google, SEO done, site only, and no site means no message', () => {
   assert.equal(plan.workTier(WORK), 2)
-  assert.equal(plan.workTier({ ...WORK, topQueries: ['roof repair'], totalImpressions: 437 }), 1)
+  assert.equal(plan.workTier({ ...WORK, impressions: 437 }), 1)
   assert.equal(plan.workTier({ ...plan.EMPTY_WORK, domain: 'acmeroofing.com' }), 3)
   assert.equal(plan.workTier({ ...WORK, domain: null }), null)
 })
@@ -115,50 +117,71 @@ test('one message per client: email when we have one, else a text', () => {
 })
 
 const PAY = 'https://invoice.stripe.com/i/acct_123/live_abc'
-const O = { name: 'Maria Lopez', business: 'Acme Roofing', work: WORK, payUrl: PAY, amountDueCents: 29700 }
+const O = { name: 'Maria Lopez', work: WORK, payUrl: PAY, amountDueCents: 29700 }
+const TRAFFIC = { ...WORK, sitePages: 38, impressions: 3978, priorImpressions: 204, clicks: 16 }
 
-test('the email says who we are, lists the real work, and makes the $150 offer with Stripe’s own link', () => {
+test('the email says who we are, what is already working, what the plan covers, and the $150 offer with Stripe’s own link', () => {
   const m = plan.winbackMessage('email', O)
   assert.equal(m.subject, 'Your website with Lead Genisys')
-  assert.ok(m.body.startsWith('Hey Maria,\n\nIt\'s Alex from Lead Genisys. Your trial ended and the $297 payment for Acme Roofing didn\'t go through'))
+  assert.ok(m.body.startsWith("Hi Maria,\n\nIt's Alex with Lead Genisys. Your trial ended and the $297 payment didn't go through, but I want you to see how much is already working:"))
   for (const line of [
-    '- Built your website, acmeroofing.com',
-    '- Wrote and published 9 blog posts aimed at searches in your service area',
-    '- Rewrote your service pages and the titles Google shows in search results',
-    '- Added local details to each of your service-area pages',
-    '- Linked your Google Business Profile to the site',
-    '- Made your pages load faster',
-    '- Submitted your site to Google and Bing so they index it',
+    '- Your website, acmeroofing.com, is live with 30 pages, including 9 articles written for your area',
+    '- We rewrote your service pages and the titles Google shows in search results',
+    '- Each of your service-area pages has its own local details',
+    '- Your Google Business Profile is linked to the site',
+    '- We made your pages load faster',
+    '- Your site is submitted to Google and Bing',
   ]) assert.ok(m.body.includes(line), line)
+  assert.ok(m.body.includes('Your plan also covers hosting, new SEO articles for your area every month'))
+  assert.ok(m.body.includes("we're honestly undercutting ourselves"))
   assert.ok(m.body.includes(`I can do $150/month for the next two months. You can pay here: ${PAY}`))
+  assert.ok(!/free|no charge|won't charge/i.test(m.body), 'no free month')
   assert.ok(m.body.endsWith('Alex\nLead Genisys'))
-  // Search Console visibility only when Google really showed it.
-  assert.ok(!m.body.includes('already shown'))
-  const seen = plan.winbackMessage('email', { ...O, work: { ...WORK, topQueries: ['uneven sidewalk repair', 'decorative concrete dallas tx'], totalImpressions: 437 } })
-  assert.ok(seen.body.includes('- Google has already shown your site 437 times in search, for things like "uneven sidewalk repair" and "decorative concrete dallas tx"'))
-  // Only what's true: a site with no SEO work lists just the site.
-  const bare = plan.winbackMessage('email', { ...O, work: { ...plan.EMPTY_WORK, domain: 'acmeroofing.com' } })
-  assert.equal(bare.body.split('\n').filter((l) => l.startsWith('- ')).length, 1)
+  // No Google numbers unless Google really showed the site.
+  assert.ok(!m.body.includes('Google showed it'))
 })
 
-test('the text is one short paragraph with the three biggest things', () => {
-  const m = plan.winbackMessage('sms', O)
+test('real traffic goes in: impressions, the month before, and visitors — only what is true', () => {
+  const m = plan.winbackMessage('email', { ...O, work: TRAFFIC })
+  assert.ok(m.body.includes('- Google showed it 3,978 times last month (up from 204) and sent 16 visitors to your site'))
+  // From nothing: the month before still reads, with the number.
+  assert.ok(plan.winbackMessage('email', { ...O, work: { ...TRAFFIC, priorImpressions: 0, clicks: 1 } }).body.includes('- Google showed it 3,978 times last month (up from 0) and sent 1 visitor to your site'))
+  // Down on the month before, or unknown: no comparison. No clicks: no visitors.
+  const down = plan.winbackMessage('email', { ...O, work: { ...TRAFFIC, priorImpressions: 5000, clicks: 0 } }).body
+  assert.ok(down.includes('- Google showed it 3,978 times last month\n'))
+  assert.ok(!down.includes('visitor'))
+  // A handful of impressions and no visitor isn't worth quoting; one visitor is.
+  assert.ok(!plan.winbackMessage('email', { ...O, work: { ...TRAFFIC, impressions: 2, priorImpressions: 0, clicks: 0 } }).body.includes('Google showed it'))
+  assert.ok(plan.winbackMessage('email', { ...O, work: { ...TRAFFIC, impressions: 12, priorImpressions: 0, clicks: 1 } }).body.includes('Google showed it 12 times last month (up from 0) and sent 1 visitor'))
+  assert.equal(plan.workTier({ ...WORK, impressions: 2 }), 2)
+  // A sitemap count older than the posts: just the articles.
+  assert.ok(plan.winbackMessage('email', { ...O, work: { ...WORK, sitePages: 4 } }).body.includes('- Your website, acmeroofing.com, is live, with 9 articles written for your area'))
+  // Only what's true: a site with no SEO work and no numbers lists just the site.
+  const bare = plan.winbackMessage('email', { ...O, work: { ...plan.EMPTY_WORK, domain: 'acmeroofing.com' } })
+  assert.deepEqual(bare.body.split('\n').filter((l) => l.startsWith('- ')), ['- Your website, acmeroofing.com, is live'])
+})
+
+test('the text is one short paragraph: the site, the numbers, the offer', () => {
+  const m = plan.winbackMessage('sms', { ...O, work: TRAFFIC })
   assert.equal(m.subject, null)
-  assert.equal(m.body, `Hey Maria, it's Alex from Lead Genisys. Your trial ended and the $297 payment for Acme Roofing didn't go through. So far we've built acmeroofing.com, published 9 blog posts for local searches, and submitted it to Google and Bing. I'd hate for you to lose that progress, so if you want to keep going I can do $150/month for the next two months: ${PAY}`)
+  assert.equal(m.body, `Hi Maria, this is Alex with Lead Genisys. Your trial ended and the $297 payment didn't go through, but a lot is already working: acmeroofing.com is live with 38 pages, including 9 articles written for your area, and Google showed it 3,978 times last month (up from 204) and sent 16 visitors to your site. SEO takes time to build, and I'd hate to lose this momentum, so if you want to keep going I can do $150/month for the next two months: ${PAY}`)
   assert.ok(!m.body.includes('Reply STOP'))
   assert.ok(plan.winbackMessage('sms', { ...O, smsOptOut: true }).body.endsWith(plan.SMS_OPTOUT_LINE))
   const bare = plan.winbackMessage('sms', { ...O, work: { ...plan.EMPTY_WORK, domain: 'acmeroofing.com' } })
-  assert.ok(bare.body.includes("So far we've built acmeroofing.com. I'd hate"))
+  assert.ok(bare.body.includes('a lot is already working: acmeroofing.com is live. SEO takes time'))
 })
 
 test('no message carries an agency pitch, a date, a call offer, or a link that is not Stripe’s', () => {
   for (const channel of ['sms', 'email']) {
-    const body = plan.winbackMessage(channel, O).body
-    assert.ok(!/case study|isn't something we offer|searchenginejournal|onrender\.com|hub\//i.test(body), `${channel} pitches`)
-    assert.ok(!/\b(call|phone you|hop on)\b/i.test(body), `${channel} offers a call`)
-    assert.ok(!/\b20\d\d\b|\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/.test(body), `${channel} carries a date`)
-    assert.deepEqual(body.match(/https?:\/\/\S+/g), [PAY], `${channel} links something else`)
-    assert.equal(plan.brokenRender(body), false, `${channel} renders broken`)
+    for (const work of [WORK, TRAFFIC]) {
+      const body = plan.winbackMessage(channel, { ...O, work }).body
+      assert.ok(!/case study|isn't something we offer|searchenginejournal|onrender\.com|hub\//i.test(body), `${channel} pitches`)
+      // "missed-call text-back" is a plan feature, not an offer to call.
+      assert.ok(!/(?<!missed-)\b(call|phone you|hop on)\b/i.test(body), `${channel} offers a call`)
+      assert.ok(!/\b20\d\d\b|\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/.test(body), `${channel} carries a date`)
+      assert.deepEqual(body.match(/https?:\/\/\S+/g), [PAY], `${channel} links something else`)
+      assert.equal(plan.brokenRender(body), false, `${channel} renders broken`)
+    }
   }
   // No pay link: it renders broken and never sends.
   assert.equal(plan.brokenRender(plan.winbackMessage('email', { ...O, payUrl: null }).body), true)
@@ -194,7 +217,7 @@ test('the send gate, in order: kill, master switch, stop signals, render, churn,
     clientChurned: false,
     channel: 'sms',
     offerApplied: true,
-    renderedBody: 'Hey Maria, it\'s Alex from Lead Genisys.',
+    renderedBody: 'Hi Maria, this is Alex with Lead Genisys.',
     smsSentToday: false,
     now: AT_10AM,
   }

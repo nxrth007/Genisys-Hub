@@ -217,6 +217,21 @@ export async function portfolio(o: { full?: boolean; siteId?: string | null } = 
   }
 }
 
+/**
+ * One site's stored Google numbers from the last sweeps, without the billing
+ * and health reads portfolio() does: the last 28 days vs the 28 before, and
+ * how many pages its sitemap lists. Win-back quotes these to the client.
+ */
+export async function storedSiteNumbers(siteId: string): Promise<{ search: { checkedAt: string; range: { start: string; end: string }; totals: Totals; prior: Totals } | null; sitemapPages: number | null }> {
+  const [search, index] = await Promise.all([readValue(SEARCH_KEY(siteId)), readValue(INDEX_KEY(siteId))])
+  const s = parse<StoredSearch>(search)
+  const i = parse<StoredIndex>(index)
+  return {
+    search: s && !s.error ? { checkedAt: s.checkedAt, range: s.range, totals: s.totals, prior: s.prior } : null,
+    sitemapPages: i && !i.error && i.pages.length ? i.pages.length : null,
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Sweeps
 // ---------------------------------------------------------------------------

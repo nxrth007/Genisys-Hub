@@ -238,14 +238,14 @@ export async function enrollWinback(o: EnrollInput): Promise<EnrollOutcome> {
 
   // A backfilled failure happened days ago: the message goes 20 minutes from now instead.
   const base = o.source === 'backfill' ? Date.now() : o.failedAtMs
-  await renderAndQueueMessage(campaign.id, { name: campaign.customerName, business: client.name, work, dueAtMs: nextSendTime(base + MESSAGE_DELAY_MS), hasPhone: !!campaign.customerPhone, hasEmail: !!campaign.customerEmail, invoiceId: o.invoiceId, amountDueCents })
+  await renderAndQueueMessage(campaign.id, { name: campaign.customerName, work, dueAtMs: nextSendTime(base + MESSAGE_DELAY_MS), hasPhone: !!campaign.customerPhone, hasEmail: !!campaign.customerEmail, invoiceId: o.invoiceId, amountDueCents })
   return { outcome: 'created', campaignId: campaign.id, clientName: client.name, tier }
 }
 
 /** The public link the messages carry: a Hub redirect that outlives any Stripe session. */
 export const offerUrlFor = (offerToken: string) => hubLink(`/api/public/winback-offer/${offerToken}`)
 
-async function renderAndQueueMessage(campaignId: string, o: { name: string | null; business: string | null; work: WinbackWork; dueAtMs: number; hasPhone: boolean; hasEmail: boolean; invoiceId: string; amountDueCents: number | null }): Promise<void> {
+async function renderAndQueueMessage(campaignId: string, o: { name: string | null; work: WinbackWork; dueAtMs: number; hasPhone: boolean; hasEmail: boolean; invoiceId: string; amountDueCents: number | null }): Promise<void> {
   const channel = winbackChannel(o.hasEmail, o.hasPhone)
   if (!channel) {
     await prisma.winbackCampaign.update({ where: { id: campaignId }, data: { status: 'needs_review', stoppedReason: 'no phone and no email to reach them at' } })
@@ -255,7 +255,7 @@ async function renderAndQueueMessage(campaignId: string, o: { name: string | nul
   const smsOptOut = (await setting('winback.smsOptOut')) === 'true'
   const pay = await payUrlFor(o.invoiceId)
   // No pay link renders "[pay link]", which brokenRender holds: the page shows it, nothing sends.
-  const copy = winbackMessage(channel, { name: o.name, business: o.business, work: o.work, payUrl: pay.url, amountDueCents: o.amountDueCents, smsOptOut })
+  const copy = winbackMessage(channel, { name: o.name, work: o.work, payUrl: pay.url, amountDueCents: o.amountDueCents, smsOptOut })
   await prisma.winbackMessage.create({ data: { campaignId, step: 1, channel, dueAt: new Date(o.dueAtMs), renderedSubject: copy.subject, renderedBody: copy.body } })
   await log(campaignId, 'rendered', { channel, payLink: !!pay.url, invoiceStatus: pay.status })
 }
@@ -283,7 +283,7 @@ export async function rerenderWinback(campaignId: string): Promise<{ ok: boolean
   if (c.status === 'needs_review' && c.stoppedReason?.startsWith('no live site')) {
     await prisma.winbackCampaign.update({ where: { id: c.id }, data: { status: 'active', stoppedReason: null } })
   }
-  await renderAndQueueMessage(c.id, { name: c.customerName, business: c.client?.name ?? null, work, dueAtMs: nextSendTime(Date.now() + MESSAGE_DELAY_MS), hasPhone: !!c.customerPhone, hasEmail: !!c.customerEmail, invoiceId: c.stripeInvoiceId, amountDueCents: c.amountDueCents })
+  await renderAndQueueMessage(c.id, { name: c.customerName, work, dueAtMs: nextSendTime(Date.now() + MESSAGE_DELAY_MS), hasPhone: !!c.customerPhone, hasEmail: !!c.customerEmail, invoiceId: c.stripeInvoiceId, amountDueCents: c.amountDueCents })
   await log(c.id, 'rerendered', { tier })
   return { ok: true, why: 'rendered' }
 }
