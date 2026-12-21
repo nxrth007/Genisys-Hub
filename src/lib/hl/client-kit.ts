@@ -17,6 +17,7 @@ import type { HlField, HlFormSettings, HlStage, HlStep, HlTrigger } from './type
  * snapshot still carried another business (A Plus Fence's name in the review
  * texts; a review survey and Google link from another sub-account), each
  * client gets its own: its own review survey and its own Google review link.
+ * The missed-call workflow tells the owner before it texts the caller (./missed-call-kit.ts).
  * Two A2P workflows listen to a pipeline GHL's client sub-accounts don't have,
  * so they never run there; here those triggers are kept, switched off.
  */
@@ -210,16 +211,8 @@ export function clientKitWorkflows(ids: KitIds): KitWorkflow[] {
       triggers: [{ id: 'kit_missed', name: 'Incoming call missed, busy or voicemail', type: 'missed_call' }],
       steps: [
         { id: 'missed_delay', type: 'wait', name: "Slight Delay (so SMS doesn't feel like a bot)", config: { amount: 0.2, unit: 'minutes' }, next: 'missed_opp' },
-        { id: 'missed_opp', type: 'create_opportunity', name: 'Create or Update Opportunity', config: { pipelineId: P, stageId: 'missed_call_lead', oppName: '{{contact.phone}}', source: 'missed call' }, next: 'missed_text' },
-        {
-          id: 'missed_text',
-          type: 'send_sms',
-          name: 'Text Back the Caller',
-          config: {
-            body: "Hey, sorry I missed your call! I'll get back to you asap.\n\nIf you want to give me a few details about the job that would be great. You can click this link for a free quote {{account.website}}\n\n- {{account.owner_first_name}} from {{account.business_name}}",
-          },
-          next: 'missed_email',
-        },
+        { id: 'missed_opp', type: 'create_opportunity', name: 'Create or Update Opportunity', config: { pipelineId: P, stageId: 'missed_call_lead', oppName: '{{contact.phone}}', source: 'missed call' }, next: 'missed_email' },
+        // The owner first: at night the caller's text waits for the morning, and everything after it does too (./missed-call-kit.ts).
         {
           id: 'missed_email',
           type: 'internal_email',
@@ -232,6 +225,15 @@ export function clientKitWorkflows(ids: KitIds): KitWorkflow[] {
           type: 'internal_sms',
           name: 'Internal SMS to Assigned User',
           config: { body: 'Hey, {{account.owner_first_name}}!\n\nYou just missed a call from\n\n{{contact.phone}} ({{contact.full_name}}). Please get back to them ASAP before lead gets cold.' },
+          next: 'missed_text',
+        },
+        {
+          id: 'missed_text',
+          type: 'send_sms',
+          name: 'Text Back the Caller',
+          config: {
+            body: "Hey, sorry I missed your call! I'll get back to you asap.\n\nIf you want to give me a few details about the job that would be great. You can click this link for a free quote {{account.website}}\n\n- {{account.owner_first_name}} from {{account.business_name}}",
+          },
           next: 'missed_wait',
         },
         { id: 'missed_wait', type: 'wait', name: 'Wait 2 Minutes', config: { amount: 2, unit: 'minutes' }, next: 'missed_follow' },

@@ -586,12 +586,12 @@ export const HELP_TOPICS: HelpTopic[] = [
           {
             bullets: [
               'The caller hears “Sorry we missed your call. We will text you right back.”',
-              'A few seconds later they get a text from your business number saying you’ll get back to them, with a link to your website for a free quote. If they don’t reply, a short follow-up goes 2 minutes later.',
-              'You get a text and an email: “You just missed a call from…” with their number.',
+              'Within about a minute you get a text and an email, day or night: “You just missed a call from…” with their number.',
+              'They get a text from your business number saying you’ll get back to them, with a link to your website for a free quote. If they don’t reply, a short follow-up goes 2 minutes later.',
               'The call shows as missed in Conversations, and the caller lands on your Opportunities board as a **Missed Call Lead**.',
             ],
           },
-          'Late at night, the text back waits until the morning so nobody gets woken up. There’s no voicemail box on the business number: the text back is how missed callers are looked after.',
+          'Late at night, the text back to the caller waits until the morning so nobody gets woken up. Your own alert still comes right away. There’s no voicemail box on the business number: the text back is how missed callers are looked after.',
         ],
       },
       {
