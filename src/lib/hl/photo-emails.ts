@@ -4,7 +4,7 @@ import { listConnectedAccounts, listMailIds, readMailAttachment, readMailBody, r
 import { clientForEmail, clip, emailIndex, emailKey, htmlToText, isTeamEmail, newPart } from '@/lib/site-changes/plan'
 import { readProfile } from './accounts'
 import { saveMedia } from './media'
-import { clientForName, driveLinks, isPhotoFile, lockedCard, MAIL_LOOKBACK_MS, mailPhotoKey, mailSaid, mailToRead, PHOTOS_PER_EMAIL, pruneMailSeen, readMailSeen } from './photo-emails-plan'
+import { clientForName, driveLinks, isPaperwork, isPhotoFile, lockedCard, MAIL_LOOKBACK_MS, mailPhotoKey, mailSaid, mailToRead, PHOTOS_PER_EMAIL, pruneMailSeen, readMailSeen } from './photo-emails-plan'
 import { PHOTO_TEXT_KIND, type PhotoData, type PhotoStatus } from './photo-texts-plan'
 import { webPhoto } from './work-photos'
 
@@ -106,6 +106,7 @@ export async function scanPhotoEmails(now = new Date()): Promise<MailPhotoScan> 
 async function keepFrom(id: string, client: { id: string; clientId: string | null; person: string; newAddress: boolean }, head: { from: string; subject: string; date: Date; threadId: string | null }): Promise<{ kept: number; locked: number }> {
   const body = await readMailBody(MAILBOX, id)
   const words = newPart(body.text || htmlToText(body.html))
+  if (isPaperwork(head.subject, words)) return { kept: 0, locked: 0 }
   const sources: Source[] = body.files.flatMap((f, n) => (isPhotoFile(f) && f.size <= MAX_FILE_BYTES ? [{ part: `f${n}`, bytes: () => readMailAttachment(MAILBOX, id, f.attachmentId) }] : []))
   // Links in the new part only: a reply quotes the ones before it.
   const inText = driveLinks(words)

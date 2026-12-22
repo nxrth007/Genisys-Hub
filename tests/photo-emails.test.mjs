@@ -180,6 +180,20 @@ test('a client writing from an address we don’t have is matched by full name, 
   assert.doesNotMatch(asks[0].note, /image|Their email said/i)
 })
 
+test('pictures of tax or registration papers are never kept or asked about', async () => {
+  const mail = (id, subject, text, file = 'IMG_1.jpeg') => ({ id, from: 'Manny Morales <manny@example.com>', subject, text, files: [jpeg(file)] })
+  const h = hub({
+    mails: [
+      mail('e1', 'Documents', 'These are from the SOSID.'),
+      mail('e2', 'Re: Welcome to Lead Genisys: your next step', 'It says my business does not match my ein'),
+      mail('e3', 'Submit', 'here is what it says', 'Screenshot_20261215.jpg'),
+      mail('e4', 'Re: your EIN and documents', 'Being finished today, some job photos'),
+    ],
+  })
+  const r = await h.emails.scanPhotoEmails(NOW)
+  assert.deepEqual([r.kept, h.media.size, h.records.map((x) => x.data.messageId)], [1, 1, ['e4']])
+})
+
 test('Drive links: shared ones are kept; unshared ones make one card, and come in once they’re shared', async () => {
   const drive = { [ID('a')]: new Uint8Array([1]), [ID('d')]: 'not_a_photo' }
   const text = ['a', 'b', 'c', 'd'].map((c) => `<https://drive.google.com/file/d/${ID(c)}/view?usp=drivesdk>`).join('\n') + `\n\nOn Mon, Dec 21, 2026 at 9:25 AM Alex <alex@leadgenisys.com> wrote:\n> https://drive.google.com/file/d/${ID('z')}/view`

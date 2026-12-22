@@ -16,7 +16,14 @@ export const MIN_PHOTO_BYTES = 25_000
 const PICTURE_NAME = /\.(jpe?g|png|webp)$/i
 const PICTURE_MIME = /^image\/(jpe?g|png|webp)$/i
 /** Pictures mail programs and signatures put in by themselves: "image001.png", "Outlook-abc.png", "logo.png". */
-const FURNITURE = /^(image\d{3}\.|outlook-|logo\b|signature)/i
+const FURNITURE = /^(image\d{3}\.|outlook-|logo\b|signature|screenshot)/i
+const PAPERWORK = /\b(e\.?i\.?n|irs|cp[- ]?575\w?|147-?c|w-?9|sosid|secretary of state|articles of (organization|incorporation)|social security|driver[’']?s? licen[cs]e|documents)\b/i
+
+/**
+ * An email about registration or tax papers: its pictures are never copied or asked about (Walkers
+ * Modifications, 2026-12-16: the IRS letter with their EIN). A reply's subject is ours, so it isn't read.
+ */
+export const isPaperwork = (subject: string, words: string): boolean => PAPERWORK.test(`${/^\s*re:/i.test(subject) ? '' : subject}\n${words}`)
 
 /** An attached file that can be a job photo. The bytes are checked again before it's kept. */
 export function isPhotoFile(f: { name: string; mime: string; size: number }): boolean {
