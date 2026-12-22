@@ -11,7 +11,7 @@ import { canWithdrawFiling, deleteStillRunning, prettyPhone } from './number-pla
 import { firstPhone, splitName } from './phone'
 import { asSettings, consentsOf } from './forms'
 import { fillLegalLinksFromSite, isHubUrl, resolveLegalLinks, siteFormPages } from './legal-links'
-import { PRIMARY_PROFILE_POLICY, profileKinds, publicBase, twilioClient, type TwilioClient } from './twilio'
+import { allCustomerProfiles, PRIMARY_PROFILE_POLICY, profileKinds, publicBase, twilioClient, type TwilioClient } from './twilio'
 
 /**
  * Toll-free verification: texting for toll-free numbers with no A2P fees.
@@ -67,7 +67,7 @@ export async function saveTwilioSettings(s: HlTwilioSettings): Promise<void> {
 export async function primaryProfile(client?: TwilioClient): Promise<{ sid: string; name: string; individual: boolean }> {
   const s = await readTwilioSettings()
   const twilio = client ?? (await twilioClient())
-  const profiles = await twilio.trusthub.v1.customerProfiles.list({ limit: 100 })
+  const profiles = await allCustomerProfiles(twilio)
   const kinds = await profileKinds(twilio, profiles)
   const policyOf = new Map(profiles.map((p, i) => [p.sid, kinds[i].policy ?? '']))
   const individual = (sid: string) => /individual/i.test(policyOf.get(sid) ?? '')

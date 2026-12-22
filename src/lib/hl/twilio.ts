@@ -185,6 +185,15 @@ export async function twilioAccountType(): Promise<string | null> {
   return (await client.api.v2010.accounts(client.accountSid).fetch()).type ?? null
 }
 
+/**
+ * Every Trust Hub profile on the account, with no cap: Twilio makes one for each client's toll-free filing and
+ * lists the newest first, so a capped read loses Genisys's own primary profile, the oldest. (At 100, on
+ * 2026-12-21, every filing was refused as if that profile weren't approved.)
+ */
+export function allCustomerProfiles(client: TwilioClient) {
+  return client.trusthub.v1.customerProfiles.list()
+}
+
 /** Trust Hub policies: Genisys's primary business profile, and the profiles made for clients (A2P secondary, sole-proprietor starter). */
 export const PRIMARY_PROFILE_POLICY = 'RN7a97559effdf62d00f4298208492a5ea'
 const CLIENT_PROFILE_POLICIES = new Set(['RNdfbf3fae0e1107f8aded0e7cead80bf5', 'RN806dd6cd175f314e1f96a9727ee271f4'])
@@ -237,7 +246,7 @@ export async function twilioOverview(): Promise<TwilioOverview> {
   try {
     const client = await twilioClient()
     const acct = await client.api.v2010.accounts(client.accountSid).fetch()
-    const list = await client.trusthub.v1.customerProfiles.list({ limit: 100 }).catch(() => [])
+    const list = await allCustomerProfiles(client).catch(() => [])
     const kinds = await profileKinds(client, list)
     const profiles = list.map((p, i) => ({ sid: p.sid, name: p.friendlyName, status: p.status, kind: kinds[i].kind, policy: kinds[i].policy ?? p.policySid }))
     return { ok: true, error: null, accountName: acct.friendlyName, accountStatus: acct.status, accountType: acct.type ?? null, profiles, hubNumber }
