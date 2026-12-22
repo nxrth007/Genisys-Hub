@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/prisma'
 import { DEFAULT_TEMPLATE_PROJECT } from '@/lib/hl/site-plan'
 import { liveCode } from '@/lib/hl/widget-swap'
-import { lovableProjectPublic } from '@/lib/seo/lovable-mcp'
+import { lovableProjectPublic, lovableRestGet } from '@/lib/seo/lovable-mcp'
 
 /**
  * A client's Lovable project, and whether it's the live site's own: shared by the live-site edit route
@@ -24,6 +24,17 @@ export async function siteProject(clientId: string): Promise<{ projectId: string
   if (r?.projectId) return { projectId: r.projectId, build: { id: r.id, status: r.status, messageId: r.messageId, threadId: r.threadId } }
   const seo = c?.seoSite?.lovableProjectId?.trim()
   return seo ? { projectId: seo, build: null } : null
+}
+
+/**
+ * Whether the live site is one of this project's own published versions. Every page Lovable serves names its
+ * deployment (x-deployment-id: "psr2.<id>.…"), and Lovable answers 404 for a deployment of another project.
+ * The lovp_ id liveCode reads is only in Lovable's own preview image, which SEO work replaces.
+ */
+async function servesProject(siteUrl: string, projectId: string): Promise<boolean> {
+  const res = await fetch(siteUrl, { method: 'HEAD', redirect: 'follow', cache: 'no-store', signal: AbortSignal.timeout(20_000) }).catch(() => null)
+  const id = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i.exec(res?.headers.get('x-deployment-id') ?? '')?.[0]
+  return !!id && (await lovableRestGet(projectId, id)).status === 200
 }
 
 /**
@@ -51,6 +62,6 @@ export async function notTheLiveSite(clientId: string, projectId: string, { must
   const publicId = pub.publicId?.toLowerCase() ?? null
   if (publicId && live.lovableId && live.lovableId !== publicId) return `${siteUrl} shows another Lovable project (${live.lovableId}) than the one the Hub has for them (${publicId}). Nothing was changed.`
   // A failed build isn't finished until shown otherwise: "couldn't tell" isn't enough.
-  if (mustMatch && (!publicId || live.lovableId !== publicId)) return `Forge’s build of their site stopped, and ${siteUrl} doesn’t show it’s this Lovable project. Publish it by hand in Lovable.`
+  if (mustMatch && !(await servesProject(siteUrl, projectId))) return `Forge’s build of their site stopped, and ${siteUrl} doesn’t show it’s this Lovable project. Publish it by hand in Lovable.`
   return null
 }
