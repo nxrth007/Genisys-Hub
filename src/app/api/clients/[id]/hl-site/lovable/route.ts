@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { requireAdmin } from '@/lib/auth-helpers'
 import { logSiteRequest } from '@/lib/hl/site-request'
-import { LIVE_STATUSES as LIVE, notTheLiveSite, siteProject } from '@/lib/hl/site-project'
+import { notLiveReason, siteProject } from '@/lib/hl/site-project'
 import { type CodeHit, findInFiles } from '@/lib/hl/widget-swap-plan'
 import { LovableMcpError, lovableMcpAgentState, lovableMcpCall, lovableMcpDeploy, lovableMcpGrep, lovableMcpReadFiles, lovableMcpSend, lovableRestGet, lovableRestPublish } from '@/lib/seo/lovable-mcp'
 
@@ -156,14 +156,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const site = await siteProject(id)
   if (!site) return NextResponse.json({ ok: false, reason: 'The Hub doesn’t know their Lovable project: no Forge build, and no SEO seat with one.' }, { status: 409 })
   const { projectId, build } = site
-  if (build && !LIVE.includes(build.status)) return NextResponse.json({ ok: false, reason: 'Their site isn’t live yet: Forge’s build finishes it, and asks before publishing.' }, { status: 409 })
-  if (!build) {
-    try {
-      const why = await notTheLiveSite(id, projectId)
-      if (why) return NextResponse.json({ ok: false, reason: why }, { status: 409 })
-    } catch (err) {
-      return failed(err)
-    }
+  try {
+    const why = await notLiveReason(id, site)
+    if (why) return NextResponse.json({ ok: false, reason: why }, { status: 409 })
+  } catch (err) {
+    return failed(err)
   }
   const session = await auth()
   const by = session?.user?.name || session?.user?.email || 'an admin'

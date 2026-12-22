@@ -1,6 +1,6 @@
 import type { Prisma } from '@/generated/prisma/client'
 import { prisma } from '@/lib/prisma'
-import { LIVE_STATUSES, notTheLiveSite, siteProject } from '@/lib/hl/site-project'
+import { notLiveReason, siteProject } from '@/lib/hl/site-project'
 import { logSiteRequest } from '@/lib/hl/site-request'
 import { ClaudeSession, FatalClaudeError } from '@/lib/seo/claude'
 import { compareCommits, getBranchHead } from '@/lib/seo/github'
@@ -152,11 +152,8 @@ export async function draftForLovable(id: string, by: string): Promise<Implement
 async function liveProject(clientId: string): Promise<{ projectId: string; buildId: string | null } | { error: string }> {
   const site = await siteProject(clientId)
   if (!site) return { error: 'The Hub doesn’t know their Lovable project: no Forge build, and no SEO seat with one.' }
-  if (site.build && !LIVE_STATUSES.includes(site.build.status)) return { error: 'Their site isn’t live yet: Forge’s build finishes it, and asks before publishing.' }
-  if (!site.build) {
-    const why = await notTheLiveSite(clientId, site.projectId)
-    if (why) return { error: why }
-  }
+  const why = await notLiveReason(clientId, site)
+  if (why) return { error: why }
   return { projectId: site.projectId, buildId: site.build?.id ?? null }
 }
 

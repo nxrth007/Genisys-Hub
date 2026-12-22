@@ -80,9 +80,9 @@ function world(o = {}) {
   const stubs = {
     '@/lib/prisma': { prisma },
     '@/lib/hl/site-project': {
-      LIVE_STATUSES: ['published', 'connected'],
       siteProject: async () => (o.noProject ? null : { projectId: 'proj-1', build: { id: 'b1', status: o.buildStatus ?? 'published', messageId: null, threadId: null } }),
-      notTheLiveSite: async () => null,
+      // Its own rules: tests/site-project.test.mjs.
+      notLiveReason: async (_id, { build }) => (['published', 'connected'].includes(build.status) ? null : 'Their site isn’t live yet.'),
     },
     '@/lib/hl/site-request': { logSiteRequest: async (_id, line) => calls.log.push(line) },
     '@/lib/seo/claude': {

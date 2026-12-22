@@ -26,8 +26,19 @@ export async function siteProject(clientId: string): Promise<{ projectId: string
   return seo ? { projectId: seo, build: null } : null
 }
 
+/**
+ * Why a client's project can't take an edit or a publish, or null when it can. A site Forge finished is live. One from
+ * before Forge is checked against the live site, and a failed build has to be what the live site shows: a build can
+ * stop on our side (the Lovable sign-in, 2026-12-21) and the site then be finished and published by hand in Lovable.
+ */
+export async function notLiveReason(clientId: string, site: { projectId: string; build: Build | null }): Promise<string | null> {
+  if (site.build && LIVE_STATUSES.includes(site.build.status)) return null
+  if (site.build && site.build.status !== 'failed') return 'Their site isn’t live yet: Forge’s build finishes it, and asks before publishing.'
+  return notTheLiveSite(clientId, site.projectId, { mustMatch: !!site.build })
+}
+
 /** Why a project from an SEO seat can't take an edit or a publish (the widget swap's checks), or null when it's the live site's own. */
-export async function notTheLiveSite(clientId: string, projectId: string): Promise<string | null> {
+export async function notTheLiveSite(clientId: string, projectId: string, { mustMatch = false } = {}): Promise<string | null> {
   const template = process.env.HL_SITE_TEMPLATE_PROJECT?.trim() || DEFAULT_TEMPLATE_PROJECT
   if (projectId === template || projectId === DEFAULT_TEMPLATE_PROJECT) return 'Their Lovable project is Forge’s template (every new site is copied from it): edit it by hand in Lovable if wanted.'
   const c = await prisma.client.findUnique({ where: { id: clientId }, select: { siteUrl: true } })
@@ -39,5 +50,7 @@ export async function notTheLiveSite(clientId: string, projectId: string): Promi
   if (!live) return `${siteUrl} didn’t load.`
   const publicId = pub.publicId?.toLowerCase() ?? null
   if (publicId && live.lovableId && live.lovableId !== publicId) return `${siteUrl} shows another Lovable project (${live.lovableId}) than the one the Hub has for them (${publicId}). Nothing was changed.`
+  // A failed build isn't finished until shown otherwise: "couldn't tell" isn't enough.
+  if (mustMatch && (!publicId || live.lovableId !== publicId)) return `Forge’s build of their site stopped, and ${siteUrl} doesn’t show it’s this Lovable project. Publish it by hand in Lovable.`
   return null
 }
