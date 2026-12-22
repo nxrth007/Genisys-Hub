@@ -85,6 +85,7 @@ import { maybeFillLogos } from './hl/logo'
 import { checkPendingEmail } from './hl/email'
 import { maybeRefreshDomains } from './hl/domains'
 import { maybeRunWinback } from './winback/dispatch'
+import { maybeSendCardUpdateTexts } from './card-update-texts'
 
 let initialized = false
 
@@ -607,6 +608,12 @@ export function initScheduler() {
         if (r && (r.sent || r.dryRun)) console.log(`[scheduler] winback: ${r.sent} sent, ${r.dryRun} dry-run, ${r.deferred} deferred, ${r.held} held`)
       })
       .catch((err) => console.error('[scheduler] winback failed:', err))
+    // Failed subscription payments: one text per invoice with Stripe's payment page (every 5 min, 11 AM–8 PM ET). Off until switched on.
+    void maybeSendCardUpdateTexts()
+      .then((n) => {
+        if (n) console.log(`[scheduler] card texts: ${n} sent`)
+      })
+      .catch((err) => console.error('[scheduler] card texts failed:', err))
     // Render monitor: failed deploys, error logs, health check → text Ethan (every 5 min, RENDER_MONITOR_ENABLED=1).
     void maybeRunRenderMonitor()
       .then((r) => {

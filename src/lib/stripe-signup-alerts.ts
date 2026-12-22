@@ -112,11 +112,12 @@ async function welcomeNewMember(o: { phone: string | null; name: string | null; 
 }
 
 /**
- * A text to someone signing up, from the reminders' sender number like the team's texts; when GHL
+ * A text to someone signing up, or whose payment failed (card-update-texts.ts), from the reminders'
+ * sender number like the team's texts; when GHL
  * refuses that number outright, from the sub-account's default. Anything else isn't tried again:
  * GHL may have sent it. Never throws.
  */
-async function textFromTeamLine(plan: { to: string; message: string; firstName: string | null; lastName: string | null }): Promise<Sent> {
+export async function textFromTeamLine(plan: { to: string; message: string; firstName: string | null; lastName: string | null }): Promise<Sent> {
   const config = await prisma.remindersConfig.findUnique({ where: { id: 'singleton' }, select: { senderPhone: true } }).catch(() => null)
   const sender = config?.senderPhone?.trim() || null
   const send = async (fromNumber: string | null): Promise<{ contactId: string | null } | { why: string; refused: boolean }> => {
