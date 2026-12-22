@@ -11,7 +11,8 @@ import { COLUMNS, KIND_LABEL, PARK_LABEL, PARK_REASONS, type ParkReason, type Ti
 
 /**
  * Sites → Changes Board (src/lib/site-changes): a column per status, a card per change a client
- * asked for. The scan fills New each morning; a person moves each card on. Implement (the ticket's
+ * asked for. The scan fills New each morning; a person moves each card on. Done checks a card off
+ * the board and into the Done tab, where Reopen brings it back to To do. Implement (the ticket's
  * window) has Claude write the change for Lovable, sends it (admin), and publishes it (admin) after
  * the Hub has checked Lovable's work in GitHub (src/lib/site-changes/implement.ts).
  */
@@ -60,9 +61,15 @@ export function ChangesBoard({
   const [query, setQuery] = useState('')
   const [client, setClient] = useState<string | null>(clientFilter)
   const [openId, setOpenId] = useState<string | null>(openTicket)
+  const [tab, setTab] = useState<'open' | 'done'>('open')
   const [adding, setAdding] = useState(false)
   const [scanMsg, setScanMsg] = useState<string | null>(null)
   const refresh = () => qc.invalidateQueries({ queryKey: QUERY_KEY })
+  /** A card moved: show it in its new place now, then refetch the board. */
+  const moved = (ticket: TicketView) => {
+    qc.setQueryData<BoardData>(QUERY_KEY, (d) => d && { ...d, tickets: d.tickets.map((t) => (t.id === ticket.id ? ticket : t)) })
+    void refresh()
+  }
 
   const shown = useMemo(() => {
     const s = query.trim().toLowerCase()
@@ -72,7 +79,9 @@ export function ChangesBoard({
         (!s || [t.summary, t.details, t.client?.name, t.guess?.name, t.fromLabel, t.quote, `#${t.number}`].some((v) => v?.toLowerCase().includes(s))),
     )
   }, [data.tickets, query, client])
-  const columns = COLUMNS.filter((c) => c.always || shown.some((t) => t.status === c.status))
+  // Done has its own tab, newest first.
+  const columns = COLUMNS.filter((c) => c.status !== 'done' && (c.always || shown.some((t) => t.status === c.status)))
+  const done = useMemo(() => shown.filter((t) => t.status === 'done').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), [shown])
   const open = data.tickets.find((t) => t.id === openId) ?? null
   const clientName = client ? (data.clients.find((c) => c.id === client)?.name ?? 'that client') : null
 
@@ -114,6 +123,22 @@ export function ChangesBoard({
       <ScanLine data={data} error={scanMsg} />
 
       <div className="flex flex-wrap items-center gap-3">
+        <div role="group" aria-label="Show" className="flex items-center gap-1 rounded-lg border border-border bg-card p-0.5">
+          {([['open', 'Open', shown.length - done.length], ['done', 'Done', done.length]] as const).map(([key, label, count]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={tab === key}
+              onClick={() => setTab(key)}
+              className={cn(
+                'inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition',
+                tab === key ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {label} <span className="text-[12px] font-normal tabular-nums text-muted-foreground">{count}</span>
+            </button>
+          ))}
+        </div>
         <label className="relative flex w-full max-w-xs items-center">
           <Search className="pointer-events-none absolute left-3 h-4 w-4 text-muted-foreground" />
           <input
@@ -132,30 +157,34 @@ export function ChangesBoard({
       </div>
 
       {/* Columns share the width, but never narrower than a readable card: a narrow window scrolls sideways. */}
-      <div className="-mx-1 grid gap-3 overflow-x-auto px-1 pb-2" style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(230px, 1fr))` }}>
-        {columns.map((col) => {
-          const cards = shown.filter((t) => t.status === col.status)
-          return (
-            <section key={col.status} aria-label={col.label} className="flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-surface p-2">
-              <header className="flex items-baseline justify-between gap-2 px-1.5 pt-1" title={col.hint}>
-                <h2 className="text-[13px] font-semibold text-foreground">{col.label}</h2>
-                <span className="text-[12px] tabular-nums text-muted-foreground">{cards.length}</span>
-              </header>
-              {cards.length === 0 ? (
-                <p className="px-1.5 pb-2 text-[12px] text-muted-foreground">{col.status === 'new' ? 'Nothing new.' : 'Empty.'}</p>
-              ) : (
-                <ul className="flex flex-col gap-2">
-                  {cards.map((t) => (
-                    <li key={t.id}>
-                      <TicketCard t={t} onOpen={() => setOpenId(t.id)} onChanged={refresh} />
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          )
-        })}
-      </div>
+      {tab === 'open' ? (
+        <div className="-mx-1 grid gap-3 overflow-x-auto px-1 pb-2" style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(230px, 1fr))` }}>
+          {columns.map((col) => {
+            const cards = shown.filter((t) => t.status === col.status)
+            return (
+              <section key={col.status} aria-label={col.label} className="flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-surface p-2">
+                <header className="flex items-baseline justify-between gap-2 px-1.5 pt-1" title={col.hint}>
+                  <h2 className="text-[13px] font-semibold text-foreground">{col.label}</h2>
+                  <span className="text-[12px] tabular-nums text-muted-foreground">{cards.length}</span>
+                </header>
+                {cards.length === 0 ? (
+                  <p className="px-1.5 pb-2 text-[12px] text-muted-foreground">{col.status === 'new' ? 'Nothing new.' : 'Empty.'}</p>
+                ) : (
+                  <ul className="flex flex-col gap-2">
+                    {cards.map((t) => (
+                      <li key={t.id}>
+                        <TicketCard t={t} onOpen={() => setOpenId(t.id)} onMoved={moved} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )
+          })}
+        </div>
+      ) : (
+        <DoneList tickets={done} onOpen={setOpenId} onMoved={moved} />
+      )}
 
       {open && (
         <TicketDialog
@@ -245,14 +274,68 @@ function ClientLine({ t }: { t: TicketView }) {
   )
 }
 
-function TicketCard({ t, onOpen, onChanged }: { t: TicketView; onOpen: () => void; onChanged: () => void }) {
+/** Move a ticket with one press on the board, saying so when it didn't save. */
+function useMove(id: string, onMoved: (ticket: TicketView) => void) {
   const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   async function move(status: TicketStatus, parkReason?: ParkReason) {
     setBusy(true)
-    await send(`/api/sites/changes/${t.id}`, 'PATCH', { status, parkReason })
+    setError(null)
+    const r = await send(`/api/sites/changes/${id}`, 'PATCH', { status, parkReason })
     setBusy(false)
-    onChanged()
+    if (!r.ok) return setError(r.error)
+    onMoved(r.data as TicketView)
   }
+  return { busy, error, move }
+}
+
+/** The Done tab: what's been checked off, newest first. */
+function DoneList({ tickets, onOpen, onMoved }: { tickets: TicketView[]; onOpen: (id: string) => void; onMoved: (ticket: TicketView) => void }) {
+  return (
+    <section aria-label="Done" className="flex flex-col gap-2">
+      {tickets.length === 0 ? (
+        <p className="text-[12.5px] text-muted-foreground">Nothing here yet. Press Done on a card and it moves here.</p>
+      ) : (
+        <ul className="flex flex-col divide-y divide-border rounded-xl border border-border bg-card">
+          {tickets.map((t) => (
+            <DoneRow key={t.id} t={t} onOpen={() => onOpen(t.id)} onMoved={onMoved} />
+          ))}
+        </ul>
+      )}
+      <p className="text-[12px] text-muted-foreground">Done changes stay here for 45 days.</p>
+    </section>
+  )
+}
+
+function DoneRow({ t, onOpen, onMoved }: { t: TicketView; onOpen: () => void; onMoved: (ticket: TicketView) => void }) {
+  const { busy, error, move } = useMove(t.id, onMoved)
+  return (
+    <li className="flex flex-col gap-1 px-3 py-2">
+      <div className="flex items-center gap-3">
+        <CircleCheck className="h-4 w-4 shrink-0 text-emerald-500" aria-hidden />
+        <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 flex-col gap-0.5 text-left lg:flex-row lg:items-center lg:gap-3">
+          <span className="min-w-0 lg:w-48 lg:shrink-0">
+            <ClientLine t={t} />
+          </span>
+          <span className="min-w-0 flex-1 text-[13px] text-foreground wrap-anywhere">{t.summary}</span>
+          <LovableLine t={t} />
+          <span className="shrink-0 text-[11.5px] tabular-nums text-muted-foreground">
+            #{t.number} · {day(t.updatedAt)}
+          </span>
+        </button>
+        <button type="button" disabled={busy} onClick={() => void move('todo')} title="Back to To do" className={cn(cardButton, 'text-muted-foreground hover:text-foreground')}>
+          <RotateCcw className="h-3.5 w-3.5" /> Reopen
+        </button>
+      </div>
+      {error && <p className="text-[11.5px] text-red-600 dark:text-red-400">{error}</p>}
+    </li>
+  )
+}
+
+const cardButton = 'inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-border px-2 text-[11.5px] hover:bg-muted disabled:opacity-50'
+
+function TicketCard({ t, onOpen, onMoved }: { t: TicketView; onOpen: () => void; onMoved: (ticket: TicketView) => void }) {
+  const { busy, error, move } = useMove(t.id, onMoved)
   return (
     <div className="group flex flex-col gap-2 rounded-lg border border-border bg-card p-3 shadow-sm transition hover:border-foreground/25">
       <button type="button" onClick={onOpen} className="flex flex-col gap-1.5 text-left">
@@ -278,23 +361,25 @@ function TicketCard({ t, onOpen, onChanged }: { t: TicketView; onOpen: () => voi
         </span>
         <LovableLine t={t} />
       </button>
-      {t.status === 'new' && (
+      {/* While Lovable is working on it, there's nothing to check off yet. */}
+      {t.status !== 'working' && (
         <div className="flex flex-wrap gap-1.5">
-          <button type="button" disabled={busy} onClick={() => void move('todo')} className="inline-flex h-7 shrink-0 items-center whitespace-nowrap gap-1 rounded-md bg-foreground px-2 text-[11.5px] font-medium text-background hover:opacity-90 disabled:opacity-50">
-            <ArrowRight className="h-3.5 w-3.5" /> To do
+          {t.status === 'new' && (
+            <button type="button" disabled={busy} onClick={() => void move('todo')} className="inline-flex h-7 shrink-0 items-center whitespace-nowrap gap-1 rounded-md bg-foreground px-2 text-[11.5px] font-medium text-background hover:opacity-90 disabled:opacity-50">
+              <ArrowRight className="h-3.5 w-3.5" /> To do
+            </button>
+          )}
+          <button type="button" disabled={busy} onClick={() => void move('done')} title="Check it off: it moves to the Done tab" className={cn(cardButton, 'text-foreground')}>
+            <Check className="h-3.5 w-3.5" /> {t.status === 'review' ? 'Done without publishing' : 'Done'}
           </button>
-          <button type="button" disabled={busy} onClick={() => void move('parked', 'not_a_change')} className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-md border border-border px-2 text-[11.5px] text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50">
-            Not a change
-          </button>
+          {t.status === 'new' && (
+            <button type="button" disabled={busy} onClick={() => void move('parked', 'not_a_change')} className={cn(cardButton, 'text-muted-foreground hover:text-foreground')}>
+              Not a change
+            </button>
+          )}
         </div>
       )}
-      {t.status === 'todo' && (
-        <div className="flex gap-1.5">
-          <button type="button" disabled={busy} onClick={() => void move('done')} className="inline-flex h-7 shrink-0 items-center whitespace-nowrap gap-1 rounded-md border border-border px-2 text-[11.5px] text-foreground hover:bg-muted disabled:opacity-50">
-            <Check className="h-3.5 w-3.5" /> Done
-          </button>
-        </div>
-      )}
+      {error && <p className="text-[11.5px] text-red-600 dark:text-red-400">{error}</p>}
     </div>
   )
 }
