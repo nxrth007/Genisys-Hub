@@ -767,10 +767,10 @@ test('the Office: Forge asks with the photos, the answers show in the feed, a fa
   assert.equal(a.reviewLink, '/sites/client-sam')
   const forge = s.bots.find((b) => b.id === 'forge')
   assert.equal(forge.status, 'error', 'a failure outranks the question')
-  assert.ok(s.activity.some((x) => x.botId === 'forge' && /Added 27 texted photos to Lee Paving’s Recent Work/.test(x.text)))
-  assert.ok(s.activity.some((x) => /Asked whether to put 1 texted photo on Ortiz Roofing’s website/.test(x.text)))
+  assert.ok(s.activity.some((x) => x.botId === 'forge' && /Added 27 photos to Lee Paving’s Recent Work/.test(x.text)))
+  assert.ok(s.activity.some((x) => /Asked whether to put 1 photo on Ortiz Roofing’s website/.test(x.text)))
   const failed = s.requests.find((r) => r.botId === 'forge' && r.kind === 'error')
-  assert.match(failed.text, /2 of Grant Decks’s texted photos couldn’t be added: Couldn’t download it/)
+  assert.match(failed.text, /2 of Grant Decks’s photos couldn’t be added: Couldn’t download it/)
   assert.equal(failed.link, '/sites/client-dv')
 
   const quiet = mapping.emptyInput()

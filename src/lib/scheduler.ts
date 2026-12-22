@@ -66,6 +66,7 @@ import { maybeSweepNumberRequests } from './hl/number-request'
 import { maybeSweepDomainRequests } from './hl/domain-request'
 import { maybeSweepSiteRequests } from './hl/site-request'
 import { maybeRunPhotoTexts } from './hl/photo-texts'
+import { maybeRunPhotoEmails } from './hl/photo-emails'
 import { maybeScanSiteChanges } from './site-changes/scan'
 import { maybeSweepImplements } from './site-changes/implement'
 import { maybeSweepWidgetSwaps } from './hl/widget-swap'
@@ -737,6 +738,8 @@ export function initScheduler() {
       .catch((err) => console.error('[scheduler] genisys-os website builds failed:', err))
     // Photos clients text to Lead Genisys's GHL line: read every 2 minutes (live Hub only), asked about in the Office.
     void maybeRunPhotoTexts().catch((err) => console.error('[scheduler] photo texts failed:', err))
+    // And the ones they email (attached, or as Drive links): same question, same feed.
+    void maybeRunPhotoEmails().catch((err) => console.error('[scheduler] photo emails failed:', err))
     // Sites → Changes Board: once a day from 7 AM ET, read alex@'s email and clients' texts to the GHL line for website changes they asked for (live Hub only).
     void maybeScanSiteChanges().catch((err) => console.error('[scheduler] site changes scan failed:', err))
     // Changes Board tickets sent to Lovable: ask Lovable where it is, check GitHub when it's done (live Hub only).

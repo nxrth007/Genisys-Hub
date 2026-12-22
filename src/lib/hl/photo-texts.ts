@@ -43,7 +43,8 @@ import { siteShowsWork, webPhoto, workPageUrl, WORK_PHOTO_KIND } from './work-ph
  * (/api/external/v1/photo-texts). A Yes downloads each photo from GHL, resizes it and strips its
  * metadata (a phone photo carries the GPS position of the job), and adds it to the client's Recent
  * Work feed (./work-photos.ts), which their website shows through /hl/work.js. Nothing is sent to
- * anyone, and nothing is put up without the Yes.
+ * anyone, and nothing is put up without the Yes. Photos clients email are kept by ./photo-emails.ts as the
+ * same records, and are asked about and added here.
  */
 
 /** Lead Genisys's GHL sub-account: where clients' replies to the team's texts land. */
@@ -264,7 +265,7 @@ export async function photoTextOffice(now = new Date()): Promise<{ asks: PhotoTe
     return a && !a.archivedAt && a.client && !a.client.archivedAt && !GONE.includes(a.client.lifecycle) ? a : null
   }
   const parsed = rows.map((r) => ({ ...r, d: readPhotoData(r.data) }))
-  const waiting = parsed.flatMap((r) => (r.name === WAITING && r.d && live(r.accountId) ? [{ id: r.id, accountId: r.accountId, url: r.d.url, at: r.d.at, from: r.d.from }] : []))
+  const waiting = parsed.flatMap((r) => (r.name === WAITING && r.d && live(r.accountId) ? [{ id: r.id, accountId: r.accountId, url: r.d.url, at: r.d.at, from: r.d.from, said: r.d.said }] : []))
   const asks: PhotoTextAsk[] = []
   for (const ask of photoAsks(waiting, now.getTime())) {
     const a = live(ask.accountId)!
@@ -273,7 +274,7 @@ export async function photoTextOffice(now = new Date()): Promise<{ asks: PhotoTe
     const person = a.client?.contactName?.trim() || p.ownerName?.trim() || null
     const website = a.client?.siteUrl?.trim() || null
     const showsFeed = website ? await siteShowsWork(a.id).catch(() => false) : false
-    const words = photoAskWords({ business, person, count: ask.photos.length, more: ask.more, site: website, showsFeed })
+    const words = photoAskWords({ business, person, count: ask.photos.length, more: ask.more, site: website, showsFeed, said: ask.photos.find((x) => x.said)?.said })
     asks.push({
       id: ask.id,
       accountId: a.id,
@@ -338,6 +339,7 @@ export async function decidePhotoTexts(accountId: string, d: PhotoDecision, by: 
     const status: PhotoStatus = adding.has(r.id) ? 'queued' : 'declined'
     await prisma.hlRecord.updateMany({ where: { id: r.id, name: mark }, data: { name: status, data: { ...(readPhotoData(r.data) ?? {}), decidedBy: by, decidedAt: at } } })
   }
+  await dropDeclined(accountId, plan.decline).catch((err) => console.error('[photo texts] deleting declined emailed photos:', message(err)))
   const added = plan.add.length
   const declined = plan.decline.length
   if (added) void addQueuedPhotos().catch((err) => console.error('[photo texts] adding:', message(err)))
@@ -349,6 +351,14 @@ export async function decidePhotoTexts(accountId: string, d: PhotoDecision, by: 
     declined,
     detail: added ? `Adding ${added} photo${s(added)} to their Recent Work feed. ${added === 1 ? 'It shows' : 'They show'} within a minute.${left}` : `Not adding ${declined === 1 ? 'it' : 'them'}.`,
   }
+}
+
+/** An emailed photo is in their Media Storage while it waits: a No takes it out again. */
+async function dropDeclined(accountId: string, ids: string[]): Promise<void> {
+  if (!ids.length) return
+  const rows = await prisma.hlRecord.findMany({ where: { id: { in: ids }, accountId, kind: PHOTO_TEXT_KIND, name: 'declined' }, select: { data: true } })
+  const mediaIds = rows.map((r) => readPhotoData(r.data)).flatMap((d) => (d?.via === 'email' && d.mediaId ? [d.mediaId] : []))
+  if (mediaIds.length) await prisma.hlMedia.deleteMany({ where: { accountId, id: { in: mediaIds } } })
 }
 
 // ---------------------------------------------------------------------------
@@ -439,6 +449,14 @@ async function addOne(id: string, accountId: string, d: PhotoData): Promise<void
   if (already) {
     const mediaId = (already.data as { mediaId?: unknown } | null)?.mediaId
     await prisma.hlRecord.update({ where: { id }, data: { name: 'added', data: { ...d, ...(typeof mediaId === 'string' ? { mediaId } : {}), addedAt: new Date().toISOString() } } })
+    return
+  }
+  if (d.via === 'email') {
+    // Resized and cleaned when it came in: only the feed record is left to write.
+    const media = d.mediaId ? await prisma.hlMedia.findFirst({ where: { id: d.mediaId, accountId }, select: { id: true } }) : null
+    if (!media) return fail(id, d, 'It was deleted from their Media Storage before it was put up.')
+    await prisma.hlRecord.createMany({ data: [{ accountId, kind: WORK_PHOTO_KIND, ghlId: feedKey(id), name: '', data: { mediaId: media.id, caption: '', from: d.from, at: d.at, shown: true } }], skipDuplicates: true })
+    await prisma.hlRecord.update({ where: { id }, data: { name: 'added', data: { ...d, addedAt: new Date().toISOString() } } })
     return
   }
   let url = d.url

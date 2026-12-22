@@ -2,7 +2,8 @@
  * Photos a client texts to Lead Genisys's GHL line, put on their website after a person's Yes (Alex,
  * 2026-11-28: contractors rush through the onboarding form and forget their photos, then text them
  * in). Which texts count, whose they are, when a client's photos are asked about, what the question
- * says and what an answer does. Pure (tests load it): ./photo-texts.ts reads GHL, keeps the photos
+ * says and what an answer does. Photos they email (./photo-emails.ts) join in as records of the same
+ * kind, already kept in Media Storage. Pure (tests load it): ./photo-texts.ts reads GHL, keeps the photos
  * and adds them to the client's Recent Work feed (./work-photos.ts), which their website shows.
  *
  * One HlRecord per photo (kind photo_text, ghlId "<GHL message id>:<n>") on the client's Genisys OS
@@ -190,9 +191,10 @@ export function conversationsToRead(convs: ConversationIn[], seen: SeenMap, inde
 
 /**
  * What a photo's record keeps. `tries` counts downloads that failed for a while (GHL down, a timeout) and
- * restarts mid-add; `retryAt` is when a queued photo may be tried again.
+ * restarts mid-add; `retryAt` is when a queued photo may be tried again. An emailed photo (`via`) is in Media
+ * Storage from the start (`mediaId`, and `url` is its link there); `said` is what the email said.
  */
-export type PhotoData = { conversationId: string; messageId: string; index: number; url: string; at: string; from: string | null; decidedBy?: string; decidedAt?: string; mediaId?: string; addedAt?: string; detail?: string; tries?: number; retryAt?: string }
+export type PhotoData = { conversationId: string; messageId: string; index: number; url: string; at: string; from: string | null; decidedBy?: string; decidedAt?: string; mediaId?: string; addedAt?: string; detail?: string; tries?: number; retryAt?: string; via?: 'email'; said?: string }
 
 export function readPhotoData(raw: unknown): PhotoData | null {
   const d = (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>
@@ -215,10 +217,12 @@ export function readPhotoData(raw: unknown): PhotoData | null {
     ...(str(d.detail) ? { detail: str(d.detail)! } : {}),
     ...(typeof d.tries === 'number' ? { tries: d.tries } : {}),
     ...(str(d.retryAt) ? { retryAt: str(d.retryAt)! } : {}),
+    ...(d.via === 'email' ? { via: 'email' as const } : {}),
+    ...(str(d.said) ? { said: str(d.said)! } : {}),
   }
 }
 
-export type WaitingPhoto = { id: string; accountId: string; url: string; at: string; from: string | null }
+export type WaitingPhoto = { id: string; accountId: string; url: string; at: string; from: string | null; said?: string }
 /**
  * One question at a time per client: the photos of their oldest burst (the first PHOTOS_PER_ASK), once that
  * burst is QUIET_MS old. `id` names this burst, so hiding it never hides a later one; `more` is how many
@@ -293,7 +297,7 @@ const hostOf = (url: string | null | undefined): string | null => {
  * what a Yes does. `site` is their live website (Clients' site link), `showsFeed` whether it loaded
  * the Recent Work feed this week.
  */
-export function photoAskWords(o: { business: string; person: string | null; count: number; more: number; site: string | null; showsFeed: boolean }): { question: string; note: string } {
+export function photoAskWords(o: { business: string; person: string | null; count: number; more: number; site: string | null; showsFeed: boolean; said?: string | null }): { question: string; note: string } {
   const n = o.count
   const photos = `${n} service photo${n === 1 ? '' : 's'}`
   const them = n === 1 ? 'it' : 'them'
@@ -306,7 +310,8 @@ export function photoAskWords(o: { business: string; person: string | null; coun
       ? `Yes puts ${them} in the Recent Work section on ${host} within a minute, resized and with the phone’s location data taken out.`
       : `${host} hasn’t shown the Recent Work feed this week. Yes keeps ${them} on their Hub photo page, and the site shows ${them} once it gets the one-time Lovable prompt (their Genisys OS → Sites).`
   const more = o.more ? ` ${o.more} more are asked about next.` : ''
-  return { question, note: `${what}${more}` }
+  const said = o.said?.trim() ? `Their email said: “${o.said.trim()}” ` : ''
+  return { question, note: `${said}${what}${more}` }
 }
 
 /** The Office card's own hint (its photos can be tapped; the Slack bot's can't). */

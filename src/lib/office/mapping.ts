@@ -786,14 +786,14 @@ export function deriveOffice(input: OfficeInput, now: Date, opts: { demo?: boole
       setupLink: p.setupLink,
       at: a.at.toISOString(),
     })
-    feed(`pq:${a.id}:${a.at.getTime()}`, a.at, 'forge', `Asked whether to put ${p.items.length} texted photo${plural(p.items.length)} on ${a.clientName}’s website`, 'needs_you')
+    feed(`pq:${a.id}:${a.at.getTime()}`, a.at, 'forge', `Asked whether to put ${p.items.length} photo${plural(p.items.length)} on ${a.clientName}’s website`, 'needs_you')
   }
   if (photoAsks.length) {
     const newest = photoAsks[photoAsks.length - 1]
     const n = newest.photos!.items.length
     add('forge', {
       status: 'needs_you',
-      task: photoAsks.length === 1 ? `Asking: put ${newest.clientName}’s ${n} texted photo${plural(n)} on their website?` : `${photoAsks.length} clients’ texted photos waiting for you`,
+      task: photoAsks.length === 1 ? `Asking: put ${newest.clientName}’s ${n} photo${plural(n)} on their website?` : `${photoAsks.length} clients’ photos waiting for you`,
       icon: 'alert',
       at: newest.at,
     })
@@ -801,15 +801,15 @@ export function deriveOffice(input: OfficeInput, now: Date, opts: { demo?: boole
   // After the answer: being added, added, left out, failed.
   for (const r of input.photoResults ?? []) {
     const key = `pr:${r.accountId}:${r.at.getTime()}`
-    if (r.adding) add('forge', { status: 'coding', task: `Adding ${r.adding} texted photo${plural(r.adding)} to ${r.clientName}’s website`, icon: 'code', at: r.at })
+    if (r.adding) add('forge', { status: 'coding', task: `Adding ${r.adding} photo${plural(r.adding)} to ${r.clientName}’s website`, icon: 'code', at: r.at })
     if (r.added) {
-      feed(`${key}:added`, r.at, 'forge', `Added ${r.added} texted photo${plural(r.added)} to ${r.clientName}’s Recent Work`, 'done')
+      feed(`${key}:added`, r.at, 'forge', `Added ${r.added} photo${plural(r.added)} to ${r.clientName}’s Recent Work`, 'done')
       if (!r.adding && age(r.at) <= DONE_MS) add('forge', { status: 'coding', task: `Added ${r.added} photo${plural(r.added)} to ${r.clientName}’s website`, icon: 'check', at: r.at })
     } else if (r.declined && !r.adding && !r.failed) {
-      feed(`${key}:no`, r.at, 'forge', `Not putting ${r.clientName}’s texted photo${plural(r.declined)} on their website`, 'thinking')
+      feed(`${key}:no`, r.at, 'forge', `Not putting ${r.clientName}’s photo${plural(r.declined)} on their website`, 'thinking')
     }
     if (r.failed) {
-      const text = `${r.failed} of ${r.clientName}’s texted photo${plural(r.failed)} couldn’t be added${r.detail ? `: ${r.detail}` : ''}`
+      const text = `${r.failed} of ${r.clientName}’s photo${plural(r.failed)} couldn’t be added${r.detail ? `: ${r.detail}` : ''}`
       add('forge', { status: 'error', task: clip(text), icon: 'error', at: r.at })
       request(`${key}:failed`, 'forge', 'error', text, r.at, r.clientId ? `/sites/${r.clientId}` : null)
       feed(`${key}:failed`, r.at, 'forge', clip(text, 140), 'error')

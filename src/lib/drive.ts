@@ -2345,3 +2345,48 @@ export async function cleanupAgentSheetData(params: {
 
   return { masterRowsCleared, tabArchived, tabDeleted }
 }
+
+// ---------------------------------------------------------------------------
+// Photos behind links clients email (src/lib/hl/photo-emails.ts). Read-only.
+// ---------------------------------------------------------------------------
+
+/** Google answers 404 for a file the account can't see (403 for one it may not read). A quota 403 is not that. */
+function notShared(err: unknown): boolean {
+  const e = err as { code?: number | string; status?: number; response?: { status?: number }; message?: string } | null
+  const status = Number(e?.response?.status ?? e?.status ?? e?.code)
+  return status === 404 || (status === 403 && !/rate|quota|limit/i.test(e?.message ?? ''))
+}
+
+/** A linked file's bytes when it's a photo: 'locked' when it isn't shared with this account. */
+export async function driveImage(accountEmail: string, fileId: string, maxBytes: number): Promise<Uint8Array | 'locked' | 'not_a_photo'> {
+  const { drive } = await getAuthenticatedClient(accountEmail)
+  try {
+    const { data } = await drive.files.get({ fileId, fields: 'mimeType, size', supportsAllDrives: true })
+    if (!/^image\/(jpe?g|png|webp)$/i.test(data.mimeType ?? '') || Number(data.size ?? 0) > maxBytes) return 'not_a_photo'
+    const res = await drive.files.get({ fileId, alt: 'media', supportsAllDrives: true }, { responseType: 'arraybuffer' })
+    return new Uint8Array(res.data as unknown as ArrayBuffer)
+  } catch (err) {
+    if (notShared(err)) return 'locked'
+    throw err
+  }
+}
+
+/** The photos directly in a linked folder, oldest first: 'locked' when it isn't shared with this account. */
+export async function driveFolderImages(accountEmail: string, folderId: string, max: number): Promise<string[] | 'locked'> {
+  const { drive } = await getAuthenticatedClient(accountEmail)
+  try {
+    await drive.files.get({ fileId: folderId, fields: 'id', supportsAllDrives: true })
+    const { data } = await drive.files.list({
+      q: `'${folderId}' in parents and mimeType contains 'image/' and trashed = false`,
+      pageSize: Math.min(max, 1000),
+      orderBy: 'createdTime',
+      fields: 'files(id)',
+      supportsAllDrives: true,
+      includeItemsFromAllDrives: true,
+    })
+    return (data.files ?? []).flatMap((f) => (f.id ? [f.id] : []))
+  } catch (err) {
+    if (notShared(err)) return 'locked'
+    throw err
+  }
+}
