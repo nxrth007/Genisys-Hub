@@ -161,6 +161,25 @@ test('emailed photos are asked about; a Yes puts them up from the copy already k
   assert.equal(h.media.size, 2, 'no second copy, and the left-out one is gone')
 })
 
+test('a client writing from an address we don’t have is matched by full name, and the question says so', async () => {
+  const people = [{ id: 'a', person: 'Manny Morales' }, { id: 'b', person: 'Sam Lee' }, { id: 'c', person: 'sam  lee' }, { id: 'd', person: 'Cher' }]
+  const who = (from) => plan.clientForName(people, from)
+  assert.equal(who('"manny morales" <mm@example.net>'), 'a')
+  assert.equal(who('Sam Lee <s@example.net>'), null, 'two clients’ name')
+  assert.equal(who('Cher <c@example.net>'), null, 'one word isn’t enough')
+  assert.equal(who('mm@example.net'), null)
+  const h = hub({
+    mails: [
+      { id: 'e1', from: 'Manny Morales <personal@example.net>', text: '[image: Image]\nIMG_1.jpeg\n[cid:ii_1]', files: [jpeg('IMG_1.jpeg')] },
+      { id: 'e2', from: 'Manny Morales <manny@leadgenisys.com>', files: [jpeg('team.jpeg')] },
+    ],
+  })
+  assert.equal((await h.emails.scanPhotoEmails(NOW)).kept, 1)
+  const { asks } = await h.texts.photoTextOffice(NOW)
+  assert.match(asks[0].note, /^Sent from personal@example\.net, which isn’t an address we have for them: .* Yes puts it/)
+  assert.doesNotMatch(asks[0].note, /image|Their email said/i)
+})
+
 test('Drive links: shared ones are kept; unshared ones make one card, and come in once they’re shared', async () => {
   const drive = { [ID('a')]: new Uint8Array([1]), [ID('d')]: 'not_a_photo' }
   const text = ['a', 'b', 'c', 'd'].map((c) => `<https://drive.google.com/file/d/${ID(c)}/view?usp=drivesdk>`).join('\n') + `\n\nOn Mon, Dec 21, 2026 at 9:25 AM Alex <alex@leadgenisys.com> wrote:\n> https://drive.google.com/file/d/${ID('z')}/view`

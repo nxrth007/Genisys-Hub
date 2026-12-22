@@ -192,9 +192,10 @@ export function conversationsToRead(convs: ConversationIn[], seen: SeenMap, inde
 /**
  * What a photo's record keeps. `tries` counts downloads that failed for a while (GHL down, a timeout) and
  * restarts mid-add; `retryAt` is when a queued photo may be tried again. An emailed photo (`via`) is in Media
- * Storage from the start (`mediaId`, and `url` is its link there); `said` is what the email said.
+ * Storage from the start (`mediaId`, and `url` is its link there); `said` is what the email said,
+ * and `newAddress` that it came from an address we don't have for them (matched by their name).
  */
-export type PhotoData = { conversationId: string; messageId: string; index: number; url: string; at: string; from: string | null; decidedBy?: string; decidedAt?: string; mediaId?: string; addedAt?: string; detail?: string; tries?: number; retryAt?: string; via?: 'email'; said?: string }
+export type PhotoData = { conversationId: string; messageId: string; index: number; url: string; at: string; from: string | null; decidedBy?: string; decidedAt?: string; mediaId?: string; addedAt?: string; detail?: string; tries?: number; retryAt?: string; via?: 'email'; said?: string; newAddress?: boolean }
 
 export function readPhotoData(raw: unknown): PhotoData | null {
   const d = (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>
@@ -219,10 +220,11 @@ export function readPhotoData(raw: unknown): PhotoData | null {
     ...(str(d.retryAt) ? { retryAt: str(d.retryAt)! } : {}),
     ...(d.via === 'email' ? { via: 'email' as const } : {}),
     ...(str(d.said) ? { said: str(d.said)! } : {}),
+    ...(d.newAddress === true ? { newAddress: true } : {}),
   }
 }
 
-export type WaitingPhoto = { id: string; accountId: string; url: string; at: string; from: string | null; said?: string }
+export type WaitingPhoto = { id: string; accountId: string; url: string; at: string; from: string | null; said?: string; newAddress?: boolean }
 /**
  * One question at a time per client: the photos of their oldest burst (the first PHOTOS_PER_ASK), once that
  * burst is QUIET_MS old. `id` names this burst, so hiding it never hides a later one; `more` is how many
@@ -297,7 +299,7 @@ const hostOf = (url: string | null | undefined): string | null => {
  * what a Yes does. `site` is their live website (Clients' site link), `showsFeed` whether it loaded
  * the Recent Work feed this week.
  */
-export function photoAskWords(o: { business: string; person: string | null; count: number; more: number; site: string | null; showsFeed: boolean; said?: string | null }): { question: string; note: string } {
+export function photoAskWords(o: { business: string; person: string | null; count: number; more: number; site: string | null; showsFeed: boolean; said?: string | null; newAddress?: string | null }): { question: string; note: string } {
   const n = o.count
   const photos = `${n} service photo${n === 1 ? '' : 's'}`
   const them = n === 1 ? 'it' : 'them'
@@ -311,7 +313,8 @@ export function photoAskWords(o: { business: string; person: string | null; coun
       : `${host} hasn’t shown the Recent Work feed this week. Yes keeps ${them} on their Hub photo page, and the site shows ${them} once it gets the one-time Lovable prompt (their Genisys OS → Sites).`
   const more = o.more ? ` ${o.more} more are asked about next.` : ''
   const said = o.said?.trim() ? `Their email said: “${o.said.trim()}” ` : ''
-  return { question, note: `${said}${what}${more}` }
+  const who = o.newAddress ? `Sent from ${o.newAddress}, which isn’t an address we have for them: check they look like this client’s work. ` : ''
+  return { question, note: `${who}${said}${what}${more}` }
 }
 
 /** The Office card's own hint (its photos can be tapped; the Slack bot's can't). */

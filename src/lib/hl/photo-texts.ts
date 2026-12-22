@@ -265,7 +265,7 @@ export async function photoTextOffice(now = new Date()): Promise<{ asks: PhotoTe
     return a && !a.archivedAt && a.client && !a.client.archivedAt && !GONE.includes(a.client.lifecycle) ? a : null
   }
   const parsed = rows.map((r) => ({ ...r, d: readPhotoData(r.data) }))
-  const waiting = parsed.flatMap((r) => (r.name === WAITING && r.d && live(r.accountId) ? [{ id: r.id, accountId: r.accountId, url: r.d.url, at: r.d.at, from: r.d.from, said: r.d.said }] : []))
+  const waiting = parsed.flatMap((r) => (r.name === WAITING && r.d && live(r.accountId) ? [{ id: r.id, accountId: r.accountId, url: r.d.url, at: r.d.at, from: r.d.from, said: r.d.said, newAddress: r.d.newAddress }] : []))
   const asks: PhotoTextAsk[] = []
   for (const ask of photoAsks(waiting, now.getTime())) {
     const a = live(ask.accountId)!
@@ -274,7 +274,7 @@ export async function photoTextOffice(now = new Date()): Promise<{ asks: PhotoTe
     const person = a.client?.contactName?.trim() || p.ownerName?.trim() || null
     const website = a.client?.siteUrl?.trim() || null
     const showsFeed = website ? await siteShowsWork(a.id).catch(() => false) : false
-    const words = photoAskWords({ business, person, count: ask.photos.length, more: ask.more, site: website, showsFeed, said: ask.photos.find((x) => x.said)?.said })
+    const words = photoAskWords({ business, person, count: ask.photos.length, more: ask.more, site: website, showsFeed, said: ask.photos.find((x) => x.said)?.said, newAddress: ask.photos.find((x) => x.newAddress)?.from })
     asks.push({
       id: ask.id,
       accountId: a.id,

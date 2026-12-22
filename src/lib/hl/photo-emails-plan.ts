@@ -37,6 +37,28 @@ export function driveLinks(text: string): DriveLink[] {
   return out
 }
 
+const nameKey = (s: string | null | undefined) => (s ?? '').toLowerCase().replace(/["“”]/g, '').replace(/\s+/g, ' ').trim()
+
+/**
+ * The one client whose contact has the sender's name, for mail from an address we don't have (Bulls Moving,
+ * 2026-12-17: the owner wrote from their own Gmail). First and last name both; a name two clients share is nobody's.
+ */
+export function clientForName(clients: { id: string; person: string | null | undefined }[], from: string): string | null {
+  const name = nameKey(/^([^<]+)</.exec(from)?.[1])
+  if (!name.includes(' ') || name.includes('@')) return null
+  const hits = clients.filter((c) => nameKey(c.person) === name)
+  return hits.length === 1 ? hits[0].id : null
+}
+
+/** What the email said, for the person answering: not its links, file names, or what mail apps put in place of a picture. */
+export const mailSaid = (words: string): string =>
+  words
+    .replace(/\[(?:image|cid):[^\]]*\]/gi, ' ')
+    .replace(/<?https?:\/\/\S+>?/g, ' ')
+    .replace(/\S+\.(jpe?g|png|webp|heic)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+
 /** The key of an emailed photo's record: one per attachment or Drive file, so an email read twice adds nothing twice. */
 export const mailPhotoKey = (messageId: string, part: string) => `email:${messageId}:${part}`
 

@@ -1,17 +1,17 @@
 import { prisma } from '@/lib/prisma'
 import { driveFolderImages, driveImage } from '@/lib/drive'
 import { listConnectedAccounts, listMailIds, readMailAttachment, readMailBody, readMailHead } from '@/lib/gmail'
-import { clientForEmail, clip, emailIndex, emailKey, htmlToText, newPart } from '@/lib/site-changes/plan'
+import { clientForEmail, clip, emailIndex, emailKey, htmlToText, isTeamEmail, newPart } from '@/lib/site-changes/plan'
 import { readProfile } from './accounts'
 import { saveMedia } from './media'
-import { driveLinks, isPhotoFile, lockedCard, MAIL_LOOKBACK_MS, mailPhotoKey, mailToRead, PHOTOS_PER_EMAIL, pruneMailSeen, readMailSeen } from './photo-emails-plan'
+import { clientForName, driveLinks, isPhotoFile, lockedCard, MAIL_LOOKBACK_MS, mailPhotoKey, mailSaid, mailToRead, PHOTOS_PER_EMAIL, pruneMailSeen, readMailSeen } from './photo-emails-plan'
 import { PHOTO_TEXT_KIND, type PhotoData, type PhotoStatus } from './photo-texts-plan'
 import { webPhoto } from './work-photos'
 
 /**
  * Photos a client emails to alex@leadgenisys.com, put on their website after a person's Yes.
  * ./photo-emails-plan.ts has the rules. Every 5 minutes the live Hub looks for new mail from a client's
- * own address, and keeps its photos: the attached ones, and the ones behind Google Drive links (phones
+ * own address (or, from an address we don't have, a client's own name), and keeps its photos: the attached ones, and the ones behind Google Drive links (phones
  * send big photos that way), read with alex@'s Drive. Each is resized and stripped of its metadata at
  * once and kept in the client's Media Storage beside a photo_text record, so from there it's a texted
  * photo: Forge asks in the Office, and a Yes puts it in their Recent Work feed (./photo-texts.ts), live
@@ -22,7 +22,8 @@ import { webPhoto } from './work-photos'
  */
 
 const MAILBOX = 'alex@leadgenisys.com'
-const SEEN_KEY = 'hl.photoEmails.seen'
+/** v2: mail set aside before senders were also matched by name is looked at once more. */
+const SEEN_KEY = 'hl.photoEmails.seen.v2'
 /** Clients that have left aren't asked about. */
 const GONE = ['churned', 'denied']
 /** Emails listed at most per scan (two weeks of the mailbox). */
@@ -44,6 +45,7 @@ async function senders() {
   })
   return {
     byId: new Map(accounts.map((a) => [a.id, a])),
+    people: accounts.map((a) => ({ id: a.id, person: a.client?.contactName })),
     index: emailIndex(
       accounts.map((a) => ({
         clientId: a.id,
@@ -68,18 +70,19 @@ export async function scanPhotoEmails(now = new Date()): Promise<MailPhotoScan> 
   out.emails = listed.length
   const due = mailToRead(listed.map((m) => m.id), seen, t)
   if (!due.length) return out
-  const { byId, index } = await senders()
+  const { byId, index, people } = await senders()
   // Oldest first, one at a time: photos are unpacked in memory.
   for (const id of due.reverse()) {
     try {
       const head = await readMailHead(MAILBOX, id)
-      const accountId = clientForEmail(index, head.from)
+      const known = clientForEmail(index, head.from)
+      const accountId = known ?? (isTeamEmail(emailKey(head.from)) ? null : clientForName(people, head.from))
       const account = accountId ? byId.get(accountId) : undefined
       if (!account) {
         seen.done[id] = t
         continue
       }
-      const r = await keepFrom(id, { id: account.id, clientId: account.client?.id ?? null, person: account.client?.contactName?.trim() || account.name }, head)
+      const r = await keepFrom(id, { id: account.id, clientId: account.client?.id ?? null, person: account.client?.contactName?.trim() || account.name, newAddress: !known }, head)
       out.read++
       out.kept += r.kept
       out.locked += r.locked
@@ -100,7 +103,7 @@ export async function scanPhotoEmails(now = new Date()): Promise<MailPhotoScan> 
   return out
 }
 
-async function keepFrom(id: string, client: { id: string; clientId: string | null; person: string }, head: { from: string; subject: string; date: Date; threadId: string | null }): Promise<{ kept: number; locked: number }> {
+async function keepFrom(id: string, client: { id: string; clientId: string | null; person: string; newAddress: boolean }, head: { from: string; subject: string; date: Date; threadId: string | null }): Promise<{ kept: number; locked: number }> {
   const body = await readMailBody(MAILBOX, id)
   const words = newPart(body.text || htmlToText(body.html))
   const sources: Source[] = body.files.flatMap((f, n) => (isPhotoFile(f) && f.size <= MAX_FILE_BYTES ? [{ part: `f${n}`, bytes: () => readMailAttachment(MAILBOX, id, f.attachmentId) }] : []))
@@ -128,7 +131,7 @@ async function keepFrom(id: string, client: { id: string; clientId: string | nul
   const have = new Set((await prisma.hlRecord.findMany({ where: { accountId: client.id, kind: PHOTO_TEXT_KIND, ghlId: { in: wanted.map((s) => mailPhotoKey(id, s.part)) } }, select: { ghlId: true } })).map((r) => r.ghlId))
   const from = emailKey(head.from)
   // The words that aren't links or file names: "here is my logo" tells the person answering what these are.
-  const said = clip([head.subject.replace(/^((re|fwd?):\s*)+/i, '').trim(), words.replace(/<?https?:\/\/\S+>?/g, ' ').replace(/\S+\.(jpe?g|png|webp|heic)\b/gi, ' ').replace(/\s+/g, ' ').trim()].filter(Boolean).join(': '), 160)
+  const said = clip([head.subject.replace(/^((re|fwd?):\s*)+/i, '').trim(), mailSaid(words)].filter(Boolean).join(': '), 160)
   const status: PhotoStatus = 'waiting'
   let kept = 0
   for (const [index, s] of wanted.entries()) {
@@ -138,7 +141,7 @@ async function keepFrom(id: string, client: { id: string; clientId: string | nul
     const photo = bytes && (await webPhoto(bytes, { maxPixels: MAX_PIXELS }))
     if (!photo) continue
     const media = await saveMedia({ accountId: client.id, bytes: photo.bytes, name: `job-photo-${head.date.toISOString().slice(0, 10)}`, by: PHOTO_EMAIL_BY(from) })
-    const data: PhotoData = { conversationId: head.threadId ?? '', messageId: id, index, url: media.url, at: head.date.toISOString(), from, via: 'email', mediaId: media.id, ...(said ? { said } : {}) }
+    const data: PhotoData = { conversationId: head.threadId ?? '', messageId: id, index, url: media.url, at: head.date.toISOString(), from, via: 'email', mediaId: media.id, ...(said ? { said } : {}), ...(client.newAddress ? { newAddress: true } : {}) }
     try {
       await prisma.hlRecord.create({ data: { accountId: client.id, kind: PHOTO_TEXT_KIND, ghlId, name: status, data } })
       kept++
