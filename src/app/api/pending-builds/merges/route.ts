@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { BILLING_RULE, formatTicket, parseUpdate } from '@/lib/pending-builds-plan'
 import { mergeOutcome, pullRequestRef, repoFullName, sameRepo } from '@/lib/pending-builds-git-plan'
 import { getPullRequest, isClientRepo } from '@/lib/seo/github'
+import { enqueueMergePublish } from '@/lib/seo/merge-publish-queue'
 
 /**
  * POST /api/pending-builds/merges — record what Alex did with the built entries' pull requests
@@ -65,6 +66,20 @@ export async function POST() {
     if (!won.count) {
       skipped.push({ ticket: t, why: 'It changed while this ran (no longer built).' })
       continue
+    }
+    if (outcome.kind === 'merged') {
+      // Publishing is the Hub's, after the merge is recorded. A missing sha is left for the poll.
+      if (state.mergeCommitSha) {
+        await enqueueMergePublish({
+          repoFullName: pr.fullName,
+          commitSha: state.mergeCommitSha,
+          baseRef: state.baseRef,
+          prNumber: pr.number,
+          source: 'merge-check',
+        }).catch((err) => console.error(`[pending-builds] ${t}: publish not queued: ${err instanceof Error ? err.message : String(err)}`))
+      } else {
+        console.warn(`[pending-builds] ${t} merged but GitHub gave no merge commit; the publish poll will pick it up`)
+      }
     }
     ;(outcome.kind === 'merged' ? merged : closed).push(t)
   }
