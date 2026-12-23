@@ -1,8 +1,9 @@
 'use client'
 
+import Link from 'next/link'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Check, Loader2 } from 'lucide-react'
+import { ArrowLeft, Check, Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { ConnectPage } from '@/lib/gbp-connect'
 
@@ -10,7 +11,7 @@ const PRIMARY =
   'inline-flex min-h-13 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 text-[16px] font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50'
 
 /** Read the list, sign in with Google, done. Built for a phone: the link arrives by text. */
-export function ConnectView({ token, page, problem }: { token: string; page: ConnectPage; problem: string | null }) {
+export function ConnectView({ token, page, problem, fromOs }: { token: string; page: ConnectPage; problem: string | null; /** Signed in to Genisys OS, which sent them here. */ fromOs: boolean }) {
   const router = useRouter()
   const [busy, setBusy] = useState<string | null>(null)
   const asks = page.view === 'ready' || page.view === 'broken'
@@ -39,6 +40,11 @@ export function ConnectView({ token, page, problem }: { token: string; page: Con
   return (
     <main className="min-h-screen bg-background text-foreground">
       <div className="mx-auto flex max-w-xl flex-col gap-6 px-4 pb-10 pt-6">
+        {fromOs && (
+          <Link href="/genisys-os" className="-mb-2 inline-flex min-h-11 items-center gap-1.5 self-start text-[14px] text-muted-foreground transition hover:text-foreground">
+            <ArrowLeft className="h-4 w-4" /> Back to Genisys OS
+          </Link>
+        )}
         <header className="flex flex-col gap-2">
           <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted-foreground">Genisys</p>
           <h1 className="text-[26px] font-semibold leading-tight tracking-tight">

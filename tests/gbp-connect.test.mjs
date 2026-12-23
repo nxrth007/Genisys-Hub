@@ -370,6 +370,48 @@ test('one update a week, daily checks only when On, and a client who leaves is d
   assert.equal(world.calls.at(-1).path, '/revoke')
 })
 
+test('the Genisys OS card: nothing until it’s On and they have a profile, then an ask, then what we last did', async () => {
+  boards.c1.effectiveStatus = 'has_profile'
+  assert.equal(await h.osConnect('c1'), null, 'Test asks nobody')
+  await h.setConnectMode('on', 'alex@x')
+  assert.deepEqual(await h.osConnect('c1'), { status: 'ready', profile: null, last: null, href: `/gbp-setup/${TOKEN}/connect` })
+  boards.c1.effectiveStatus = 'needed'
+  assert.equal(await h.osConnect('c1'), null, 'no profile yet: nothing to connect')
+  boards.c1.state.clientDoneAt = '2026-12-01T00:00:00Z'
+  assert.equal((await h.osConnect('c1')).status, 'ready')
+  await connect()
+  await h.syncProfile('c1', { by: null })
+  const c = await h.osConnect('c1')
+  assert.equal(c.status, 'connected')
+  assert.ok(c.last.what && c.last.at)
+  assert.ok(!/sam@|"rt"/.test(JSON.stringify(c)))
+  await h.setConnectMode('off', 'alex@x')
+  assert.equal((await h.osConnect('c1')).status, 'connected', 'they can still get to Disconnect')
+  boards.c1.active = false
+  assert.equal(await h.osConnect('c1'), null)
+})
+
+test('the card’s route: the owner gets their page, Genisys gets the board, anyone else gets nothing', async () => {
+  const run = async (guard, clientId = 'c1') => {
+    const { outputText } = ts.transpileModule(readFileSync(join(root, 'src/app/api/hl/accounts/[id]/google-profile/route.ts'), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } })
+    const stubs = {
+      'next/server': { NextResponse: Response },
+      '@/lib/gbp-connect': { osConnect: async () => ({ status: 'ready', profile: null, last: null, href: '/gbp-setup/secret/connect' }) },
+      '@/lib/hl/http': { hlAccountGuard: async () => guard, hlAccountOr404: async (id) => ({ id, clientId }) },
+    }
+    const m = { exports: {} }
+    new Function('module', 'exports', 'require', outputText)(m, m.exports, (id) => stubs[id])
+    return m.exports.GET(new Request('https://hub.example/'), { params: Promise.resolve({ id: 'a' }) })
+  }
+  const owner = await (await run({ admin: false })).json()
+  assert.equal(owner.connect.href, '/gbp-setup/secret/connect')
+  const staff = await (await run({ admin: true })).json()
+  assert.equal(staff.connect.board, '/clients/c1/gbp')
+  assert.ok(!('href' in staff.connect), 'the agreement is the owner’s to make')
+  assert.equal((await run(Response.json({}, { status: 404 }))).status, 404)
+  assert.deepEqual(await (await run({ admin: false }, null)).json(), { connect: null })
+})
+
 test('disconnect ends our access, deletes the sign-in and keeps what was agreed', async () => {
   await connect()
   await h.syncProfile('c1', { by: null })

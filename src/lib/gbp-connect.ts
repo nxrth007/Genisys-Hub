@@ -521,6 +521,28 @@ export async function connectLinkForNewIntake(clientId: string): Promise<string 
   }
 }
 
+export type OsConnect = { status: 'ready' | 'pick' | 'broken' | 'connected'; profile: string | null; last: { what: string; at: string } | null }
+
+/**
+ * The card on the client's Genisys OS dashboard: ask them to connect once the switch is on and they have a
+ * profile, then what we last did. Null shows nothing. `href` is their connect page: owners only, since the
+ * agreement on it is theirs to make.
+ */
+export async function osConnect(clientId: string): Promise<(OsConnect & { href: string }) | null> {
+  const [c, mode] = await Promise.all([load(clientId), connectMode()])
+  const on = c && c.status !== 'disconnected' ? c : null
+  // Most dashboards stop here: this runs on every open.
+  if (!on && mode !== 'on') return null
+  const board = await gbpBoard(clientId)
+  if (!board?.active) return null
+  if (!on) {
+    const s = board.effectiveStatus
+    if (!(s === 'has_profile' || s === 'verified' || board.state.clientDoneAt) || !(await googleApp())) return null
+  }
+  const last = on?.changes.at(-1)
+  return { status: on?.status === 'pick' || on?.status === 'broken' ? on.status : on ? 'connected' : 'ready', profile: on?.location?.title ?? null, last: last ? { what: last.what, at: last.at } : null, href: new URL(await connectLink(clientId)).pathname }
+}
+
 // ---------------------------------------------------------------------------
 // Keeping the profile current
 // ---------------------------------------------------------------------------

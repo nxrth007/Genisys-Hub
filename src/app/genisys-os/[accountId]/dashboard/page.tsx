@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { contactLabel, SOURCE_LABEL } from '@/components/genisys-os/bits'
+import { GoogleProfileCard } from '@/components/genisys-os/google-profile-card'
 import { Avatar, Card, ErrorNote, PageHeader, Select, Spinner, Table, fmtDateTime, hlFetch, timeAgo } from '@/components/genisys-os/ui'
 import { cn } from '@/lib/utils'
 
@@ -85,6 +86,7 @@ export default function DashboardPage() {
           </Select>
         }
       />
+      <GoogleProfileCard accountId={accountId} />
       {q.isLoading ? (
         <div className="flex justify-center py-20">
           <Spinner />

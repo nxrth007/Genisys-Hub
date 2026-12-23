@@ -710,6 +710,17 @@ export const HELP_TOPICS: HelpTopic[] = [
         ],
       },
       {
+        id: 'genisys-google',
+        q: 'Can Genisys keep my Google profile up to date?',
+        keywords: 'google business profile maps listing connect disconnect photos post website button',
+        a: [
+          'Yes, once we open it for your business. A card, **Connect your Google profile**, then shows at the top of your **Dashboard**.',
+          { steps: ['Press **Connect Google**.', 'Read what we’ll keep up to date and press **Agree and sign in with Google**.', 'Use the Google account that manages your listing, and leave the Business Profile box ticked.'] },
+          'We set your website button, add the services and towns you gave us, add the job photos you send, and post one update a week. We email you whenever we change something. We never answer reviews or change your name, address, phone or hours.',
+          'To stop it, press **Manage** on the Dashboard, then **Disconnect**.',
+        ],
+      },
+      {
         id: 'genisys-ask',
         q: 'What should I ask Genisys to change?',
         keywords: 'settings website change support',
