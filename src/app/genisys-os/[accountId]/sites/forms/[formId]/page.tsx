@@ -420,7 +420,7 @@ function FormEditor({ accountId, formId, data }: { accountId: string; formId: st
           </div>
           <div className="flex flex-col gap-2">
             <p className="text-[13px] font-medium text-foreground/90">Live preview {save.isSuccess ? '' : '(after you save)'}</p>
-            <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+            <div className="overflow-hidden gos-slab rounded-md border border-border">
               <iframe key={version} src={`/hl/${chat ? 'c' : 'f'}/${formId}`} title="Preview" className="h-[680px] w-full border-0" />
             </div>
           </div>

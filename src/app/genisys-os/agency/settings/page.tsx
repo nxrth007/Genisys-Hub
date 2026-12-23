@@ -13,7 +13,7 @@ type Porkbun = { connected: boolean; sandbox: boolean; account: string | null; e
 function Row({ icon, title, ok, detail }: { icon: React.ReactNode; title: string; ok: boolean | null; detail: string }) {
   return (
     <div className="flex items-center gap-4 border-b border-border-soft px-5 py-4 last:border-0">
-      <span className="grid h-10 w-10 place-items-center rounded-full bg-muted text-muted-foreground">{icon}</span>
+      <span className="grid h-10 w-10 place-items-center rounded-md border border-border bg-background text-foreground/80">{icon}</span>
       <div className="min-w-0 flex-1">
         <p className="text-[14px] font-semibold text-foreground">{title}</p>
         <p className="text-[12.5px] text-muted-foreground">{detail}</p>

@@ -136,13 +136,13 @@ function WorkflowsList({ accountId, q }: { accountId: string; q: UseQueryResult<
             </button>
           ))}
         </div>
-        <label className="mb-2 flex h-8 w-64 items-center gap-2 rounded-md border border-border bg-surface px-2.5 text-muted-foreground focus-within:border-primary/50">
+        <label className="mb-2 flex h-8 w-64 items-center gap-2 gos-field rounded-md px-2.5 text-muted-foreground">
           <Search className="h-3.5 w-3.5" />
           <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search" className="w-full bg-transparent text-[13px] text-foreground outline-none" />
         </label>
       </div>
       {view === 'all' && !searching && (
-        <nav className="flex flex-wrap items-center gap-1.5 font-mono text-[12px] text-muted-foreground">
+        <nav className="flex flex-wrap items-center gap-1.5 text-[13px] text-muted-foreground">
           <button type="button" onClick={() => setFolder(null)} className={cn('hover:text-foreground', !folder && 'text-foreground')}>
             Home
           </button>
@@ -180,7 +180,7 @@ function WorkflowsList({ accountId, q }: { accountId: string; q: UseQueryResult<
                   <td className="px-4 py-3">
                     <span className="flex items-center gap-2.5 font-medium text-foreground">
                       <FolderClosed className="h-4 w-4 text-muted-foreground" /> {leafOf(f)}
-                      <span className="font-mono text-[11px] text-muted-foreground">
+                      <span className="text-[12px] font-normal tabular-nums text-muted-foreground">
                         {within.length}
                         {subfolders ? ` · ${subfolders} folder${subfolders === 1 ? '' : 's'}` : ''}
                       </span>
@@ -204,7 +204,7 @@ function WorkflowsList({ accountId, q }: { accountId: string; q: UseQueryResult<
                     {w.name}
                   </Link>
                   <p className="text-[12px] text-muted-foreground">
-                    <Zap className="mr-1 inline h-3 w-3 align-[-2px] text-warning" />
+                    <Zap className="mr-1 inline h-3 w-3 align-[-2px]" />
                     {triggerTitle(w.triggers?.[0] ?? w.trigger)}
                     {(w.triggers?.length ?? 0) > 1 && ` +${w.triggers!.length - 1}`} · {w.steps.length} action{w.steps.length === 1 ? '' : 's'}
                     {searching && w.folder && ` · in ${w.folder.split('/').join(' › ')}`}
@@ -368,7 +368,7 @@ function Overview({ accountId, data }: { accountId: string; data: ListResponse |
         {stats.map(([label, n]) => (
           <Card key={label} className="p-4">
             <p className="eyebrow text-muted-foreground">{label}</p>
-            <p className="mt-2 text-[26px] font-semibold tabular-nums text-foreground">{n.toLocaleString('en-US')}</p>
+            <p className="gos-figure mt-2.5 text-[34px]">{n.toLocaleString('en-US')}</p>
           </Card>
         ))}
       </div>

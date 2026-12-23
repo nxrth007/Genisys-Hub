@@ -136,7 +136,7 @@ function SectionTabs({ value, onChange, count }: { value: Section; onChange: (s:
       )}
     >
       {SECTION_LABEL[s]}
-      {s === 'calendars' && count !== undefined && <span className="rounded-full bg-muted px-1.5 font-mono text-[10.5px] tabular-nums text-muted-foreground">{count}</span>}
+      {s === 'calendars' && count !== undefined && <span className="rounded-md bg-muted px-1.5 font-mono text-[10.5px] tabular-nums text-muted-foreground">{count}</span>}
     </button>
   )
   return (
@@ -262,7 +262,7 @@ function CalendarList({ accountId, creating, onCreating }: { accountId: string; 
           {groups.map((g) => (
             <GroupChip key={g.id} label={g.name} n={count(g.key)} on={group === g.key} off={!g.isActive} onClick={() => setGroup(g.key)} />
           ))}
-          <button type="button" onClick={() => setEditingGroup('new')} className="flex h-7 items-center gap-1 rounded-full px-2.5 text-[12.5px] font-medium text-primary hover:bg-primary-soft">
+          <button type="button" onClick={() => setEditingGroup('new')} className="flex h-7 items-center gap-1 rounded-md px-2.5 text-[12.5px] font-medium text-primary hover:bg-primary-soft">
             <Plus className="h-3.5 w-3.5" /> New group
           </button>
         </div>
@@ -338,8 +338,8 @@ function GroupChip({ label, n, on, off, onClick }: { label: string; n: number; o
       type="button"
       onClick={onClick}
       className={cn(
-        'flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12.5px] transition',
-        on ? 'border-primary bg-primary font-medium text-primary-foreground' : 'border-border text-muted-foreground hover:border-primary/40 hover:text-foreground',
+        'flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[12.5px] transition',
+        on ? 'border-foreground/70 bg-foreground/[0.1] font-medium text-foreground' : 'border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground',
       )}
     >
       <span className={cn('max-w-[180px] truncate', off && 'line-through opacity-60')}>{label}</span>
@@ -429,7 +429,7 @@ function CalendarCard({
 
   return (
     // Above the cards after it while its ⋯ menu is open (an inactive card's dimming would otherwise bury the menu).
-    <div className={cn('relative flex flex-col rounded-lg border border-border bg-card transition hover:border-primary/40 has-[[aria-expanded=true]]:z-20', !c.isActive && 'opacity-75')}>
+    <div className={cn('relative flex flex-col gos-slab rounded-md border border-border transition hover:border-primary/40 has-[[aria-expanded=true]]:z-20', !c.isActive && 'opacity-75')}>
       {color && <span className="absolute inset-y-3 left-0 w-[3px] rounded-r" style={{ background: color }} aria-hidden />}
       <div className="flex items-start gap-3 px-4 pt-3.5">
         <div className="min-w-0 flex-1">
@@ -447,7 +447,7 @@ function CalendarCard({
         {hosts.length > 0 && (
           <span className="flex -space-x-1.5">
             {hosts.slice(0, 3).map((h) => (
-              <span key={h.id} className="rounded-full ring-2 ring-card" title={h.name}>
+              <span key={h.id} className="rounded-md ring-2 ring-card" title={h.name}>
                 <Avatar name={h.name} size={22} />
               </span>
             ))}
@@ -985,7 +985,7 @@ function AvailabilityTab({ accountId }: { accountId: string }) {
         </Select>
         <div className="flex flex-wrap gap-1">
           {mine.map((s) => (
-            <button key={s.id} type="button" onClick={() => setPicked(s.id)} className={cn('rounded-full border px-3 py-1 text-[12.5px] transition', current?.id === s.id ? 'border-primary bg-primary-soft text-foreground' : 'border-border text-muted-foreground hover:text-foreground')}>
+            <button key={s.id} type="button" onClick={() => setPicked(s.id)} className={cn('rounded-md border px-3 py-1 text-[12.5px] transition', current?.id === s.id ? 'border-foreground/70 bg-foreground/[0.1] text-foreground' : 'border-border text-muted-foreground hover:text-foreground')}>
               {s.name}
               {s.isDefault && <span className="ml-1.5 font-mono text-[10px] uppercase text-muted-foreground">default</span>}
             </button>
@@ -1046,7 +1046,7 @@ function ScheduleEditor({ accountId, schedule, calendars }: { accountId: string;
           )}
         </div>
       </div>
-      {!s.calendarIds.length && calendars.length > 0 && <p className="rounded-md border border-warning/30 bg-warning/5 px-3 py-2 text-[12.5px] text-warning">Make this schedule active on at least one calendar to use it.</p>}
+      {!s.calendarIds.length && calendars.length > 0 && <p className="gos-note px-3 py-2 text-[12.5px] text-warning">Make this schedule active on at least one calendar to use it.</p>}
       <div>
         <p className="mb-1 text-[14px] font-semibold text-foreground">Weekly working hours</p>
         <WeekHours value={s.openHours} onChange={(openHours) => setS({ ...s, openHours })} />
@@ -1099,8 +1099,8 @@ function ConnectionsTab({ accountId }: { accountId: string }) {
 
   return (
     <div className="flex flex-col gap-4">
-      {connected && <p className="rounded-md border border-success/30 bg-success/5 px-3 py-2 text-[13px] text-success">Google Calendar connected: {connected}.</p>}
-      {failed && <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] text-destructive">Google Calendar didn’t connect: {failed}</p>}
+      {connected && <p className="gos-note px-3 py-2 text-[13px] text-success">Google Calendar connected: {connected}.</p>}
+      {failed && <p className="gos-note px-3 py-2 text-[13px] text-destructive">Google Calendar didn’t connect: {failed}</p>}
       <Card className="px-5 py-4">
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
@@ -1111,14 +1111,14 @@ function ConnectionsTab({ accountId }: { accountId: string }) {
           </div>
         </div>
         {conns.data && conns.data.googleApp === null && (
-          <p className="mt-3 rounded-md border border-warning/30 bg-warning/5 px-3 py-2 text-[12.5px] text-warning">No Google app is set up for calendar connections yet. Add Genisys OS’s to the Vault as “Hell Level Calendar” (its client ID) and “Hell Level Calendar Secret”.</p>
+          <p className="mt-3 gos-note px-3 py-2 text-[12.5px] text-warning">No Google app is set up for calendar connections yet. Add Genisys OS’s to the Vault as “Hell Level Calendar” (its client ID) and “Hell Level Calendar Secret”.</p>
         )}
         {conns.data?.googleApp === 'hub' && (
-          <p className="mt-3 rounded-md border border-warning/30 bg-warning/5 px-3 py-2 text-[12.5px] text-warning">
+          <p className="mt-3 gos-note px-3 py-2 text-[12.5px] text-warning">
             Connections sign in through the Hub’s own Google app for now, which works for Genisys’s own Google accounts only. For contractors’ accounts, add Genisys OS’s own Google app to the Vault as “Hell Level Calendar” (its client ID) and “Hell Level Calendar Secret”.
           </p>
         )}
-        {conns.data?.googleAppNote && <p className="mt-3 rounded-md border border-warning/30 bg-warning/5 px-3 py-2 text-[12.5px] text-warning">{conns.data.googleAppNote}</p>}
+        {conns.data?.googleAppNote && <p className="mt-3 gos-note px-3 py-2 text-[12.5px] text-warning">{conns.data.googleAppNote}</p>}
         {conns.data?.googleApp === 'hl' && !conns.data.googleAppNote && (
           <p className="mt-3 text-[12.5px] text-muted-foreground">
             Connections sign in through Genisys OS’s own Google app. Until Google verifies it, people see Google’s “unverified app” screen first and click Advanced to carry on.
@@ -1228,7 +1228,7 @@ function StaffConnection({ accountId, member, conn, onCalendars }: { accountId: 
         )}
       </div>
       {conn?.error && (
-        <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12.5px] text-destructive">
+        <p className="gos-note px-3 py-2 text-[12.5px] text-destructive">
           Google says: {conn.error}. {/invalid_grant|expired|revoked/i.test(conn.error) ? 'The sign-in has been withdrawn: send them a reconnect link.' : /has not been used|is disabled|accessNotConfigured/i.test(conn.error) ? 'The Google Calendar API is off in the Hub’s Google Cloud project: turn it on there.' : ''}
         </p>
       )}

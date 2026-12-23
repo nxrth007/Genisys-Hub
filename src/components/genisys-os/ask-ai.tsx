@@ -138,10 +138,10 @@ export function AskAi({ accountId, name }: { accountId: string | null; name: str
             {empty ? (
               <div className="flex flex-col gap-6 pt-6">
                 <div className="flex flex-col items-start gap-3">
-                  <span className="grid h-10 w-10 place-items-center rounded-lg border border-border bg-surface text-primary">
+                  <span className="gos-brackets grid h-11 w-11 place-items-center border border-border bg-background text-foreground">
                     <Sparkles className="h-5 w-5" />
                   </span>
-                  <h1 className="text-[24px] font-semibold tracking-tight text-foreground">{accountId ? `Ask about ${name ?? 'this sub-account'}` : 'Ask about all your clients'}</h1>
+                  <h1 className="gos-title text-[28px] sm:text-[38px]">{accountId ? `Ask about ${name ?? 'this sub-account'}` : 'Ask about all your clients'}</h1>
                   <p className="max-w-xl text-[13.5px] leading-relaxed text-muted-foreground">
                     {accountId
                       ? 'Plain-English questions about this sub-account’s leads, conversations, deals, calendar and automations, answered from its real data.'
@@ -152,7 +152,7 @@ export function AskAi({ accountId, name }: { accountId: string | null; name: str
                 {attention.data && <Today items={attention.data.today} />}
                 <div className="flex flex-wrap gap-2">
                   {suggestions.map((s) => (
-                    <button key={s} type="button" onClick={() => void ask(s)} className="rounded-full border border-border bg-surface px-3 py-1.5 text-left text-[12.5px] text-foreground/85 transition hover:border-primary/50 hover:text-foreground">
+                    <button key={s} type="button" onClick={() => void ask(s)} className="gos-btn gos-btn-steel rounded-md px-3 py-2 text-left text-[12.5px] text-foreground/85 hover:text-foreground">
                       {s}
                     </button>
                   ))}
@@ -165,7 +165,7 @@ export function AskAi({ accountId, name }: { accountId: string | null; name: str
             ) : (
               turns.map((t, i) =>
                 t.role === 'user' ? (
-                  <div key={i} className="ml-auto max-w-[85%] whitespace-pre-wrap rounded-xl rounded-br-sm border border-border bg-surface px-3.5 py-2.5 text-[14px] text-foreground">
+                  <div key={i} className="ml-auto max-w-[85%] whitespace-pre-wrap rounded-md bg-primary px-3.5 py-2.5 text-[14px] text-primary-foreground">
                     {t.text}
                   </div>
                 ) : (
@@ -212,7 +212,7 @@ export function AskAi({ accountId, name }: { accountId: string | null; name: str
               void ask(draft)
             }}
           >
-            <div className="flex items-end gap-2 rounded-xl border border-border bg-surface p-2 focus-within:border-primary/50">
+            <div className="gos-field flex items-end gap-2 rounded-md p-2">
               <textarea
                 ref={box}
                 value={draft}
@@ -230,11 +230,11 @@ export function AskAi({ accountId, name }: { accountId: string | null; name: str
                 autoFocus
               />
               {busy ? (
-                <button type="button" onClick={() => stop.current?.abort()} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-muted text-foreground transition hover:bg-muted/70" title="Stop">
+                <button type="button" onClick={() => stop.current?.abort()} className="grid h-9 w-9 gos-btn gos-btn-steel shrink-0 place-items-center rounded-md text-foreground" title="Stop">
                   <Square className="h-3.5 w-3.5 fill-current" />
                 </button>
               ) : (
-                <button type="submit" disabled={!draft.trim()} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground transition hover:bg-primary/90 disabled:opacity-40" title="Ask">
+                <button type="submit" disabled={!draft.trim()} className="grid h-9 w-9 shrink-0 place-items-center gos-btn gos-btn-primary rounded-md" title="Ask">
                   <ArrowUp className="h-4 w-4" />
                 </button>
               )}
@@ -311,13 +311,13 @@ function Today({ items, compact }: { items: Attention['today']; compact?: boolea
 
 function SectionCard({ s, onAsk, disabled }: { s: AttentionSection; onAsk: (q: string) => void; disabled: boolean }) {
   return (
-    <div className="rounded-lg border border-border bg-surface">
+    <div className="gos-slab rounded-md border border-border">
       <div className="flex items-start justify-between gap-2 px-3 pt-3">
         <div className="min-w-0">
           <p className="text-[13px] font-medium text-foreground">{s.title}</p>
           <p className="text-[11.5px] leading-snug text-muted-foreground">{s.hint}</p>
         </div>
-        <span className="shrink-0 rounded-full bg-primary-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-primary">{s.count}</span>
+        <span className="shrink-0 rounded-md border border-border bg-background px-2 py-0.5 font-mono text-[11px] font-semibold text-foreground">{s.count}</span>
       </div>
       <ul className="mt-2 flex flex-col">
         {s.items.map((it, i) => (

@@ -150,7 +150,7 @@ export function CalendarView({ accountId }: { accountId: string }) {
         <Button size="sm" aria-label="Next" onClick={() => step(1)}>
           <ChevronRight className="h-4 w-4" />
         </Button>
-        <h1 className="ml-1 min-w-0 truncate text-[16px] font-semibold text-foreground sm:text-[18px]">
+        <h1 className="gos-title ml-1 min-w-0 truncate pt-[0.08em] text-[19px] sm:text-[25px]">
           <span className="sm:hidden">{shortTitle}</span>
           <span className="hidden sm:inline">{title}</span>
         </h1>
@@ -179,7 +179,7 @@ export function CalendarView({ accountId }: { accountId: string }) {
           )}
           <div className="flex rounded-md border border-border p-0.5">
             {(['day', 'week', 'month'] as const).map((v) => (
-              <button key={v} type="button" onClick={() => setView(v)} className={cn('rounded px-3 py-1 font-mono text-[12px] capitalize', view === v ? 'bg-muted text-foreground' : 'text-muted-foreground')}>
+              <button key={v} type="button" onClick={() => setView(v)} className={cn('rounded-md px-3 py-1 text-[12.5px] font-medium capitalize transition', view === v ? 'bg-foreground/[0.12] text-foreground' : 'text-muted-foreground hover:text-foreground')}>
                 {v}
               </button>
             ))}
@@ -206,7 +206,7 @@ export function CalendarView({ accountId }: { accountId: string }) {
         </div>
       </div>
       {noCalendars && (
-        <p className="rounded-lg border border-border bg-surface px-4 py-3 text-[13px] text-muted-foreground">
+        <p className="rounded-md border border-border bg-surface px-4 py-3 text-[13px] text-muted-foreground">
           No calendar yet, so nothing can be booked here.{' '}
           {admin ? (
             <Link href={`/genisys-os/${accountId}/calendars?tab=settings`} className="font-medium text-primary hover:underline">
@@ -262,7 +262,7 @@ function MonthGrid({ dates, month, today, tz, appts, cals, onOpen, onDay }: { da
     byDay.set(k, [...(byDay.get(k) ?? []), a])
   }
   return (
-    <div className="overflow-hidden rounded-xl border border-border bg-card">
+    <div className="overflow-hidden gos-slab rounded-md border border-border">
       <div className="grid grid-cols-7 border-b border-border">
         {dates.slice(0, 7).map((d) => (
           <p key={d} className="eyebrow px-2 py-2 text-muted-foreground">
@@ -282,7 +282,7 @@ function MonthGrid({ dates, month, today, tz, appts, cals, onOpen, onDay }: { da
               {list.length > 0 && (
                 <button type="button" onClick={() => onDay(d)} aria-label={`${list.length} on ${dateLabel(d, { month: 'long', day: 'numeric' })}`} className="flex w-full flex-wrap items-center gap-[3px] px-1 py-0.5 sm:hidden">
                   {list.slice(0, 4).map((a) => (
-                    <span key={a.id} className="h-1.5 w-1.5 rounded-full" style={{ background: a.source === 'block' ? '#98A2B3' : colorOf(a, cals), opacity: a.status === 'cancelled' ? 0.4 : 1 }} />
+                    <span key={a.id} className="h-1.5 w-1.5" style={{ background: a.source === 'block' ? '#98A2B3' : colorOf(a, cals), opacity: a.status === 'cancelled' ? 0.4 : 1 }} />
                   ))}
                   {list.length > 4 && <span className="font-mono text-[9.5px] leading-none text-muted-foreground">+{list.length - 4}</span>}
                 </button>
@@ -295,7 +295,7 @@ function MonthGrid({ dates, month, today, tz, appts, cals, onOpen, onDay }: { da
                     onClick={() => onOpen(a)}
                     className={cn('flex items-center gap-1 truncate rounded px-1.5 py-0.5 text-left text-[11px] transition hover:bg-muted', a.status === 'cancelled' && 'text-muted-foreground line-through')}
                   >
-                    <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: a.source === 'block' ? '#98A2B3' : colorOf(a, cals) }} />
+                    <span className="h-1.5 w-1.5 shrink-0" style={{ background: a.source === 'block' ? '#98A2B3' : colorOf(a, cals) }} />
                     <span className="truncate">
                       {timeIn(a.startTime, tz)} {a.source === 'block' ? a.title : a.contact ? contactLabel(a.contact) : a.title}
                     </span>
@@ -402,14 +402,14 @@ function TimeGrid({
   const pxPerMs = HOUR_PX / 3_600_000
   return (
     // A week on a phone keeps readable columns and scrolls sideways; a day fits as it is.
-    <div className="overflow-hidden rounded-xl border border-border bg-card">
+    <div className="overflow-hidden gos-slab rounded-md border border-border">
       <div className="overflow-x-auto">
       <div className={cn(dates.length > 1 && 'min-w-[620px] sm:min-w-0')}>
       <div className="grid border-b border-border" style={{ gridTemplateColumns: `56px repeat(${dates.length}, minmax(0, 1fr))` }}>
         <span />
         {dates.map((d) => (
-          <p key={d} className={cn('px-2 py-2 text-center text-[12px]', d === today ? 'font-semibold text-primary' : 'text-muted-foreground')}>
-            {dateLabel(d, { weekday: 'short' })} <span className="font-mono">{Number(d.slice(8))}</span>
+          <p key={d} className={cn('px-2 py-2 text-center text-[12px]', d === today ? 'font-semibold text-foreground' : 'text-muted-foreground')}>
+            {dateLabel(d, { weekday: 'short' })} <span className={cn('tabular-nums', d === today && 'ml-0.5 bg-foreground px-1.5 py-0.5 text-background')}>{Number(d.slice(8))}</span>
           </p>
         ))}
       </div>
@@ -457,14 +457,15 @@ function TimeGrid({
                     type="button"
                     onClick={() => onOpen(a)}
                     title={`${a.title} · ${timeIn(a.startTime, tz)}–${timeIn(a.endTime, tz)}`}
-                    className={cn('absolute overflow-hidden rounded-md border px-1.5 py-0.5 text-left text-[11px] leading-tight shadow-sm transition hover:brightness-110', a.status === 'cancelled' && 'opacity-50 line-through')}
+                    className={cn('absolute flex flex-col overflow-hidden rounded-md border border-foreground/20 px-2 py-1 text-left text-[11px] leading-tight shadow-sm transition hover:border-foreground/60', a.status === 'cancelled' && 'opacity-50 line-through')}
                     style={{
                       top: (start - col.start) * pxPerMs + 1,
                       height,
                       left: `calc(${(c / cols) * 100}% + 2px)`,
                       width: `calc(${100 / cols}% - 4px)`,
-                      background: block ? 'repeating-linear-gradient(45deg, rgba(152,162,179,.18), rgba(152,162,179,.18) 6px, rgba(152,162,179,.08) 6px, rgba(152,162,179,.08) 12px)' : `color-mix(in srgb, ${color} 22%, transparent)`,
-                      borderColor: `color-mix(in srgb, ${color} 55%, transparent)`,
+                      // Steel, with the calendar's own colour down its left edge.
+                      background: block ? 'repeating-linear-gradient(45deg, #1d1d1d, #1d1d1d 6px, #141414 6px, #141414 12px)' : 'linear-gradient(180deg, #262626, #1a1a1a)',
+                      borderLeft: `3px solid color-mix(in oklab, ${color} 60%, #c4c4c4)`,
                     }}
                   >
                     <span className="block truncate font-semibold text-foreground">{block ? a.title : a.contact ? contactLabel(a.contact) : a.title}</span>

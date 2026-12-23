@@ -81,7 +81,7 @@ export const HELP_TOPICS: HelpTopic[] = [
             bullets: [
               '**On a computer:** the menu down the left has **Dashboard**, **Conversations**, **Calendars**, **Contacts** and **Opportunities**. Some screens have tabs across the top, like **Calendar View** and **Appointment List View**.',
               '**On a phone:** your five screens are along the bottom: **Dashboard**, **Messages**, **Calendar**, **Contacts** and **Pipeline**. Tap the menu button at the top left for the full menu.',
-              '**Top right:** the bell opens your unread conversations (the red number is how many are waiting). The **?** opens this help page.',
+              '**Top right:** the bell opens your unread conversations (the number on it is how many are waiting). The **?** opens this help page.',
               '**Search** (in the menu, under your business name) finds a customer by name, phone or email.',
             ],
           },
@@ -233,10 +233,10 @@ export const HELP_TOPICS: HelpTopic[] = [
           {
             bullets: [
               'Texts to and from your business number. Texts the system sends for you are marked **Automation**.',
-              'Calls: a green line for an answered call, a red one for a missed call.',
-              'Website form and chat messages, and appointment updates, as blue cards. If your form takes photos, the ones they sent are on the card: tap one to see it full size.',
+              'Calls: a green phone for an answered call, a red one for a missed call.',
+              'Website form and chat messages, and appointment updates, as cards across the middle. If your form takes photos, the ones they sent are on the card: tap one to see it full size.',
               'Emails, once email is set up for your business.',
-              'Notes from your team, in yellow. Customers never see these.',
+              'Notes from your team, with a yellow edge. Customers never see these.',
             ],
           },
         ],
@@ -254,7 +254,7 @@ export const HELP_TOPICS: HelpTopic[] = [
               'Tap the star at the top of a conversation to keep it under **Starred**.',
             ],
           },
-          'A bold name with a blue dot means unread. A conversation counts as read once you open it.',
+          'A bold name with a white dot means unread. A conversation counts as read once you open it.',
         ],
       },
       {
@@ -335,7 +335,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         id: 'conv-stop',
         q: 'A customer texted STOP. What now?',
         keywords: 'opt out unsubscribe dnd start',
-        a: ['They’ve asked for no more texts, so Genisys OS stops texting them: their card shows **No texts** and the contacts list shows a red **DND**. If they text START, texts can go to them again. Don’t switch **No texts** off yourself unless they clearly asked to hear from you again.'],
+        a: ['They’ve asked for no more texts, so Genisys OS stops texting them: their card shows **No texts** and the contacts list shows a **DND** tag. If they text START, texts can go to them again. Don’t switch **No texts** off yourself unless they clearly asked to hear from you again.'],
       },
     ],
   },
@@ -447,7 +447,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         keywords: 'search list tag source',
         a: [
           'Go to **Contacts** (the **All contacts** tab). Search by name, phone or email, or pick a tag under **All tags**. The newest are at the top, 50 to a page. Click anyone to open their conversation and contact card.',
-          '**Source** shows how they found you: **Website form**, **Chat widget**, **Phone call**, **Text message** or **Added by hand**. A red **DND** means they asked for no texts.',
+          '**Source** shows how they found you: **Website form**, **Chat widget**, **Phone call**, **Text message** or **Added by hand**. A **DND** tag means they asked for no texts.',
         ],
       },
       {
@@ -487,7 +487,7 @@ export const HELP_TOPICS: HelpTopic[] = [
               'Press **Add task**, give it a **Title**, add **Details** and a **Due** date and time if you like, then press **Add**. Tasks you add are assigned to you.',
               'Tick the box to mark a task done. Untick it to reopen it.',
               'Switch between **Pending**, **Completed** and **All**.',
-              'An overdue task shows its due date in red.',
+              'An overdue task shows a red mark by its due date.',
             ],
           },
           'Your pending tasks also show on the **Dashboard**.',

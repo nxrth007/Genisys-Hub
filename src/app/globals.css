@@ -24,13 +24,14 @@
   --font-display: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
+  /* --radius-step is 4px everywhere but Genisys OS, whose corners are all the same (genisys-os/os.css). */
+  --radius-sm: calc(var(--radius) - var(--radius-step));
+  --radius-md: calc(var(--radius) - var(--radius-step) / 2);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  --radius-2xl: calc(var(--radius) + 8px);
-  --radius-3xl: calc(var(--radius) + 12px);
-  --radius-4xl: calc(var(--radius) + 16px);
+  --radius-xl: calc(var(--radius) + var(--radius-step));
+  --radius-2xl: calc(var(--radius) + var(--radius-step) * 2);
+  --radius-3xl: calc(var(--radius) + var(--radius-step) * 3);
+  --radius-4xl: calc(var(--radius) + var(--radius-step) * 4);
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -83,6 +84,7 @@
 :root,
 .dark {
   --radius: 0.625rem;
+  --radius-step: 4px;
   color-scheme: dark;
 
   /* Surfaces — near-black canvas, each layer barely lifted */

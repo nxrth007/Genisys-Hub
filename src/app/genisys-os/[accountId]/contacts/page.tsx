@@ -89,7 +89,7 @@ function Contacts() {
       />
       <Card>
         <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-3 sm:gap-3 sm:px-4">
-          <label className="flex h-10 w-full flex-1 items-center gap-2 rounded-lg border border-border px-3 text-muted-foreground/70 focus-within:border-primary/50 sm:w-auto sm:min-w-[260px]">
+          <label className="flex h-10 w-full flex-1 items-center gap-2 gos-field rounded-md px-3 text-muted-foreground/70 sm:w-auto sm:min-w-[260px]">
             <Search className="h-4 w-4 shrink-0" />
             <input
               type="search"
@@ -178,7 +178,7 @@ function Contacts() {
                     <td className="px-4 py-3">
                       <span className="flex flex-wrap gap-1">
                         {c.tags.slice(0, 3).map((t) => (
-                          <Badge key={t} color="blue">
+                          <Badge key={t} verbatim>
                             {t}
                           </Badge>
                         ))}

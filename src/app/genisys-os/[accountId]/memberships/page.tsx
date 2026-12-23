@@ -182,7 +182,7 @@ function BillingCard({ accountId }: { accountId: string }) {
             <span className="text-[14px] font-medium text-foreground">{[b.product, b.price].filter(Boolean).join(' · ') || 'Whop membership'}</span>
           </div>
           {b.warning && (
-            <p className={`inline-flex items-start gap-2 rounded-md border px-3 py-2 text-[13px] ${b.tone === 'red' ? 'border-destructive/30 bg-destructive/10 text-destructive' : 'border-amber-500/30 bg-amber-500/10 text-amber-300'}`}>
+            <p className={`gos-note inline-flex items-start gap-2 px-3 py-2 text-[13px] ${b.tone === 'red' ? 'text-destructive' : 'text-warning'}`}>
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {b.warning}
             </p>
           )}
@@ -218,7 +218,7 @@ function DateCard({ icon, label, at, how, extra }: { icon: ReactNode; label: str
       <span className="inline-flex items-center gap-2 text-[12.5px] font-medium text-muted-foreground">
         {icon} {label}
       </span>
-      <span className="text-[22px] font-semibold tracking-tight text-foreground">{at ? day(at) : 'Not on file'}</span>
+      <span className="gos-figure text-[26px]">{at ? day(at) : 'Not on file'}</span>
       <span className="text-[13px] text-muted-foreground">{how}</span>
       {extra && <span className="text-[12.5px] text-muted-foreground/90">{extra}</span>}
     </Card>

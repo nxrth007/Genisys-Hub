@@ -40,8 +40,8 @@ export default function LaunchpadPage() {
               type="button"
               onClick={() => setOpenKey(i.key)}
               className={cn(
-                'flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13.5px] transition',
-                expanded === i.key ? 'bg-card font-semibold text-foreground' : 'text-muted-foreground hover:bg-muted/60',
+                'flex items-center gap-2.5 rounded-md px-3 py-2 text-left text-[13.5px] transition',
+                expanded === i.key ? 'gos-row-on font-medium text-foreground' : 'text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground',
               )}
             >
               {i.done ? <Check className="h-4 w-4 shrink-0 text-success" strokeWidth={2.5} /> : <Circle className="h-4 w-4 shrink-0 text-muted-foreground" />}
@@ -54,19 +54,19 @@ export default function LaunchpadPage() {
       <div className="min-w-0 flex-1">
         <Card className="overflow-hidden">
           <div className="flex items-start gap-4 border-b border-border px-6 py-5">
-            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-md border border-border bg-background text-foreground/80">
               <Rocket className="h-5 w-5" />
             </span>
             <div className="min-w-0 flex-1">
-              <h1 className="text-[18px] font-semibold text-foreground">{pct === 100 ? `${business} is all set` : `Let’s get ${business} set up`}</h1>
-              <p className="mt-0.5 text-[14px] text-muted-foreground">
+              <h1 className="gos-title text-[22px] sm:text-[28px]">{pct === 100 ? `${business} is all set` : `Let’s get ${business} set up`}</h1>
+              <p className="mt-1.5 text-[13.5px] text-muted-foreground">
                 {pct === 100
                   ? 'Leads from the website and missed calls are answered automatically.'
                   : 'Finish these and Genisys OS answers every website lead and missed call by itself.'}
               </p>
               <div className="mt-4 flex items-center gap-3">
-                <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
-                  <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${pct}%` }} />
+                <div className="h-2 flex-1 overflow-hidden bg-foreground/10">
+                  <div className="h-full bg-primary transition-all" style={{ width: `${pct}%` }} />
                 </div>
                 <span className="text-[13px] font-semibold tabular-nums text-foreground/90">{pct}%</span>
               </div>
@@ -78,7 +78,7 @@ export default function LaunchpadPage() {
               return (
                 <li key={i.key} className={cn('border-b border-border last:border-0', open && 'bg-surface-muted')}>
                   <button type="button" onClick={() => setOpenKey(open ? '' : i.key)} className="flex w-full items-center gap-4 px-6 py-4 text-left">
-                    <span className={cn('grid h-7 w-7 shrink-0 place-items-center rounded-full', i.done ? 'bg-success/15 text-success' : 'border-2 border-border text-transparent')}>
+                    <span className={cn('grid h-7 w-7 shrink-0 place-items-center rounded-md', 'border bg-background', i.done ? 'border-border text-success' : 'border-foreground/25 text-transparent')}>
                       <Check className="h-4 w-4" strokeWidth={3} />
                     </span>
                     <span className="min-w-0 flex-1">
@@ -94,8 +94,8 @@ export default function LaunchpadPage() {
                       <Link
                         href={`/genisys-os/${accountId}/${i.href}`}
                         className={cn(
-                          'inline-flex h-9 items-center rounded-lg px-4 text-[13.5px] font-semibold transition',
-                          i.done ? 'border border-border bg-card text-foreground/90 hover:bg-muted/50' : 'bg-primary text-primary-foreground hover:bg-primary/90',
+                          'gos-btn inline-flex h-9 items-center rounded-md px-4 text-[13px] font-medium',
+                          i.done ? 'gos-btn-steel text-foreground' : 'gos-btn-primary',
                         )}
                       >
                         {i.done ? 'View' : i.cta}

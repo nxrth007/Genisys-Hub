@@ -79,8 +79,8 @@ function Reporting() {
                       <span className="capitalize text-foreground/90">{STATUS_LABEL[k] ?? k}</span>
                       <span className="tabular-nums text-muted-foreground">{n}</span>
                     </div>
-                    <div className="mt-1 h-1.5 rounded-full bg-muted">
-                      <div className="h-full rounded-full bg-primary" style={{ width: `${(n / d.total) * 100}%` }} />
+                    <div className="mt-1 h-1.5 bg-foreground/10">
+                      <div className="h-full bg-primary" style={{ width: `${(n / d.total) * 100}%` }} />
                     </div>
                   </div>
                 ))}
@@ -118,7 +118,7 @@ function Reporting() {
         ).map(([k, v]) => (
           <Card key={k} className="p-4">
             <p className="eyebrow text-muted-foreground">{k}</p>
-            <p className="mt-2 text-[26px] font-semibold tabular-nums">{v ?? '—'}</p>
+            <p className="gos-figure mt-2.5 text-[34px]">{v ?? '—'}</p>
           </Card>
         ))}
       </div>
@@ -139,7 +139,7 @@ function Reporting() {
                     {contactLabel(c.contact)}
                   </Link>
                 </td>
-                <td className="px-4 py-2.5 font-mono text-[12px] text-muted-foreground">{c.direction}</td>
+                <td className="px-4 py-2.5 capitalize text-muted-foreground">{c.direction}</td>
                 <td className="px-4 py-2.5">
                   <Badge color={c.status === 'answered' ? 'green' : c.status === 'missed' ? 'red' : 'gray'}>{c.body || c.status}</Badge>
                 </td>

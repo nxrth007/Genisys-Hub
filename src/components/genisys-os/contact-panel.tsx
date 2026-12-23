@@ -152,7 +152,7 @@ export function ContactPanel({ accountId, detail, onDeleted }: { accountId: stri
         </p>
         <div className="flex flex-wrap gap-1.5">
           {c.tags.map((t) => (
-            <span key={t} className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-[12px] font-medium text-primary">
+            <span key={t} className="inline-flex items-center gap-1 rounded-md bg-primary-soft px-2 py-0.5 text-[12px] font-medium text-primary">
               {t}
               <button type="button" onClick={() => patch.mutate({ tags: c.tags.filter((x) => x !== t) })} className="text-primary/60 hover:text-primary" aria-label={`Remove ${t}`}>
                 <X className="h-3 w-3" />

@@ -155,7 +155,7 @@ function DomainsHome({
   return (
     <div className="flex flex-col gap-7">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-[24px] font-semibold tracking-tight text-foreground">Domains</h1>
+        <h1 className="gos-title text-[25px] sm:text-[32px]">Domains</h1>
         <div className="flex flex-wrap gap-2">
           <Button icon={<ShoppingCart className="h-3.5 w-3.5" />} disabled={!connected} title={connected ? undefined : 'Connect Porkbun first (below)'} onClick={() => setDialog({ kind: 'purchase', tab: 'buy' })}>
             Purchase/Transfer domain
@@ -168,7 +168,7 @@ function DomainsHome({
 
       {!registrarLoading && !connected && <RegistrarSetup status={registrar} />}
       {connected && registrar?.sandbox && (
-        <p className="flex items-center gap-2 rounded-lg border border-warning/40 bg-warning/5 px-4 py-2.5 text-[13px] text-warning">
+        <p className="flex items-center gap-2 gos-note px-4 py-2.5 text-[13px] text-warning">
           <TriangleAlert className="h-4 w-4 shrink-0" /> Porkbun sandbox keys: purchases and transfers use fake credit. Swap in the live keys in the Vault when it all looks right.
         </p>
       )}
@@ -276,14 +276,14 @@ function PurchaseCard({ disabled, onPurchase, onTransfer }: { disabled: boolean;
   return (
     <Card className="p-6">
       <div className="flex flex-col gap-4">
-        <span className="grid h-10 w-10 place-items-center rounded-full bg-muted text-muted-foreground">
+        <span className="grid h-10 w-10 place-items-center rounded-md border border-border bg-background text-foreground/80">
           <ShoppingCart className="h-5 w-5" />
         </span>
         <p className="text-[17px] font-semibold text-foreground">Purchase or Transfer-In Domain</p>
         <ul className="flex flex-col gap-2.5">
           {perks.map((p) => (
             <li key={p} className="flex items-center gap-2.5 text-[13.5px] text-foreground/90">
-              <span className="grid h-5 w-5 place-items-center rounded-full bg-success/15 text-success">
+              <span className="grid h-5 w-5 place-items-center rounded-md border border-border bg-background text-success">
                 <Check className="h-3 w-3" />
               </span>
               {p}
@@ -307,7 +307,7 @@ function RegistrarSetup({ status }: { status: Registrar | undefined }) {
   return (
     <Card className="flex flex-col gap-3 px-5 py-4">
       <div className="flex items-center gap-3">
-        <span className="grid h-10 w-10 place-items-center rounded-full bg-primary-soft text-primary">
+        <span className="grid h-10 w-10 place-items-center rounded-md border border-border bg-background text-foreground/80">
           <Globe className="h-5 w-5" />
         </span>
         <div>
@@ -756,7 +756,7 @@ function ManageInternal({ accountId, domainId, onBack }: { accountId: string; do
         }
       />
       {d.lastError && (
-        <p className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/5 px-4 py-3 text-[13px] text-warning">
+        <p className="flex items-start gap-2 gos-note px-4 py-3 text-[13px] text-warning">
           <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" /> {d.lastError}
         </p>
       )}
@@ -859,7 +859,7 @@ function ProductsTab({ accountId, d, hosts, forwards, act, onEmail }: { accountI
 function HeldTransfer({ d, recordCount, missing, act }: { d: DomainRow; recordCount: number; missing: Detail['missing']; act: Act }) {
   const imported = metaOf(d.meta).imported
   return (
-    <div className="flex flex-col gap-3 rounded-lg border border-warning/40 bg-warning/5 px-5 py-4">
+    <div className="flex flex-col gap-3 gos-note border-l-warning px-5 py-4">
       <p className="text-[14px] font-semibold text-foreground">Paid and parked: check the DNS, then release it</p>
       <p className="text-[13px] text-muted-foreground">
         {imported ? `${imported.created + imported.skipped} record(s) were copied from the domain’s current DNS. ` : ''}
@@ -933,7 +933,7 @@ function DnsTab({ d, detail, act }: { d: DomainRow; detail: Detail; act: Act }) 
   return (
     <div className="flex flex-col gap-3">
       {ns?.data && ns.onPorkbun === false && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning/5 px-4 py-3 text-[13px]">
+        <div className="flex flex-wrap items-center justify-between gap-3 gos-note border-l-warning px-4 py-3 text-[13px]">
           <span className="text-foreground/85">Its nameservers are {ns.data.join(', ')}, so the records here aren’t in use: changes won’t show until it uses Porkbun’s.</span>
           <Button
             size="sm"
@@ -1314,7 +1314,7 @@ function UrlRedirects({ accountId, connected }: { accountId: string; connected: 
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-[24px] font-semibold tracking-tight text-foreground">URL Redirects</h1>
+          <h1 className="gos-title text-[25px] sm:text-[32px]">URL Redirects</h1>
           <p className="text-[13px] text-muted-foreground">Send a domain (or one of its subdomains) somewhere else, like an old domain to the new site. Works on domains held here.</p>
         </div>
         <Button variant="primary" icon={<Plus className="h-3.5 w-3.5" />} disabled={!domains.length} title={domains.length ? undefined : 'Needs a domain held here (Domains → Purchase/Transfer)'} onClick={() => setAdding(true)}>

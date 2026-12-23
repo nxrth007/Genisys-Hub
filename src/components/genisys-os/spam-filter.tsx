@@ -51,7 +51,7 @@ export function SpamFilterCard() {
     <button
       type="button"
       onClick={() => setView(key)}
-      className={cn('rounded-md px-2.5 py-1 text-[12.5px] font-medium transition', view === key ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground')}
+      className={cn('rounded-md px-2.5 py-1 text-[12.5px] font-medium transition', view === key ? 'bg-foreground/[0.12] text-foreground' : 'text-muted-foreground hover:text-foreground')}
     >
       {label} {n !== undefined && <span className="ml-1 text-muted-foreground">{n}</span>}
     </button>
@@ -60,7 +60,7 @@ export function SpamFilterCard() {
   return (
     <Card>
       <div className="flex flex-wrap items-start gap-3 border-b border-border-soft px-5 py-4">
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md border border-border bg-background text-foreground/80">
           <ShieldBan className="h-5 w-5" />
         </span>
         <div className="min-w-0 flex-1">

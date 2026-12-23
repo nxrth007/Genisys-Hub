@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 
 /**
  * White fire for Genisys OS's entrance, drawn live on the GPU (WebGL) so it
@@ -11,6 +11,8 @@ import { useEffect, useRef } from 'react'
  *
  * Without WebGL the canvas hides and whatever is behind it (a soft glow)
  * shows instead. Reduced motion: one still frame.
+ *
+ * The Dashboard burns a small one too (`Hearth`, below).
  */
 
 const VERT = 'attribute vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }'
@@ -118,7 +120,19 @@ const KINDLE_FOR = 2.4
 /** How long the surge takes once leaving (ms). */
 const SURGE_MS = 750
 
-export function WhiteFire({ leaving, className }: { leaving: React.RefObject<boolean>; className?: string }) {
+export function WhiteFire({
+  leaving,
+  className,
+  center,
+  fps,
+}: {
+  leaving: React.RefObject<boolean>
+  className?: string
+  /** Where the fire stands across its canvas (0 to 1). Left out: the entrance screen's place for it. */
+  center?: number
+  /** Frames a second, for a fire that stays on screen all day. Left out: every frame. It rests while scrolled away. */
+  fps?: number
+}) {
   const canvas = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
@@ -172,21 +186,36 @@ export function WhiteFire({ leaving, className }: { leaving: React.RefObject<boo
     const start = performance.now()
     let leftAt = 0
     let raf = 0
+    let drawnAt = 0
+    let seen = true
     const draw = (now: number) => {
+      if (fps && !still) {
+        raf = seen ? requestAnimationFrame(draw) : 0
+        // A few ms early is on time: frames land on the screen's own beat.
+        if (now - drawnAt < 1000 / fps - 4) return
+        drawnAt = now
+      }
       const t = (now - start) / 1000
       const k = still ? 1 : Math.min(1, Math.max(0, (t - KINDLE_AT) / KINDLE_FOR))
       if (leaving.current && !leftAt) leftAt = now
       gl.uniform2f(uRes, el.width, el.height)
       // Centred in its canvas on a phone (the fire sits above the title), right of centre beside the copy.
-      gl.uniform1f(uCenter, window.innerWidth <= 820 ? 0.5 : 0.56)
+      gl.uniform1f(uCenter, center ?? (window.innerWidth <= 820 ? 0.5 : 0.56))
       gl.uniform1f(uTime, (still ? 8 : t) + 10)
       gl.uniform1f(uIntro, 1 - Math.pow(1 - k, 3))
       gl.uniform1f(uSurge, leftAt ? Math.min(1, (now - leftAt) / SURGE_MS) : 0)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
       // Reduced motion: one still frame (redrawn on resize).
-      if (!still) raf = requestAnimationFrame(draw)
+      if (!still && !fps) raf = requestAnimationFrame(draw)
     }
     raf = requestAnimationFrame(draw)
+    const inView = fps
+      ? new IntersectionObserver(([e]) => {
+          seen = e.isIntersecting
+          if (seen && !raf && !still) raf = requestAnimationFrame(draw)
+        })
+      : null
+    inView?.observe(el)
     const watch = new ResizeObserver(() => {
       size()
       if (still) draw(performance.now())
@@ -196,9 +225,33 @@ export function WhiteFire({ leaving, className }: { leaving: React.RefObject<boo
     return () => {
       cancelAnimationFrame(raf)
       watch.disconnect()
-      gl.getExtension('WEBGL_lose_context')?.loseContext()
+      inView?.disconnect()
+      // Only once the canvas is really gone: React runs effects twice in development, and a lost context can't be drawn on again.
+      if (!el.isConnected) gl.getExtension('WEBGL_lose_context')?.loseContext()
     }
-  }, [leaving])
+  }, [leaving, center, fps])
 
   return <canvas ref={canvas} className={className} aria-hidden />
+}
+
+const wide = '(min-width: 1024px)'
+const onWide = (cb: () => void) => {
+  const m = window.matchMedia(wide)
+  m.addEventListener('change', cb)
+  return () => m.removeEventListener('change', cb)
+}
+
+/**
+ * The entrance's fire, small, on the Dashboard: it stands on the results' top
+ * edge (.gos-hearth in os.css). Computers only; a phone's battery is worth more.
+ */
+export function Hearth() {
+  const show = useSyncExternalStore(onWide, () => window.matchMedia(wide).matches, () => false)
+  const never = useRef(false)
+  if (!show) return null
+  return (
+    <div className="gos-hearth" aria-hidden>
+      <WhiteFire leaving={never} center={0.5} fps={30} />
+    </div>
+  )
 }

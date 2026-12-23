@@ -147,7 +147,7 @@ function Conversations() {
               </button>
             ))}
           </div>
-          <label className="mt-3 flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-muted-foreground/70 focus-within:border-primary/50">
+          <label className="mt-3 flex h-9 items-center gap-2 gos-field rounded-md px-3 text-muted-foreground/70">
             <Search className="h-4 w-4" />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, phone, email" className="w-full bg-transparent text-[13px] text-foreground outline-none" />
           </label>
@@ -165,7 +165,7 @@ function Conversations() {
                 key={c.id}
                 type="button"
                 onClick={() => open(c.id)}
-                className={cn('flex w-full items-start gap-3 border-b border-border-soft px-4 py-3 text-left transition hover:bg-muted/50', selected === c.id && 'bg-primary-soft hover:bg-primary-soft')}
+                className={cn('flex w-full items-start gap-3 border-b border-border-soft px-4 py-3 text-left transition hover:bg-muted/50', selected === c.id && 'gos-row-on')}
               >
                 <Avatar name={contactLabel(c)} size={38} />
                 <span className="min-w-0 flex-1">
@@ -175,8 +175,8 @@ function Conversations() {
                   </span>
                   <span className={cn('mt-0.5 block truncate text-[13px]', c.unread ? 'font-medium text-foreground/90' : 'text-muted-foreground')}>{(c.lastMessage ?? '').replace(/\s+/g, ' ')}</span>
                 </span>
-                {c.starred && <Star className="mt-1 h-3.5 w-3.5 shrink-0 fill-warning text-warning" />}
-                {!!c.unread && <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-primary" />}
+                {c.starred && <Star className="mt-1 h-3.5 w-3.5 shrink-0 fill-current text-foreground/80" />}
+                {!!c.unread && <span className="gos-pip mt-1.5 h-2 w-2 text-foreground shadow-[0_0_10px_rgb(255_255_255/0.6)]" />}
               </button>
             ))
           )}
@@ -278,15 +278,17 @@ function Thread({ accountId, detail, onBack, onInfo }: { accountId: string; deta
     if (mode !== 'sms') return null
     if (!c.phone) return 'This contact has no phone number.'
     if (c.dnd) return 'This contact texted STOP. Nothing goes out until they text START.'
+    // Still loading: nothing is known to be missing yet.
+    if (!account.data) return null
     if (!number) return `This sub-account has no phone number yet.${fix('Phone Numbers')}`
     // Any number, toll-free or local, can't text until approved (the server refuses it: textingReady in messages.ts).
     if (number.verificationStatus !== 'approved')
       return number.kind === 'toll_free' ? 'Texting isn’t approved yet: the number’s toll-free verification is still with Twilio.' : 'Texting isn’t approved yet: the number’s A2P registration isn’t finished.'
     if (!c.smsConsent) return 'No texting consent recorded. If they agreed, switch on “Agreed to texts” on the right.'
     return null
-  }, [mode, c, number, email.data, setup, admin])
+  }, [mode, c, account.data, number, email.data, setup, admin])
   // Every warning above is something the server refuses, so Send waits until it's sorted (a note always saves).
-  const blocked = mode !== 'note' && !!warning
+  const blocked = mode !== 'note' && (!!warning || (mode === 'sms' && !account.data))
   // Email shows once the sub-account can send it (Settings → Email Services); until then the tab would only say no.
   const emailLive = setup?.status === 'active'
   // On a touch screen Return makes a new line, as in any texting app; Send sends.
@@ -318,7 +320,7 @@ function Thread({ accountId, detail, onBack, onInfo }: { accountId: string; deta
           <a
             href={`tel:${c.phone}`}
             aria-label={`Call ${contactLabel(c)}`}
-            className="inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-border bg-card px-2.5 text-[13px] font-semibold text-foreground/90 hover:bg-muted/50 sm:px-3"
+            className="inline-flex h-9 shrink-0 items-center gap-2 gos-slab rounded-md border border-border px-2.5 text-[13px] font-semibold text-foreground/90 hover:bg-muted/50 sm:px-3"
           >
             <Phone className="h-4 w-4" /> <span className="hidden sm:inline">Call</span>
           </a>
@@ -359,7 +361,7 @@ function Thread({ accountId, detail, onBack, onInfo }: { accountId: string; deta
             </button>
           </div>
           {warning && (
-            <p className="mb-2 flex items-start gap-2 rounded-lg bg-warning/10 px-3 py-2 text-[12.5px] text-warning">
+            <p className="mb-2 flex items-start gap-2 gos-note px-3 py-2 text-[12.5px] text-warning">
               <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {warning}
             </p>
           )}
@@ -371,7 +373,7 @@ function Thread({ accountId, detail, onBack, onInfo }: { accountId: string; deta
               e.preventDefault()
               if (text.trim() && !blocked) send.mutate()
             }}
-            className={cn('flex items-end gap-2 rounded-xl border p-2', mode === 'note' ? 'border-warning/30 bg-warning/5' : 'border-border bg-card')}
+            className={cn('gos-field flex items-end gap-2 rounded-md p-2', mode === 'note' && 'border-l-2 border-l-warning')}
           >
             <Textarea
               value={text}
@@ -409,8 +411,8 @@ function MessageRow({ accountId, m }: { accountId: string; m: ContactDetail['mes
     const missed = m.status === 'missed'
     return (
       <div className="flex justify-center">
-        <span className={cn('inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[12.5px] font-medium', missed ? 'bg-destructive/10 text-destructive' : 'bg-success/10 text-success')}>
-          {missed ? <PhoneMissed className="h-3.5 w-3.5" /> : <PhoneIncoming className="h-3.5 w-3.5" />}
+        <span className={cn('inline-flex items-center gap-2 rounded-md border border-border bg-foreground/[0.045] px-3 py-1.5 text-[12.5px] font-medium text-foreground/90')}>
+          {missed ? <PhoneMissed className="h-3.5 w-3.5 text-destructive" /> : <PhoneIncoming className="h-3.5 w-3.5 text-success" />}
           {m.status === 'ringing' ? 'Incoming call' : m.body || (missed ? 'Missed call' : 'Call')}
           <span className="font-normal opacity-70">· {fmtDateTime(m.createdAt)}</span>
         </span>
@@ -420,10 +422,10 @@ function MessageRow({ accountId, m }: { accountId: string; m: ContactDetail['mes
   if (m.channel === 'activity') {
     const [title, ...rest] = m.body.split('\n')
     return (
-      <div className="mx-auto w-full max-w-md rounded-xl border border-primary/30 bg-primary-soft px-4 py-3">
-        <p className="flex items-center gap-2 text-[13px] font-semibold text-primary">
+      <div className="gos-slab mx-auto w-full max-w-md rounded-md border border-border px-4 py-3">
+        <p className="flex items-center gap-2 text-[13px] font-semibold text-foreground">
           <FileText className="h-4 w-4" /> {title}
-          <span className="ml-auto text-[11.5px] font-normal text-primary/80">{fmtDateTime(m.createdAt)}</span>
+          <span className="ml-auto text-[11.5px] font-normal text-muted-foreground">{fmtDateTime(m.createdAt)}</span>
         </p>
         {rest.length > 0 && <p className="mt-1.5 whitespace-pre-wrap text-[13px] text-foreground/90">{rest.join('\n')}</p>}
         <RequestPhotos accountId={accountId} ids={photoIds(m.meta)} className="mt-2.5" />
@@ -432,7 +434,7 @@ function MessageRow({ accountId, m }: { accountId: string; m: ContactDetail['mes
   }
   if (m.channel === 'note') {
     return (
-      <div className="ml-auto w-full max-w-md rounded-xl border border-warning/30 bg-warning/10 px-4 py-2.5">
+      <div className="gos-note ml-auto w-full max-w-md border-l-warning px-4 py-2.5">
         <p className="whitespace-pre-wrap text-[13.5px] text-foreground/90">{m.body}</p>
         <p className="mt-1 text-[11.5px] text-warning">
           Note · {m.by ?? 'staff'} · {fmtDateTime(m.createdAt)}
@@ -446,7 +448,7 @@ function MessageRow({ accountId, m }: { accountId: string; m: ContactDetail['mes
     const subject = typeof m.meta?.subject === 'string' ? m.meta.subject : '(no subject)'
     return (
       <div className={cn('flex flex-col', out ? 'items-end' : 'items-start')}>
-        <div className={cn('w-full max-w-[92%] rounded-2xl border px-4 py-3 sm:max-w-[80%]', out ? 'rounded-br-md border-primary/30 bg-primary-soft' : 'rounded-bl-md border-border bg-card', failed && 'border-destructive/40 bg-destructive/10')}>
+        <div className={cn('w-full max-w-[92%] rounded-md border px-4 py-3 sm:max-w-[80%]', out ? 'border-foreground/45 bg-foreground/[0.07]' : 'border-border bg-card', failed && 'border-destructive/60')}>
           <p className="flex items-center gap-1.5 text-[12.5px] font-semibold text-foreground">
             <Mail className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
             <span className="truncate">{subject}</span>
@@ -466,9 +468,10 @@ function MessageRow({ accountId, m }: { accountId: string; m: ContactDetail['mes
     <div className={cn('flex flex-col', out ? 'items-end' : 'items-start')}>
       <div
         className={cn(
-          'max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-4 py-2.5 text-[14px] leading-relaxed sm:max-w-[75%]',
-          out ? 'rounded-br-md bg-primary text-primary-foreground' : 'rounded-bl-md border border-border bg-card text-foreground',
-          failed && 'bg-destructive/10 text-destructive ring-1 ring-destructive/30',
+          'max-w-[85%] whitespace-pre-wrap break-words rounded-md px-4 py-2.5 text-[14px] leading-relaxed sm:max-w-[75%]',
+          out ? 'bg-gradient-to-b from-[#f6f6f6] to-[#dedede] text-primary-foreground' : 'gos-slab border border-border text-foreground',
+          // It never reached them, so it isn't lit.
+          failed && 'border border-destructive/60 bg-card from-card to-card text-foreground/85',
         )}
       >
         {m.body}

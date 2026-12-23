@@ -66,8 +66,8 @@ export function AgencyLaunchpad() {
       ) : (
         <>
           <div className="flex items-center gap-3">
-            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-              <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${pct}%` }} />
+            <div className="h-1.5 flex-1 overflow-hidden bg-foreground/10">
+              <div className="h-full bg-primary transition-all" style={{ width: `${pct}%` }} />
             </div>
             <span className="font-mono text-[12px] tabular-nums text-muted-foreground">{pct}%</span>
           </div>
@@ -181,7 +181,7 @@ export function AgencyDashboard() {
                 onClick={() => setView(v.id)}
                 className={cn(
                   'inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[12.5px] transition',
-                  view === v.id ? 'border-primary bg-primary-soft text-foreground' : 'border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground',
+                  view === v.id ? 'border-foreground/70 bg-foreground/[0.1] text-foreground' : 'border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground',
                 )}
               >
                 {v.label}
@@ -210,7 +210,7 @@ export function AgencyDashboard() {
                   </Num>
                   <Num n={a.wonValue30}>{money(a.wonValue30)}</Num>
                   <td className="whitespace-nowrap px-4 py-2 text-foreground/85">
-                    <span className={cn('mr-1.5 inline-block h-1.5 w-1.5 rounded-full align-middle', TEXTING[a.texting].dot)} />
+                    <span className={cn('mr-2 inline-block h-[5px] w-[5px] align-middle', TEXTING[a.texting].dot)} />
                     {TEXTING[a.texting].label}
                   </td>
                 </tr>

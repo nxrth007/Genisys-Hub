@@ -137,7 +137,7 @@ function Board() {
           </Select>
         )}
         {pipeline && (
-          <span className="rounded-full bg-primary-soft px-3 py-1 text-[12.5px] font-medium tabular-nums text-primary">
+          <span className="text-[13px] tabular-nums text-muted-foreground">
             {shown.length.toLocaleString('en-US')} {shown.length === 1 ? 'opportunity' : 'opportunities'}
           </span>
         )}
@@ -170,12 +170,12 @@ function Board() {
               const total = cards.reduce((sum, o) => sum + o.value, 0)
               return (
                 <Column key={s.id} id={s.id}>
-                  <div className="flex items-center justify-between px-1 pb-2">
+                  <div className="mb-3 flex items-center justify-between border-b border-border px-1 pb-3">
                     <div>
                       <p className="text-[14px] font-semibold text-foreground">{s.name}</p>
-                      <p className="text-[12px] tabular-nums text-muted-foreground">
+                      <p className="mt-0.5 text-[12px] tabular-nums text-muted-foreground">
                         {cards.length} {cards.length === 1 ? 'opportunity' : 'opportunities'}
-                        <span className="ml-2 text-foreground/80">{money(total)}</span>
+                        <span className="ml-2 font-medium text-foreground/85">{money(total)}</span>
                       </p>
                     </div>
                     <button type="button" onClick={() => setAdding(s.id)} className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground/70 hover:bg-muted hover:text-foreground" title="Add here">
@@ -186,7 +186,7 @@ function Board() {
                     {cards.map((o) => (
                       <OppCard key={o.id} o={o} accountId={accountId} onOpen={() => setEditing(o)} />
                     ))}
-                    {!cards.length && <p className="rounded-lg border border-dashed border-border px-3 py-6 text-center text-[12px] text-muted-foreground/70">Drop here</p>}
+                    {!cards.length && <p className="rounded-md border border-dashed border-border px-3 py-6 text-center text-[12px] text-muted-foreground/70">Drop here</p>}
                   </div>
                 </Column>
               )
@@ -215,8 +215,8 @@ function Column({ id, children }: { id: string; children: React.ReactNode }) {
     <div
       ref={setNodeRef}
       className={cn(
-        'flex w-[82vw] max-w-[300px] shrink-0 snap-start flex-col overflow-y-auto overscroll-contain rounded-xl bg-muted p-3 transition sm:w-[290px] sm:max-w-none',
-        isOver && 'bg-primary-soft ring-2 ring-primary/50',
+        'flex w-[82vw] max-w-[300px] shrink-0 snap-start flex-col overflow-y-auto overscroll-contain rounded-md border border-border bg-black/40 p-3 transition sm:w-[290px] sm:max-w-none',
+        isOver && 'border-foreground/60 bg-foreground/[0.06]',
       )}
     >
       {children}
@@ -234,13 +234,13 @@ function OppCard({ o, accountId, onOpen }: { o: Opp; accountId: string; onOpen: 
       onClick={onOpen}
       style={transform ? { transform: `translate3d(${transform.x}px, ${transform.y}px, 0)` } : undefined}
       // No text selection or iPhone link menu on the press-and-hold that picks a card up.
-      className={cn('cursor-grab touch-manipulation select-none rounded-lg border border-border bg-card p-3 [-webkit-touch-callout:none] active:cursor-grabbing', isDragging && 'z-10 opacity-90 shadow-lg ring-2 ring-primary/50')}
+      className={cn('gos-opp cursor-grab touch-manipulation select-none gos-slab rounded-md border border-border p-3 [-webkit-touch-callout:none] active:cursor-grabbing', isDragging && 'z-10 border-foreground/70 shadow-lg')}
     >
       <div className="flex items-start justify-between gap-2">
         <p className="text-[14px] font-semibold text-foreground">{o.name}</p>
         {o.status !== 'open' && <Badge color={o.status === 'won' ? 'green' : 'gray'}>{o.status}</Badge>}
       </div>
-      {o.value > 0 && <p className="mt-0.5 text-[13px] font-medium text-success">${o.value.toLocaleString('en-US')}</p>}
+      {o.value > 0 && <p className="mt-1 text-[15px] font-semibold tabular-nums tracking-tight text-foreground">${o.value.toLocaleString('en-US')}</p>}
       <div className="mt-2 flex items-center justify-between text-[12px] text-muted-foreground">
         <span className="flex items-center gap-1 truncate">
           <Phone className="h-3 w-3" /> {o.contact.phone ? prettyPhone(o.contact.phone) : contactLabel(o.contact)}
@@ -251,7 +251,7 @@ function OppCard({ o, accountId, onOpen }: { o: Opp; accountId: string; onOpen: 
         href={`/genisys-os/${accountId}/conversations?contact=${o.contact.id}`}
         onClick={(e) => e.stopPropagation()}
         onPointerDown={(e) => e.stopPropagation()}
-        className="mt-2 inline-flex items-center gap-1 text-[12px] font-semibold text-primary hover:underline"
+        className="mt-2 inline-flex items-center gap-1 text-[12px] font-medium text-foreground/70 transition hover:text-foreground"
       >
         <MessagesSquare className="h-3 w-3" /> Conversation
       </Link>

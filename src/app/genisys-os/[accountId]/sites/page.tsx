@@ -100,17 +100,17 @@ function WorkFeedCard({ accountId }: { accountId: string }) {
     setTimeout(() => setCopied(null), 1500)
   }
   return (
-    <div className="mx-auto flex w-full max-w-7xl flex-col px-6">
+    <div className="mx-auto flex w-full max-w-7xl flex-col px-6 pt-4">
       <Card>
         <div className="flex flex-wrap items-center gap-4 border-b border-border px-5 py-4">
-          <span className="grid h-10 w-10 place-items-center rounded-lg bg-primary-soft text-primary">
+          <span className="grid h-10 w-10 place-items-center rounded-md border border-border bg-background text-foreground/80">
             <AppWindow className="h-5 w-5" />
           </span>
           <div className="min-w-0 flex-1">
             <p className="text-[15px] font-semibold text-foreground">Recent work feed</p>
             <p className="text-[13px] text-muted-foreground">Photos the owner texts to their business number, on the website the moment they land. Each photo is resized and stripped of its location before it’s kept; delete one in Media Storage to take it down.</p>
           </div>
-          <a href={`/hl/w/${accountId}`} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border px-3 text-[13px] font-semibold text-foreground/90 hover:bg-muted/50">
+          <a href={`/hl/w/${accountId}`} target="_blank" rel="noreferrer" className="gos-btn gos-btn-steel inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[12.5px] font-medium text-foreground">
             <ExternalLink className="h-3.5 w-3.5" /> Preview
           </a>
         </div>
@@ -139,12 +139,12 @@ function WorkFeedCard({ accountId }: { accountId: string }) {
 function ClientWebsite({ accountId, imported }: { accountId: string; imported: boolean }) {
   const q = useQuery<{ site: ClientSite | null }>({ queryKey: ['hl', 'website', accountId], queryFn: () => hlFetch(`/api/hl/accounts/${accountId}/website`) })
   const s = q.data?.site ?? null
-  const linkClass = 'inline-flex h-8 items-center gap-1.5 rounded-lg border border-border px-3 text-[13px] font-semibold text-foreground/90 hover:bg-muted/50'
+  const linkClass = 'gos-btn gos-btn-steel inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[12.5px] font-medium text-foreground'
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-4 px-6 pt-6">
       <div>
-        <h1 className="text-[24px] font-semibold tracking-tight text-foreground">Websites</h1>
-        <p className="mt-0.5 text-[13px] text-muted-foreground">The client’s own website, built in Lovable.{imported ? ' Websites imported from GoHighLevel are below it.' : ''}</p>
+        <h1 className="gos-title text-[25px] sm:text-[32px]">Websites</h1>
+        <p className="mt-1.5 text-[13.5px] text-muted-foreground">The client’s own website, built in Lovable.{imported ? ' Websites imported from GoHighLevel are below it.' : ''}</p>
       </div>
       <Card>
         {q.isLoading ? (
@@ -289,7 +289,7 @@ function FormCard({ accountId, f, origin }: { accountId: string; f: FormRow; ori
   return (
     <Card>
       <div className="flex flex-wrap items-center gap-4 border-b border-border px-5 py-4">
-        <span className={`grid h-10 w-10 place-items-center rounded-lg ${chat ? 'chip-violet' : 'bg-primary-soft text-primary'}`}>
+        <span className="grid h-10 w-10 place-items-center rounded-md border border-border bg-background text-foreground/80">
           {chat ? <MessageCircle className="h-5 w-5" /> : <FileText className="h-5 w-5" />}
         </span>
         <div className="min-w-0 flex-1">
@@ -302,11 +302,11 @@ function FormCard({ accountId, f, origin }: { accountId: string; f: FormRow; ori
         {imported ? <Badge color="purple">Imported from GHL</Badge> : ownerOnly ? <Badge color="gray">For the owner</Badge> : f.submissions > 0 ? <Badge color="green" dot>Receiving leads</Badge> : <Badge color="amber" dot>No submissions yet</Badge>}
         {/* An imported form has no fields here (GHL's API doesn't give them), so there's nothing to preview. */}
         {!imported && (
-          <a href={`/hl/${chat ? 'c' : 'f'}/${f.id}`} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border px-3 text-[13px] font-semibold text-foreground/90 hover:bg-muted/50">
+          <a href={`/hl/${chat ? 'c' : 'f'}/${f.id}`} target="_blank" rel="noreferrer" className="gos-btn gos-btn-steel inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[12.5px] font-medium text-foreground">
             <ExternalLink className="h-3.5 w-3.5" /> Preview
           </a>
         )}
-        <Link href={`/genisys-os/${accountId}/sites/forms/${f.id}`} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border px-3 text-[13px] font-semibold text-foreground/90 hover:bg-muted/50">
+        <Link href={`/genisys-os/${accountId}/sites/forms/${f.id}`} className="gos-btn gos-btn-steel inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[12.5px] font-medium text-foreground">
           <Pencil className="h-3.5 w-3.5" /> {imported ? 'Submissions' : 'Edit'}
         </Link>
       </div>

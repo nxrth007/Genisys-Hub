@@ -43,7 +43,7 @@ export default function MediaStoragePage() {
         }
         actions={
           imported && (
-            <label className="flex h-9 w-64 items-center gap-2 rounded-md border border-border bg-surface px-3 text-muted-foreground focus-within:border-primary/50">
+            <label className="flex h-9 w-64 items-center gap-2 gos-field rounded-md px-3 text-muted-foreground">
               <Search className="h-3.5 w-3.5" />
               <input
                 value={q}
@@ -75,7 +75,7 @@ export default function MediaStoragePage() {
             const url = rv(r, 'url')
             const isImage = /\.(png|jpe?g|gif|webp|svg)(\?|$)/i.test(url) || rv(r, 'type').startsWith('image')
             return (
-              <a key={r.id} href={url || undefined} target="_blank" rel="noreferrer" className="group overflow-hidden rounded-lg border border-border bg-card transition hover:border-primary/50">
+              <a key={r.id} href={url || undefined} target="_blank" rel="noreferrer" className="group overflow-hidden gos-slab rounded-md border border-border transition hover:border-primary/50">
                 <div className="grid aspect-[4/3] place-items-center bg-surface-muted">
                   {isImage && url ? (
                     // eslint-disable-next-line @next/next/no-img-element -- files hosted on GHL's storage, any domain
@@ -167,7 +167,7 @@ function KeptHere({ accountId }: { accountId: string }) {
           {media.map((m) => {
             const isLogo = logo === m.url
             return (
-              <div key={m.id} className="overflow-hidden rounded-lg border border-border bg-card">
+              <div key={m.id} className="overflow-hidden gos-slab rounded-md border border-border">
                 <a href={m.url} target="_blank" rel="noreferrer" className="relative grid aspect-[4/3] place-items-center bg-white">
                   {/* eslint-disable-next-line @next/next/no-img-element -- served by the Hub at /hl/media */}
                   <img src={m.url} alt={m.name} loading="lazy" className="h-full w-full object-contain p-2" />

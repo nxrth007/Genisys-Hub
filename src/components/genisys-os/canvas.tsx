@@ -76,9 +76,9 @@ export function PanZoomCanvas({ children }: { children: React.ReactNode }) {
   return (
     <div
       ref={ref}
-      className={`relative h-full w-full touch-none select-none overflow-hidden bg-muted ${dragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+      className={`relative h-full w-full touch-none select-none overflow-hidden bg-background ${dragging ? 'cursor-grabbing' : 'cursor-grab'}`}
       style={{
-        backgroundImage: 'radial-gradient(rgb(255 255 255 / 0.07) 1px, transparent 1px)',
+        backgroundImage: 'radial-gradient(rgb(255 255 255 / 0.12) 1px, transparent 1px)',
         backgroundSize: `${22 * view.z}px ${22 * view.z}px`,
         backgroundPosition: `${view.x}px ${view.y}px`,
       }}
@@ -107,7 +107,7 @@ export function PanZoomCanvas({ children }: { children: React.ReactNode }) {
       <div ref={content} className="absolute left-1/2 top-0 w-max" style={{ transform: `translate(calc(-50% + ${view.x}px), ${view.y}px) scale(${view.z})`, transformOrigin: 'top center' }}>
         {children}
       </div>
-      <div className="absolute bottom-4 right-4 flex items-center gap-1 rounded-lg border border-border bg-card p-1 shadow-sm">
+      <div className="absolute bottom-4 right-4 flex items-center gap-1 gos-slab rounded-md border border-border p-1 shadow-sm">
         <button type="button" className={btn} title="Zoom out" onClick={() => zoomBy(1 / 1.2)}>
           <Minus className="h-3.5 w-3.5" />
         </button>

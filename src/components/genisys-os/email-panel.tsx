@@ -109,13 +109,13 @@ export function EmailPanel({ accountId }: { accountId: string }) {
           </div>
         </div>
         {setup.status !== 'active' && (
-          <p className="rounded-lg bg-warning/10 px-3 py-2 text-[12.5px] text-warning">
+          <p className="gos-note px-3 py-2 text-[12.5px] text-warning">
             {setup.dnsMode === 'porkbun'
               ? 'The records were added to the domain’s DNS here. Mailgun usually passes them within a few minutes; Genisys OS checks every 5.'
               : `Add the records below where ${setup.rootDomain}’s DNS is managed. Genisys OS checks every 5 minutes and switches email on when they pass.`}
           </p>
         )}
-        {setup.lastError && <p className="rounded-lg bg-warning/10 px-3 py-2 text-[12.5px] text-warning">{setup.lastError}</p>}
+        {setup.lastError && <p className="gos-note px-3 py-2 text-[12.5px] text-warning">{setup.lastError}</p>}
       </Card>
 
       <Sender key={JSON.stringify([setup.fromName, setup.fromLocal, setup.forwardReplies])} setup={setup} notifyEmail={notifyEmail} act={act} />

@@ -392,7 +392,7 @@ function CalendarEditor({ accountId, data }: { accountId: string; data: Detail }
                 {extra
                   .filter((m) => m !== mainLength)
                   .map((m) => (
-                    <span key={m} className="inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-0.5 text-[12.5px] text-foreground/90">
+                    <span key={m} className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-0.5 text-[12.5px] text-foreground/90">
                       {lengthLabel(m)}
                       <button type="button" title="Remove" className="text-muted-foreground hover:text-destructive" onClick={() => setExtra(extra.filter((x) => x !== m))}>
                         <Trash2 className="h-3 w-3" />
@@ -572,7 +572,7 @@ function CalendarEditor({ accountId, data }: { accountId: string; data: Detail }
           </Card>
           <div className="flex flex-col gap-2">
             <p className="text-[13px] font-medium text-foreground/90">Preview (after you save)</p>
-            <div className={cn('overflow-hidden rounded-xl border border-border bg-card', !isActive && 'opacity-60')}>
+            <div className={cn('overflow-hidden gos-slab rounded-md border border-border', !isActive && 'opacity-60')}>
               <iframe key={data.calendar.updatedAt} src={`/hl/b/${data.calendar.id}`} title="Booking page" className="h-[720px] w-full border-0" />
             </div>
             {!isActive && <p className="text-[12px] text-warning">Turned off: the booking page doesn’t open, so take the calendar off any website before switching it off.</p>}
@@ -717,7 +717,7 @@ function RecurringCard({ s, set }: { s: HlCalendarSettings; set: (patch: Partial
                     key={code}
                     type="button"
                     onClick={() => put({ weekDays: on ? (r.weekDays ?? []).filter((x) => x !== code) : [...(r.weekDays ?? []), code] })}
-                    className={cn('rounded-full border px-2.5 py-0.5 text-[12.5px]', on ? 'border-primary bg-primary/10 text-primary' : 'border-border text-muted-foreground')}
+                    className={cn('rounded-md border px-2.5 py-0.5 text-[12.5px]', on ? 'border-foreground/70 bg-foreground/[0.1] text-foreground' : 'border-border text-muted-foreground')}
                   >
                     {WEEKDAYS[i].slice(0, 3)}
                   </button>

@@ -3,6 +3,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { MapPin } from 'lucide-react'
 import type { OsConnect } from '@/lib/gbp-connect'
+import { cn } from '@/lib/utils'
 import { Card, hlFetch } from './ui'
 
 type Connect = OsConnect & { href?: string; board?: string }
@@ -36,14 +37,14 @@ export function GoogleProfileCard({ accountId }: { accountId: string }) {
   const ask = ASK[c.status]
   return (
     <Card className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:gap-4 sm:p-5">
-      <span className="hidden h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary sm:grid">
+      <span className="hidden h-10 w-10 shrink-0 place-items-center rounded-md border border-border bg-background text-foreground/80 sm:grid">
         <MapPin className="h-5 w-5" />
       </span>
       <div className="min-w-0 flex-1">
         <p className="text-[15px] font-semibold text-foreground">{ask.title}</p>
         <p className="mt-0.5 text-[13.5px] leading-relaxed text-muted-foreground">{c.board ? 'Waiting on the owner: they see this with a button when they sign in.' : ask.text}</p>
       </div>
-      <a href={link} className="inline-flex h-11 shrink-0 items-center justify-center rounded-lg bg-primary px-4 text-[14px] font-semibold text-primary-foreground transition hover:bg-primary/90 sm:h-9 sm:text-[13.5px]">
+      <a href={link} className={cn('gos-btn inline-flex h-11 shrink-0 items-center justify-center rounded-md px-4 text-[14px] font-medium sm:h-9 sm:text-[13px]', c.board ? 'gos-btn-steel text-foreground' : 'gos-btn-primary')}>
         {c.board ? 'Open their board' : ask.button}
       </a>
     </Card>

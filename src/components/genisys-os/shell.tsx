@@ -5,7 +5,7 @@ import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigat
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { signOut } from 'next-auth/react'
-import { ArrowLeft, Bell, Building2, ChevronDown, ChevronsUpDown, CircleHelp, EyeOff, Flame, Home, Layers, LayoutDashboard, LogOut, Phone, Pin, RefreshCcw, Search, Settings, Sparkles, Undo2 } from 'lucide-react'
+import { ArrowLeft, Bell, Building2, ChevronDown, ChevronsUpDown, CircleHelp, EyeOff, Flame, Home, Layers, LayoutDashboard, LogOut, Pin, Search, Settings, Sparkles, Undo2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { prettyPhone } from '@/lib/hl/merge'
 import { MEMBER_SECTIONS } from '@/lib/hl/member-access'
@@ -74,7 +74,8 @@ const agencyTitle = (pathname: string) => AGENCY_TITLES.find((n) => n.href === p
 
 /**
  * Genisys OS's frame: GoHighLevel's sub-account structure (the left menu in
- * GHL's order, section tabs across the top) in the Hub's own look.
+ * GHL's order, section tabs across the top) in the entrance screen's look
+ * (src/app/genisys-os/os.css).
  *
  * On a phone (under 768px) it's laid out as an app instead (mobile-nav.tsx):
  * a top bar, the five everyday screens along the bottom and this same menu
@@ -113,8 +114,8 @@ export function HellShell({ children, viewer }: { children: React.ReactNode; vie
   useAppBadge(viewer.admin || !accounts.data ? null : accounts.data.accounts.reduce((n, a) => n + a.unread, 0))
 
   return (
-    <div className="gos-app fixed inset-0 flex overflow-hidden bg-background pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] text-foreground">
-      <aside className="hidden w-[232px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar md:flex">
+    <div className="gos-app fixed inset-0 flex overflow-hidden pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] text-foreground">
+      <aside className="gos-rail hidden w-[240px] shrink-0 flex-col border-r border-sidebar-border md:flex">
         <SidebarBody viewer={viewer} />
       </aside>
 
@@ -128,8 +129,12 @@ export function HellShell({ children, viewer }: { children: React.ReactNode; vie
           onHelp={onHelp}
           onMenu={() => setMenu(true)}
         />
-        <header className="hidden h-[54px] shrink-0 items-center gap-6 border-b border-border px-5 md:flex">
-          <p className="shrink-0 text-[15px] font-semibold text-foreground">{title}</p>
+        {/* The splash's HUD line: where you are on the left, what's live on the right. */}
+        <header className="hidden h-[56px] shrink-0 items-center gap-6 border-b border-border bg-background/60 px-6 md:flex">
+          <p className="flex shrink-0 items-center gap-3 font-mono text-[11px] font-medium uppercase tracking-[0.22em] text-foreground/70">
+            <i className="gos-diamond" aria-hidden />
+            {title}
+          </p>
           {section?.tabs && base && (
             <Suspense fallback={null}>
               <SectionTabs section={section} href={`${base}/${section.key}`} imported={imported} admin={viewer.admin} />
@@ -137,16 +142,19 @@ export function HellShell({ children, viewer }: { children: React.ReactNode; vie
           )}
           <div className="ml-auto flex shrink-0 items-center gap-2">
             {current?.number && (
-              <span className="hidden items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 py-1 font-mono text-[12px] text-muted-foreground lg:inline-flex" title="This sub-account’s number">
-                <Phone className="h-3 w-3" />
+              <span
+                className="mr-1.5 hidden items-center gap-2.5 font-mono text-[12px] text-foreground/75 lg:inline-flex"
+                title={current.number.verification === 'approved' ? 'This sub-account’s number. Texting is live.' : 'This sub-account’s number. Texting isn’t approved yet.'}
+              >
+                <i className={cn('gos-pip rounded-full', current.number.verification === 'approved' ? 'gos-pip-live text-foreground' : 'text-warning')} aria-hidden />
                 {prettyPhone(current.number.number)}
               </span>
             )}
             {base && (
-              <Link href={`${base}/conversations?filter=unread`} className="relative grid h-8 w-8 place-items-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground" title="Unread conversations">
+              <Link href={`${base}/conversations?filter=unread`} className="relative grid h-8 w-8 place-items-center rounded-md text-foreground/65 transition hover:bg-foreground/[0.08] hover:text-foreground" title="Unread conversations">
                 <Bell className="h-4 w-4" />
                 {!!current?.unread && (
-                  <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-destructive px-1 font-mono text-[9px] font-bold text-destructive-foreground">{current.unread > 99 ? '99+' : current.unread}</span>
+                  <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-md bg-primary px-1 font-mono text-[9.5px] font-bold text-primary-foreground">{current.unread > 99 ? '99+' : current.unread}</span>
                 )}
               </Link>
             )}
@@ -154,7 +162,7 @@ export function HellShell({ children, viewer }: { children: React.ReactNode; vie
               <Link
                 href={`${base}/help`}
                 aria-current={onHelp ? 'page' : undefined}
-                className={cn('grid h-8 w-8 place-items-center rounded-md transition hover:bg-muted hover:text-foreground', onHelp ? 'bg-muted text-foreground' : 'text-muted-foreground')}
+                className={cn('grid h-8 w-8 place-items-center rounded-md transition hover:bg-foreground/[0.08] hover:text-foreground', onHelp ? 'bg-foreground/[0.1] text-foreground' : 'text-foreground/65')}
                 title="Help: how to use Genisys OS"
                 aria-label="Help"
               >
@@ -221,17 +229,15 @@ function SidebarBody({ viewer, roomy }: { viewer: HlViewer; roomy?: boolean }) {
 
   return (
     <>
-      <div className="flex items-center gap-2.5 px-4 pb-3 pt-4">
-        <span className="grid h-7 w-7 place-items-center rounded-md border border-border bg-surface text-foreground">
-          <Flame className="h-3.5 w-3.5" />
-        </span>
-        <span className="font-mono text-[12px] font-semibold uppercase tracking-[0.18em] text-sidebar-foreground">Genisys OS</span>
+      <div className="flex h-[56px] shrink-0 items-center gap-2 px-4">
+        <Flame className="h-[19px] w-[19px] shrink-0 fill-foreground text-foreground drop-shadow-[0_0_9px_rgb(255_255_255/0.5)]" strokeWidth={1.5} aria-hidden />
+        <span className="gos-title pb-0 text-[20px]">Genisys OS</span>
       </div>
 
       <AccountSwitcher accounts={accounts.data?.accounts ?? []} defaultId={accounts.data?.defaultAccountId ?? null} current={current} loading={accounts.isLoading} admin={viewer.admin} />
       {base && <QuickSearch base={base} roomy={roomy} />}
 
-      <nav className="mt-3 flex flex-1 flex-col gap-px overflow-y-auto px-3 pb-3">
+      <nav className="mt-3 flex flex-1 flex-col gap-0.5 overflow-y-auto px-3 pb-3">
         {!base ? (
           AGENCY_NAV.map((n) => <NavLink key={n.href} href={n.href} label={n.label} icon={n.icon} active={pathname === n.href} roomy={roomy} />)
         ) : (
@@ -239,7 +245,7 @@ function SidebarBody({ viewer, roomy }: { viewer: HlViewer; roomy?: boolean }) {
             {top.map((s) => (
               <NavLink key={s.key} href={`${base}/${s.key}`} label={s.label} icon={s.icon} active={sectionKey === s.key} badge={s.key === 'conversations' ? current?.unread : undefined} tag={s.badge} roomy={roomy} />
             ))}
-            {grow.length > 0 && <div className="my-2 h-px bg-border-soft" />}
+            {grow.length > 0 && <div className="mx-2.5 my-2 h-px shrink-0 bg-border" />}
             {grow.map((s) => (
               <NavLink key={s.key} href={`${base}/${s.key}`} label={s.label} icon={s.icon} active={sectionKey === s.key} tag={s.badge} roomy={roomy} />
             ))}
@@ -249,7 +255,7 @@ function SidebarBody({ viewer, roomy }: { viewer: HlViewer; roomy?: boolean }) {
       </nav>
 
       {viewer.admin ? (
-        <div className="flex flex-col gap-px border-t border-border-soft px-3 py-3">
+        <div className="flex flex-col gap-0.5 border-t border-border px-3 py-3">
           {/* Staff choose, client by client, whose leads buzz this device. */}
           {base && accountId && <NotifySwitch accountId={accountId} accountName={current?.name ?? null} staff roomy={roomy} />}
           {base ? (
@@ -259,14 +265,14 @@ function SidebarBody({ viewer, roomy }: { viewer: HlViewer; roomy?: boolean }) {
           )}
           <Link
             href="/home"
-            className={cn('flex items-center gap-2.5 rounded-md px-2.5 font-mono text-foreground/60 transition hover:bg-foreground/[0.04] hover:text-foreground', roomy ? 'h-11 text-[14px]' : 'h-8 text-[12.5px]')}
+            className={cn('gos-nav flex shrink-0 items-center gap-3 rounded-md px-2.5 font-medium text-foreground/60 hover:bg-foreground/[0.05] hover:text-foreground', roomy ? 'h-11 text-[15px]' : 'h-[34px] text-[13.5px]')}
           >
-            <ArrowLeft className="h-[15px] w-[15px]" strokeWidth={1.75} />
+            <ArrowLeft className="h-4 w-4 shrink-0" strokeWidth={1.75} />
             Back to the Hub
           </Link>
         </div>
       ) : (
-        <div className="border-t border-border-soft">
+        <div className="border-t border-border">
         {accountId && (
           <div className="px-1.5 pt-2">
             <NotifySwitch accountId={accountId} accountName={current?.name ?? null} staff={false} roomy={roomy} />
@@ -322,7 +328,7 @@ function SectionTabs({ section, href, imported, admin, strip }: { section: Secti
             key={t.key}
             href={t.key === home ? href : `${href}?tab=${t.key}`}
             className={cn(
-              'flex shrink-0 items-center border-b-2 px-2.5 text-[13px] transition',
+              'flex shrink-0 items-center border-b-2 px-2.5 text-[13px] font-medium transition',
               strip && 'px-3 text-[13.5px]',
               current === t.key ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
             )}
@@ -335,7 +341,7 @@ function SectionTabs({ section, href, imported, admin, strip }: { section: Secti
     </div>
   )
   if (!strip) return bar
-  return <div className="flex h-11 shrink-0 items-stretch border-b border-border bg-sidebar px-1 md:hidden">{bar}</div>
+  return <div className="flex h-11 shrink-0 items-stretch border-b border-border bg-background/60 px-1 md:hidden">{bar}</div>
 }
 
 /** The section's unbuilt tabs, one click away (it reads as the tab while one is open). */
@@ -373,7 +379,7 @@ function LaterTabsMenu({ tabs, href, current }: { tabs: SectionTab[]; href: stri
       </button>
       {open && (
         // On a phone the menu sits at the row's right end, so it opens leftwards.
-        <div className="absolute right-0 top-full z-50 mt-1 w-56 rounded-lg border border-border bg-popover p-1 shadow-pop md:left-0 md:right-auto">
+        <div className="absolute right-0 top-full z-50 mt-1 w-56 rounded-lg border border-foreground/20 bg-popover p-1 shadow-pop md:left-0 md:right-auto">
           <p className="eyebrow px-2.5 pb-1 pt-1.5 text-muted-foreground">Not built yet</p>
           {tabs.map((t) => (
             <Link
@@ -398,18 +404,18 @@ function NotBuiltGroup({ base, sections, active, roomy }: { base: string; sectio
   const shown = open || sections.some((s) => s.key === active)
   return (
     <>
-      <div className="my-2 h-px bg-border-soft" />
+      <div className="mx-2.5 my-2 h-px shrink-0 bg-border" />
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={shown}
         title="GoHighLevel has these; Genisys OS doesn't yet. Folded away, nothing switched off."
         className={cn(
-          'flex w-full items-center gap-2.5 rounded-md px-2.5 font-mono text-foreground/45 transition hover:bg-foreground/[0.04] hover:text-foreground/80',
-          roomy ? 'h-11 text-[14px]' : 'h-8 text-[12.5px]',
+          'gos-nav flex w-full shrink-0 items-center gap-3 rounded-md px-2.5 font-medium text-foreground/45 hover:bg-foreground/[0.05] hover:text-foreground/80',
+          roomy ? 'h-11 text-[15px]' : 'h-[34px] text-[13.5px]',
         )}
       >
-        <EyeOff className="h-[15px] w-[15px] shrink-0" strokeWidth={1.75} />
+        <EyeOff className="h-4 w-4 shrink-0" strokeWidth={1.75} />
         <span className="flex-1 text-left">Not built yet</span>
         <ChevronDown className={cn('h-3.5 w-3.5 shrink-0 transition', shown && 'rotate-180')} />
       </button>
@@ -442,20 +448,17 @@ function NavLink({
   return (
     <Link
       href={href}
+      aria-current={active ? 'page' : undefined}
       className={cn(
-        'relative flex items-center gap-2.5 rounded-md px-2.5 font-mono transition',
-        roomy ? 'h-11 text-[14px]' : 'h-8 text-[12.5px]',
-        active
-          ? 'bg-foreground/[0.06] text-foreground before:absolute before:bottom-1.5 before:left-0 before:top-1.5 before:w-[2px] before:rounded-full before:bg-primary'
-          : muted
-            ? 'text-foreground/45 hover:bg-foreground/[0.04] hover:text-foreground'
-            : 'text-foreground/70 hover:bg-foreground/[0.04] hover:text-foreground',
+        'gos-nav flex shrink-0 items-center gap-3 rounded-md px-2.5 font-medium',
+        roomy ? 'h-11 text-[15px]' : 'h-[34px] text-[13.5px]',
+        active ? 'gos-nav-on' : muted ? 'text-foreground/45 hover:bg-foreground/[0.05] hover:text-foreground' : 'text-foreground/70 hover:bg-foreground/[0.05] hover:text-foreground',
       )}
     >
-      <Icon className={cn('h-[15px] w-[15px] shrink-0', active && 'text-primary')} strokeWidth={1.75} />
+      <Icon className={cn('h-4 w-4 shrink-0', !active && 'opacity-80')} strokeWidth={active ? 2 : 1.75} />
       <span className="flex-1 truncate">{label}</span>
-      {tag && <span className="eyebrow rounded bg-warning/15 px-1.5 py-px text-[9px] text-warning">{tag}</span>}
-      {!!badge && <span className="grid h-4 min-w-4 place-items-center rounded-full bg-destructive px-1 font-mono text-[9px] font-bold text-destructive-foreground">{badge}</span>}
+      {tag && <span className="eyebrow border border-border px-1.5 py-px text-[9px] text-muted-foreground">{tag}</span>}
+      {!!badge && <span className="grid h-[18px] min-w-[18px] place-items-center rounded-md bg-primary px-1 font-mono text-[10.5px] font-bold text-primary-foreground">{badge > 99 ? '99+' : badge}</span>}
     </Link>
   )
 }
@@ -511,18 +514,19 @@ function AccountSwitcher({ accounts, defaultId, current, loading, admin }: { acc
       <button
         type="button"
         onClick={() => !fixed && setOpen((o) => !o)}
-        className={cn('flex w-full items-center gap-2.5 rounded-md border border-border bg-surface px-2.5 py-2 text-left transition', fixed ? 'cursor-default' : 'hover:bg-muted')}
+        aria-expanded={fixed ? undefined : open}
+        className={cn('gos-btn-steel flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left transition', fixed && 'pointer-events-none')}
       >
         {current ? (
-          <Avatar name={current.name} size={26} />
+          <Avatar name={current.name} size={30} />
         ) : (
-          <span className="grid h-[26px] w-[26px] place-items-center rounded-full bg-primary-soft text-primary">
-            <RefreshCcw className="h-3.5 w-3.5" />
+          <span className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-md border border-border bg-background text-foreground/80">
+            <Building2 className="h-4 w-4" strokeWidth={1.75} />
           </span>
         )}
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[13px] font-medium text-foreground">{current?.name ?? (loading ? 'Loading…' : 'Click here to switch')}</span>
-          <span className="eyebrow block truncate text-muted-foreground">{current ? (admin && current.id === defaultId ? 'Home sub-account' : current.owner || 'Sub-account') : 'Agency view'}</span>
+          <span className="block truncate text-[13px] font-semibold leading-snug text-foreground">{current?.name ?? (loading ? 'Loading…' : 'All sub-accounts')}</span>
+          <span className="block truncate text-[11.5px] leading-snug text-muted-foreground">{current ? (admin && current.id === defaultId ? 'Home sub-account' : current.owner || 'Sub-account') : 'Agency view'}</span>
         </span>
         {!fixed && <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
       </button>
@@ -551,14 +555,14 @@ function SwitcherPanel({ accounts, defaultId, current, section, admin, onClose }
   const all = accounts.filter(matches).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
 
   const card = (a: AccountRow, tools: boolean) => (
-    <div key={`${tools ? 'all' : 'recent'}-${a.id}`} className={cn('mx-3 mb-1.5 flex items-center gap-2 rounded-md border px-2.5 py-2 transition', a.id === current?.id ? 'border-primary/50 bg-primary-soft' : 'border-border hover:bg-muted')}>
+    <div key={`${tools ? 'all' : 'recent'}-${a.id}`} className={cn('mx-1.5 flex items-center gap-2 rounded-md border px-2 py-2 transition', a.id === current?.id ? 'border-foreground/25 bg-primary-soft' : 'border-transparent hover:bg-foreground/[0.06]')}>
       <Link href={`/genisys-os/${a.id}/${section}`} onClick={onClose} className="flex min-w-0 flex-1 items-center gap-2.5">
-        <Avatar name={a.name} size={26} />
+        <Avatar name={a.name} size={28} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[13px] font-medium text-foreground">{a.name}</span>
           <span className="block truncate text-[11.5px] text-muted-foreground">{a.owner || a.clientName || (a.ghlLocationId ? 'Imported from GoHighLevel' : 'Sub-account')}</span>
         </span>
-        {!!a.unread && <span className="rounded-full bg-destructive px-1.5 font-mono text-[10px] font-bold text-destructive-foreground">{a.unread}</span>}
+        {!!a.unread && <span className="grid h-[18px] min-w-[18px] place-items-center rounded-md bg-primary px-1 font-mono text-[10.5px] font-bold text-primary-foreground">{a.unread}</span>}
       </Link>
       {tools && admin && (
         <>
@@ -583,18 +587,16 @@ function SwitcherPanel({ accounts, defaultId, current, section, admin, onClose }
   )
 
   return (
-    <div className="absolute left-3 top-full z-50 mt-1.5 flex w-[min(330px,calc(100vw-24px))] flex-col overflow-hidden rounded-lg border border-border bg-popover shadow-pop">
+    <div className="absolute left-3 top-full z-50 mt-1.5 flex w-[min(330px,calc(100vw-24px))] flex-col overflow-hidden rounded-lg border border-foreground/20 bg-popover shadow-pop">
       <div className="p-3 pb-2">
-        <label className="flex h-9 items-center gap-2 rounded-md border border-primary/50 bg-surface px-2.5 text-[13px] text-muted-foreground">
+        <label className="gos-field flex h-9 items-center gap-2 rounded-md px-2.5 text-[13px] text-muted-foreground">
           <Search className="h-3.5 w-3.5 shrink-0" />
           <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search for a sub-account" className="w-full bg-transparent text-foreground outline-none placeholder:text-muted-foreground" />
         </label>
       </div>
       {current && admin && (
-        <Link href="/genisys-os/agency/dashboard" onClick={onClose} className="mx-3 mb-2 flex w-fit items-center gap-2 text-[12.5px] font-medium text-primary hover:underline">
-          <span className="grid h-5 w-5 place-items-center rounded-full bg-primary text-primary-foreground">
-            <Undo2 className="h-3 w-3" />
-          </span>
+        <Link href="/genisys-os/agency/dashboard" onClick={onClose} className="mx-1.5 mb-1.5 flex items-center gap-2.5 rounded-md px-2 py-2 text-[13px] font-medium text-foreground/80 transition hover:bg-foreground/[0.06] hover:text-foreground">
+          <Undo2 className="ml-1.5 mr-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} />
           Switch to Agency View
         </Link>
       )}
@@ -626,8 +628,8 @@ function QuickSearch({ base, roomy }: { base: string; roomy?: boolean }) {
     >
       <label
         className={cn(
-          'flex items-center gap-2 rounded-md border border-border bg-surface px-2.5 font-mono text-[12px] text-muted-foreground focus-within:border-primary/50',
-          roomy ? 'h-10' : 'h-8',
+          'gos-field flex items-center gap-2 rounded-md px-2.5 text-[13px] text-muted-foreground',
+          roomy ? 'h-11' : 'h-9',
         )}
       >
         <Search className="h-3.5 w-3.5 shrink-0" />
@@ -636,7 +638,7 @@ function QuickSearch({ base, roomy }: { base: string; roomy?: boolean }) {
           enterKeyHint="search"
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Search"
+          placeholder="Search contacts"
           className="w-full bg-transparent text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
         />
       </label>

@@ -56,7 +56,7 @@ function Settings() {
       href={`/genisys-os/${accountId}/settings?tab=${p.key}`}
       className={cn(
         'rounded-md px-2.5 py-1.5 text-[13px] transition',
-        page === p.key ? 'bg-foreground/[0.06] text-foreground' : 'text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground',
+        page === p.key ? 'gos-row-on font-medium text-foreground' : 'text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground',
       )}
     >
       {p.label}
@@ -162,7 +162,7 @@ function SettingsContent({ page, accountId, numbers }: { page: string; accountId
           kind="tag"
           title="Tags"
           emptyText="Tags from GoHighLevel show up here after the import. Tags added in Genisys OS live on the contacts."
-          columns={[{ label: 'Tag', render: (r) => <Badge color="blue">{r.name}</Badge> }]}
+          columns={[{ label: 'Tag', render: (r) => <Badge verbatim>{r.name}</Badge> }]}
         />
       )
     case 'companies':
@@ -438,7 +438,7 @@ function NumbersTab({ accountId, numbers }: { accountId: string; numbers: PhoneN
   return (
     <div className="flex flex-col gap-4">
       <Card className="flex flex-wrap items-center gap-4 px-5 py-4">
-        <span className="grid h-10 w-10 place-items-center rounded-full bg-primary-soft text-primary">
+        <span className="grid h-10 w-10 place-items-center rounded-md border border-border bg-background text-foreground/80">
           <Phone className="h-5 w-5" />
         </span>
         <div className="min-w-0 flex-1">

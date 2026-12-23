@@ -56,7 +56,7 @@ export default function HelpPage() {
         </p>
       )}
 
-      <label className="flex h-11 items-center gap-2.5 rounded-lg border border-border bg-surface px-3.5 text-[14px] text-muted-foreground focus-within:border-primary/50">
+      <label className="flex h-11 items-center gap-2.5 gos-field rounded-md px-3.5 text-[14px] text-muted-foreground">
         <Search className="h-4 w-4 shrink-0" />
         <input
           type="search"
@@ -111,7 +111,7 @@ function QuickStart({ base }: { base: string }) {
         {HELP_QUICK_START.map((s, i) => {
           const body = (
             <>
-              <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-primary-soft font-mono text-[11px] font-semibold text-primary">{i + 1}</span>
+              <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-primary-soft font-mono text-[11px] font-semibold text-primary">{i + 1}</span>
               <span className="min-w-0">
                 <span className="block text-[13.5px] font-medium text-foreground">{s.title}</span>
                 <span className="mt-0.5 block text-[12.5px] leading-snug text-muted-foreground">{s.text}</span>
@@ -238,7 +238,7 @@ function VideoCard({ video }: { video: HelpVideo }) {
   return (
     <div className="flex flex-col gap-2.5 border-b border-border-soft px-4 py-4 sm:px-5">
       <p className="flex items-center gap-2 text-[13.5px] font-medium text-foreground">
-        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground">
+        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground">
           <Play className="h-3 w-3 translate-x-px" fill="currentColor" />
         </span>
         <span className="min-w-0 flex-1">Watch: {video.title}</span>
@@ -271,7 +271,7 @@ function Block({ block }: { block: HelpBlock }) {
       <ol className="flex flex-col gap-1.5">
         {block.steps.map((s, i) => (
           <li key={i} className="flex gap-2.5">
-            <span className="mt-[1px] grid h-5 w-5 shrink-0 place-items-center rounded-full bg-muted font-mono text-[10.5px] font-semibold text-muted-foreground">{i + 1}</span>
+            <span className="mt-[1px] grid h-5 w-5 shrink-0 place-items-center rounded-md bg-muted font-mono text-[10.5px] font-semibold text-muted-foreground">{i + 1}</span>
             <span className="min-w-0">
               <Inline text={s} />
             </span>
@@ -306,7 +306,7 @@ function Block({ block }: { block: HelpBlock }) {
   }
   if ('warn' in block) {
     return (
-      <p className="flex gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-[13px]">
+      <p className="flex gap-2 gos-note border-l-warning px-3 py-2 text-[13px]">
         <TriangleAlert className="mt-[3px] h-3.5 w-3.5 shrink-0 text-warning" />
         <span>
           <Inline text={block.warn} />

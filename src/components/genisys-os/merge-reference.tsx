@@ -78,7 +78,7 @@ function FieldCard({ f, merge, account, picking, copied, onTake }: { f: MergeFie
   const value = renderTemplate(fillToday(token), merge)
   const hlOnly = !f.ghl.length && !f.ghlNot?.length
   return (
-    <div className="rounded-lg border border-border bg-card p-3.5">
+    <div className="gos-slab rounded-md border border-border p-3.5">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="text-[13.5px] font-semibold text-foreground">{f.label}</p>
@@ -169,7 +169,7 @@ function NavItem({ on, label, count, onClick }: { on: boolean; label: string; co
       onClick={onClick}
       className={cn(
         'flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-[13px] transition',
-        on ? 'bg-foreground/[0.06] text-foreground' : 'text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground',
+        on ? 'gos-row-on font-medium text-foreground' : 'text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground',
       )}
     >
       <span>{label}</span>

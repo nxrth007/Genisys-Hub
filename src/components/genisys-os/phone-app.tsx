@@ -188,7 +188,7 @@ export function InstallHint() {
 
   if (!showing) return null
   return (
-    <div className="mx-3 mt-3 flex items-start gap-3 rounded-xl border border-border bg-card px-3.5 py-3 md:hidden">
+    <div className="gos-slab mx-3 mt-3 flex items-start gap-3 rounded-xl border border-border px-3.5 py-3 md:hidden">
       {/* eslint-disable-next-line @next/next/no-img-element -- a fixed 40px icon from public/ */}
       <img src="/icons/genisys-os-192.png" alt="" width={40} height={40} className="h-10 w-10 shrink-0 rounded-[10px]" />
       <div className="min-w-0 flex-1">

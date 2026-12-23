@@ -5,9 +5,9 @@ import { Loader2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 /**
- * Genisys OS's UI kit, in the Hub's own look (Obsidian/Graphite tokens:
- * hairline borders, mono labels, one ice-blue accent). GoHighLevel sets the
- * structure of the pages; the Hub sets how they look.
+ * Genisys OS's UI kit. The look is the entrance screen's (black, white and
+ * grey, square milled edges): its rules and the .gos-* classes are in
+ * src/app/genisys-os/os.css. GoHighLevel sets the structure of the pages.
  */
 
 /** fetch → JSON, throwing the API's error message. */
@@ -38,13 +38,14 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       ref={ref}
       disabled={disabled || loading}
       className={cn(
-        'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium transition disabled:cursor-not-allowed disabled:opacity-50',
-        size === 'sm' ? 'h-8 px-3 text-[12.5px]' : 'h-9 px-3.5 text-[13px]',
-        variant === 'primary' && 'bg-primary text-primary-foreground hover:bg-primary/90',
-        variant === 'secondary' && 'border border-border bg-surface text-foreground hover:bg-muted',
-        variant === 'ghost' && 'text-muted-foreground hover:bg-muted hover:text-foreground',
-        variant === 'danger' && 'bg-destructive text-destructive-foreground hover:bg-destructive/90',
-        variant === 'success' && 'bg-success text-success-foreground hover:bg-success/90',
+        'gos-btn inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium disabled:cursor-not-allowed disabled:opacity-50',
+        size === 'sm' ? 'h-8 px-3 text-[12.5px]' : 'h-9 px-4 text-[13px]',
+        variant === 'primary' && 'gos-btn-primary',
+        variant === 'secondary' && 'gos-btn-steel text-foreground',
+        variant === 'ghost' && 'text-muted-foreground hover:bg-foreground/[0.07] hover:text-foreground',
+        // Outlined until you're on it: the filled block is the white one's.
+        variant === 'danger' && 'border border-destructive/50 bg-destructive/10 text-destructive hover:border-destructive hover:bg-destructive hover:text-destructive-foreground',
+        variant === 'success' && 'border border-success/50 bg-success/10 text-success hover:border-success hover:bg-success hover:text-success-foreground',
         className,
       )}
       {...rest}
@@ -57,19 +58,18 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
 
 export function Card({ className, children, ...rest }: React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn('rounded-xl border border-border bg-card', className)} {...rest}>
+    <div className={cn('gos-slab rounded-xl border border-border', className)} {...rest}>
       {children}
     </div>
   )
 }
 
-const field =
-  'w-full rounded-md border border-border bg-surface px-3 text-[13px] text-foreground outline-none transition placeholder:text-muted-foreground/60 focus:border-primary/50 focus:ring-2 focus:ring-primary/15 disabled:opacity-60'
+const field = 'gos-field w-full rounded-md px-3 text-[13px] text-foreground outline-none placeholder:text-muted-foreground/60 disabled:opacity-60'
 
 export function Label({ children, hint }: { children: ReactNode; hint?: ReactNode }) {
   return (
     <span className="flex flex-col gap-0.5">
-      <span className="eyebrow text-muted-foreground">{children}</span>
+      <span className="text-[12.5px] font-medium text-foreground/75">{children}</span>
       {hint && <span className="text-[12px] font-normal text-muted-foreground/80">{hint}</span>}
     </span>
   )
@@ -100,21 +100,42 @@ export function Field({ label, hint, children, className }: { label: ReactNode; 
   )
 }
 
+/** The pip's colour: the state. Blue and purple are plain white (in progress, or just a kind of thing). */
 const BADGE = {
-  gray: 'bg-muted text-muted-foreground',
-  blue: 'chip-blue',
-  green: 'chip-mint',
-  amber: 'chip-amber',
-  red: 'chip-pink',
-  purple: 'chip-violet',
+  gray: 'text-foreground/35',
+  blue: 'text-foreground',
+  green: 'text-success',
+  amber: 'text-warning',
+  red: 'text-destructive',
+  purple: 'text-foreground',
 }
 
-/** The Hub's chip: mono, uppercase, squared. */
-export function Badge({ color = 'gray', children, className, dot }: { color?: keyof typeof BADGE; children: ReactNode; className?: string; dot?: boolean }) {
+/** A steel tag. A state (green, amber, red) shows as a pip, never as a fill; `dot` gives the others one too. */
+export function Badge({
+  color = 'gray',
+  children,
+  className,
+  dot = color === 'green' || color === 'amber' || color === 'red',
+  verbatim,
+}: {
+  color?: keyof typeof BADGE
+  children: ReactNode
+  className?: string
+  dot?: boolean
+  /** Someone's own words (a contact's tag): shown exactly as they typed them. */
+  verbatim?: boolean
+}) {
   return (
-    <span className={cn('eyebrow inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1', BADGE[color], className)}>
-      {dot && <span className="h-1.5 w-1.5 rounded-full bg-current" />}
-      {children}
+    <span
+      className={cn(
+        'inline-flex items-center gap-2 whitespace-nowrap rounded-md border border-border bg-foreground/[0.045] px-2 py-[3px] text-[11.5px] font-medium leading-none',
+        color === 'gray' ? 'text-muted-foreground' : 'text-foreground/90',
+        className,
+      )}
+    >
+      {dot && <span className={cn('gos-pip', BADGE[color])} />}
+      {/* Statuses come through as the database writes them ("won", "draft"). */}
+      <span className={cn('inline-block py-px', !verbatim && 'first-letter:uppercase')}>{children}</span>
     </span>
   )
 }
@@ -123,8 +144,8 @@ export function PageHeader({ title, description, actions }: { title: ReactNode; 
   return (
     <div className="flex flex-wrap items-start justify-between gap-3 sm:gap-4">
       <div className="min-w-0">
-        <h1 className="text-[20px] font-semibold tracking-tight text-foreground sm:text-[24px]">{title}</h1>
-        {description && <p className="mt-1 text-[13px] text-muted-foreground">{description}</p>}
+        <h1 className="gos-title text-[25px] sm:text-[32px]">{title}</h1>
+        {description && <p className="mt-1.5 max-w-3xl text-[13.5px] leading-relaxed text-muted-foreground">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -159,21 +180,21 @@ export function Modal({
   // and on a touch screen it fits above the keyboard (gos-fit, globals.css). Wider: the centred dialog.
   return (
     <div
-      className="gos-fit fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-black/70 backdrop-blur-sm sm:items-start sm:p-4 sm:pt-[8vh]"
+      className="gos-fit fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-black/75 backdrop-blur-[6px] sm:items-start sm:p-4 sm:pt-[8vh]"
       onMouseDown={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         className={cn(
-          'flex max-h-[94%] w-full flex-col rounded-t-2xl border border-b-0 border-border bg-popover shadow-pop sm:block sm:max-h-none sm:rounded-xl sm:border-b',
+          'gos-dialog gos-slab gos-brackets flex max-h-[94%] w-full flex-col border border-b-0 border-foreground/20 shadow-pop sm:block sm:max-h-none sm:border-b',
           width,
         )}
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="flex shrink-0 items-start justify-between gap-4 px-5 pt-4">
           <div className="min-w-0">
-            <h2 className="text-[16px] font-semibold text-foreground">{title}</h2>
+            <h2 className="text-[17px] font-semibold tracking-tight text-foreground">{title}</h2>
             {description && <p className="mt-1 text-[13px] text-muted-foreground">{description}</p>}
           </div>
           <button type="button" onClick={onClose} className="-mr-1.5 grid h-9 w-9 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground sm:mr-0 sm:h-8 sm:w-8" aria-label="Close">
@@ -199,7 +220,7 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { key:
           type="button"
           onClick={() => onChange(t.key)}
           className={cn(
-            '-mb-px border-b-2 px-3 pb-2.5 pt-1 text-[13px] font-medium transition',
+            '-mb-px shrink-0 border-b-2 px-3 pb-2.5 pt-1 text-[13px] font-medium transition',
             value === t.key ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
           )}
         >
@@ -219,9 +240,9 @@ export function Toggle({ checked, onChange, disabled, label }: { checked: boolea
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={cn('relative h-5 w-9 shrink-0 rounded-full border transition disabled:opacity-50', checked ? 'border-primary bg-primary' : 'border-border bg-muted')}
+      className={cn('relative h-5 w-9 shrink-0 rounded-md border transition disabled:opacity-50', checked ? 'border-primary bg-primary' : 'border-foreground/20 bg-background')}
     >
-      <span className={cn('absolute top-0.5 h-3.5 w-3.5 rounded-full transition-all', checked ? 'left-[18px] bg-primary-foreground' : 'left-0.5 bg-muted-foreground')} />
+      <span className={cn('absolute top-0.5 h-3.5 w-3.5 rounded-[1px] transition-all', checked ? 'left-[18px] bg-primary-foreground' : 'left-0.5 bg-muted-foreground/80')} />
     </button>
   )
 }
@@ -229,8 +250,8 @@ export function Toggle({ checked, onChange, disabled, label }: { checked: boolea
 export function Empty({ icon, title, children, action }: { icon?: ReactNode; title: ReactNode; children?: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex flex-col items-center justify-center gap-3 px-6 py-14 text-center">
-      {icon && <div className="grid h-11 w-11 place-items-center rounded-full border border-border bg-surface text-muted-foreground">{icon}</div>}
-      <p className="text-[15px] font-semibold text-foreground">{title}</p>
+      {icon && <div className="gos-brackets mb-1 grid h-12 w-12 place-items-center border border-border bg-background text-foreground/80">{icon}</div>}
+      <p className="text-[16px] font-semibold tracking-tight text-foreground">{title}</p>
       {children && <div className="max-w-md text-[13px] text-muted-foreground">{children}</div>}
       {action}
     </div>
@@ -243,10 +264,18 @@ export function Spinner({ className }: { className?: string }) {
 
 export function ErrorNote({ error }: { error: unknown }) {
   if (!error) return null
-  return <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">{error instanceof Error ? error.message : String(error)}</p>
+  return <p className="border border-l-2 border-border border-l-destructive bg-destructive/[0.07] px-3 py-2 text-[13px] text-destructive">{error instanceof Error ? error.message : String(error)}</p>
 }
 
-const AVATAR = ['bg-primary/80', 'bg-success/80', 'bg-warning/80', 'bg-destructive/70', 'bg-cyan-500/80', 'bg-pink-500/70', 'bg-violet-500/70', 'bg-foreground/60']
+/** Greys, dark to light, each a small slab: [top, foot, initials]. None is white: that's the primary button's. */
+const AVATAR = [
+  ['#292929', '#1a1a1a', '#dedede'],
+  ['#373737', '#252525', '#ebebeb'],
+  ['#484848', '#333333', '#f4f4f4'],
+  ['#5c5c5c', '#434343', '#ffffff'],
+  ['#8a8a8a', '#6c6c6c', '#0a0a0a'],
+  ['#a9a9a9', '#878787', '#0a0a0a'],
+]
 
 export function Avatar({ name, size = 36 }: { name: string; size?: number }) {
   const initials =
@@ -258,10 +287,11 @@ export function Avatar({ name, size = 36 }: { name: string; size?: number }) {
       .join('') || '?'
   let h = 0
   for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0
+  const [top, foot, ink] = AVATAR[h % AVATAR.length]
   return (
     <span
-      className={cn('grid shrink-0 place-items-center rounded-full font-mono font-semibold text-background', AVATAR[h % AVATAR.length])}
-      style={{ width: size, height: size, fontSize: size * 0.36 }}
+      className="grid shrink-0 place-items-center rounded-md font-semibold tracking-tight"
+      style={{ width: size, height: size, fontSize: size * 0.37, color: ink, background: `linear-gradient(160deg, ${top}, ${foot})`, boxShadow: 'inset 0 1px 0 rgb(255 255 255 / 0.14), inset 0 0 0 1px rgb(255 255 255 / 0.07)' }}
     >
       {/^\+?\d/.test(initials) ? '#' : initials}
     </span>
@@ -287,7 +317,7 @@ export function copyText(text: string) {
   void navigator.clipboard?.writeText(text)
 }
 
-/** A table in the Hub's style: hairline rows, mono header labels. */
+/** A quiet table: hairline rows; the one under the pointer lights along its left edge (os.css). */
 export function Table({ head, children, className }: { head: ReactNode[]; children: ReactNode; className?: string }) {
   return (
     <div className={cn('overflow-x-auto', className)}>
@@ -295,7 +325,7 @@ export function Table({ head, children, className }: { head: ReactNode[]; childr
         <thead>
           <tr className="border-b border-border">
             {head.map((h, i) => (
-              <th key={i} className="eyebrow whitespace-nowrap px-4 py-2.5 font-medium text-muted-foreground">
+              <th key={i} className="whitespace-nowrap px-4 py-3 text-[12px] font-medium text-muted-foreground">
                 {h}
               </th>
             ))}

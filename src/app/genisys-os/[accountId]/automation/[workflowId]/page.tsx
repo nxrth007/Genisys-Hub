@@ -221,15 +221,16 @@ export default function WorkflowBuilderPage() {
         <input
           value={draft.name}
           onChange={(e) => update({ name: e.target.value })}
-          className="min-w-[220px] rounded-md border border-transparent px-2 py-1 text-[16px] font-semibold text-foreground outline-none hover:border-border focus:border-primary/50"
+          style={{ fieldSizing: 'content' } as React.CSSProperties}
+          className="min-w-[220px] max-w-[420px] rounded-md border border-transparent px-2 py-1 text-[16px] font-semibold text-foreground outline-none hover:border-border focus:border-primary/50"
         />
-        <div className="ml-2 flex gap-1 rounded-lg bg-muted p-1">
+        <div className="ml-2 flex rounded-md border border-border p-0.5">
           {(['builder', 'logs', 'settings'] as const).map((t) => (
             <button
               key={t}
               type="button"
               onClick={() => setTab(t)}
-              className={cn('rounded-md px-3 py-1.5 text-[13px] font-semibold transition', tab === t ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+              className={cn('rounded-md px-3 py-1 text-[12.5px] font-medium transition', tab === t ? 'bg-foreground/[0.12] text-foreground' : 'text-muted-foreground hover:text-foreground')}
             >
               {t === 'builder' ? 'Builder' : t === 'logs' ? 'Execution Logs' : 'Settings'}
             </button>
@@ -248,7 +249,7 @@ export default function WorkflowBuilderPage() {
           </Button>
         </div>
       </div>
-      {save.error && <div className="border-b border-destructive/30 bg-destructive/10 px-5 py-2 text-[13px] text-destructive">{(save.error as Error).message}</div>}
+      {save.error && <div className="border-b border-l-2 border-border border-l-destructive px-5 py-2 text-[13px] text-destructive">{(save.error as Error).message}</div>}
 
       {tab === 'builder' && (
         <div className="flex min-h-0 flex-1">
@@ -262,15 +263,15 @@ export default function WorkflowBuilderPage() {
                         type="button"
                         onClick={() => setDrawer({ kind: 'trigger', index: i })}
                         className={cn(
-                          'w-[300px] rounded-xl border-2 bg-card px-4 py-3 text-left shadow-sm transition',
-                          drawer?.kind === 'trigger' && drawer.index === i ? 'border-warning' : 'border-warning/40 hover:border-warning',
+                          'gos-node w-[300px] rounded-md border px-4 py-3 text-left transition',
+                          drawer?.kind === 'trigger' && drawer.index === i ? 'gos-node-on' : 'border-foreground/45 hover:border-foreground',
                           (t.active === false || t.type === 'ghl') && 'opacity-60',
                         )}
                       >
                         <span className="flex items-center gap-3">
                           <Tile look={TRIGGER_LOOK} />
                           <span className="min-w-0 flex-1">
-                            <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-warning">
+                            <span className="eyebrow flex items-center gap-1.5 text-foreground/60">
                               Trigger
                               {t.active === false && <span className="rounded bg-muted px-1.5 text-[10px] text-muted-foreground">Off</span>}
                               {t.type === 'ghl' && <span className="rounded bg-muted px-1.5 text-[10px] text-muted-foreground">GHL only</span>}
@@ -289,8 +290,8 @@ export default function WorkflowBuilderPage() {
                       type="button"
                       onClick={() => setDrawer({ kind: 'trigger', index: triggers.length })}
                       className={cn(
-                        'flex h-full w-[220px] items-center justify-center gap-2 rounded-xl border-2 border-dashed bg-card/60 text-[13.5px] font-semibold transition hover:border-warning hover:text-foreground',
-                        drawer?.kind === 'trigger' && drawer.index === triggers.length ? 'border-warning text-foreground' : 'border-border text-muted-foreground',
+                        'flex h-full w-[220px] items-center justify-center gap-2 rounded-md border border-dashed bg-background/60 text-[13px] font-medium transition hover:border-foreground hover:text-foreground',
+                        drawer?.kind === 'trigger' && drawer.index === triggers.length ? 'border-foreground text-foreground' : 'border-border text-muted-foreground',
                       )}
                     >
                       <Plus className="h-4 w-4" /> Add New Trigger
@@ -300,7 +301,7 @@ export default function WorkflowBuilderPage() {
                 <Connector onAdd={() => ctx.add({ kind: 'start' })} />
                 <ChainView chain={tree.chain} ctx={ctx} />
                 {tree.loose.length > 0 && (
-                  <div className="mt-16 flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border p-6">
+                  <div className="mt-16 flex flex-col items-center gap-3 rounded-md border border-dashed border-border p-6">
                     <p className="text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">Not connected: nothing leads here</p>
                     {tree.loose.map((s) => (
                       <NodeCard key={s.id} s={s} ctx={ctx} />
@@ -388,14 +389,14 @@ export default function WorkflowBuilderPage() {
           <Field label="Folder" hint="Folders inside folders: separate with “/”, e.g. Genisys Outreach Pipeline/Contractors.">
             <Input value={draft.folder ?? ''} onChange={(e) => update({ folder: e.target.value })} placeholder="Incoming Lead Workflows" />
           </Field>
-          <label className="flex items-center justify-between gap-4 rounded-xl border border-border bg-card p-4">
+          <label className="flex items-center justify-between gap-4 gos-slab rounded-md border border-border p-4">
             <span>
               <span className="block text-[14px] font-semibold text-foreground">Allow re-entry</span>
               <span className="block text-[13px] text-muted-foreground">A contact can go through this workflow again each time the trigger happens (the same trigger within a minute is ignored).</span>
             </span>
             <Toggle checked={draft.allowReentry} onChange={(v) => update({ allowReentry: v })} label="Allow re-entry" />
           </label>
-          <label className="flex items-center justify-between gap-4 rounded-xl border border-border bg-card p-4">
+          <label className="flex items-center justify-between gap-4 gos-slab rounded-md border border-border p-4">
             <span>
               <span className="block text-[14px] font-semibold text-foreground">Stop on response</span>
               <span className="block text-[13px] text-muted-foreground">When the contact texts back, they leave this workflow.</span>
@@ -454,7 +455,7 @@ function triggerDetail(t: HlTrigger, forms: { id: string; name: string }[], pipe
 function Tile({ look }: { look: { icon: React.ComponentType<{ className?: string }>; bg: string; fg: string } }) {
   const Icon = look.icon
   return (
-    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg" style={{ background: look.bg, color: look.fg }}>
+    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md border border-border" style={{ background: look.bg, color: look.fg }}>
       <Icon className="h-5 w-5" />
     </span>
   )
@@ -464,7 +465,7 @@ function Connector({ onAdd }: { onAdd: () => void }) {
   return (
     <div className="flex flex-col items-center">
       <span className="h-5 w-px bg-border" />
-      <button type="button" onClick={onAdd} className="grid h-7 w-7 place-items-center rounded-full border border-border bg-card text-muted-foreground shadow-sm transition hover:border-primary hover:bg-primary hover:text-primary-foreground" title="Add action">
+      <button type="button" onClick={onAdd} className="grid h-7 w-7 place-items-center rounded-md border border-border bg-card text-muted-foreground shadow-sm transition hover:border-primary hover:bg-primary hover:text-primary-foreground" title="Add action">
         <Plus className="h-4 w-4" />
       </button>
       <span className="h-5 w-px bg-border" />
@@ -482,8 +483,8 @@ function NodeCard({ s, ctx }: { s: HlStep; ctx: Ctx }) {
       onKeyDown={(e) => e.key === 'Enter' && ctx.open(s.id)}
       title={STEPS.find((x) => x.type === s.type)?.label}
       className={cn(
-        'group relative w-[300px] cursor-pointer rounded-xl border bg-card px-4 py-3 shadow-sm transition hover:border-primary/50',
-        ctx.selected === s.id ? 'border-primary ring-2 ring-primary/20' : s.type === 'ghl' ? 'border-dashed border-warning/60' : 'border-border',
+        'gos-node group relative w-[300px] cursor-pointer rounded-md border px-4 py-3 transition hover:border-foreground/60',
+        ctx.selected === s.id ? 'gos-node-on' : s.type === 'ghl' ? 'border-dashed border-warning/60' : 'border-border',
       )}
     >
       <span className="flex items-center gap-3">
@@ -499,7 +500,7 @@ function NodeCard({ s, ctx }: { s: HlStep; ctx: Ctx }) {
           e.stopPropagation()
           ctx.remove(s.id)
         }}
-        className="absolute -right-2.5 -top-2.5 hidden h-6 w-6 place-items-center rounded-full border border-border bg-card text-muted-foreground/70 shadow-sm hover:text-destructive group-hover:grid"
+        className="absolute -right-2.5 -top-2.5 hidden h-6 w-6 place-items-center rounded-md border border-border bg-card text-muted-foreground shadow-sm hover:text-destructive group-hover:grid"
         title="Delete action"
       >
         <Trash2 className="h-3 w-3" />
@@ -508,7 +509,7 @@ function NodeCard({ s, ctx }: { s: HlStep; ctx: Ctx }) {
   )
 }
 
-const End = () => <span className="rounded-full border border-border bg-card px-4 py-1 text-[12px] font-bold tracking-wide text-foreground/90">END</span>
+const End = () => <span className="rounded-md border border-border bg-card px-4 py-1 font-mono text-[11px] font-semibold tracking-[0.18em] text-foreground/80">END</span>
 
 /** One path down the tree: its actions, then END, its branches, or where it jumps to. */
 function ChainView({ chain, ctx }: { chain: FlowChain; ctx: Ctx }) {
@@ -522,7 +523,7 @@ function ChainView({ chain, ctx }: { chain: FlowChain; ctx: Ctx }) {
           ) : n.jump !== undefined ? (
             <div className="flex flex-col items-center">
               <span className="h-5 border-l border-dashed border-border" />
-              <span className="flex max-w-[300px] items-center gap-1.5 truncate rounded-full border border-border bg-card px-3 py-1 text-[12px] font-semibold text-foreground/90">
+              <span className="flex max-w-[300px] items-center gap-1.5 truncate rounded-md border border-border bg-card px-3 py-1 text-[12px] font-semibold text-foreground/90">
                 <CornerUpLeft className="h-3.5 w-3.5 shrink-0" /> {n.jump ? `Goes to “${ctx.name(n.jump)}”` : 'Go to: pick a step'}
               </span>
             </div>
@@ -531,7 +532,7 @@ function ChainView({ chain, ctx }: { chain: FlowChain; ctx: Ctx }) {
           )}
         </Fragment>
       ))}
-      {chain.joins && <span className="rounded-full border border-dashed border-border bg-card px-3 py-1 text-[12px] font-semibold text-muted-foreground">Carries on at “{ctx.name(chain.joins)}”</span>}
+      {chain.joins && <span className="rounded-md border border-dashed border-border bg-card px-3 py-1 text-[12px] font-semibold text-muted-foreground">Carries on at “{ctx.name(chain.joins)}”</span>}
       {chain.end && <End />}
     </>
   )
@@ -555,7 +556,7 @@ function Arms({ step, arms, ctx }: { step: HlStep; arms: FlowArm[]; ctx: Ctx }) 
           <div key={a.key} className="relative flex flex-col items-center px-6">
             {arms.length > 1 && <span className={cn('absolute top-0 h-px bg-border', i === 0 ? 'left-1/2 right-0' : i === arms.length - 1 ? 'left-0 right-1/2' : 'inset-x-0')} />}
             <span className="h-5 w-px bg-border" />
-            <span className="flex max-w-[280px] flex-col items-center rounded-xl border border-border bg-card px-3 py-1.5 text-center shadow-sm">
+            <span className="flex max-w-[280px] flex-col items-center gos-slab rounded-md border border-border px-3 py-1.5 text-center shadow-sm">
               <span className="max-w-full truncate text-[12px] font-semibold text-foreground/90">
                 {a.label}
                 {a.percent !== undefined && ` · ${a.percent}%`}
@@ -578,7 +579,7 @@ function ActionPicker({ onPick, emailLive }: { onPick: (t: HlStepType) => void; 
   const shown = STEPS.filter((s) => s.pick !== false && (s.needs !== 'email' || emailLive) && s.label.toLowerCase().includes(q.trim().toLowerCase()))
   return (
     <div className="flex flex-col gap-4">
-      <label className="flex h-10 items-center gap-2 rounded-lg border border-border px-3 text-muted-foreground/70 focus-within:border-primary/50">
+      <label className="flex h-10 items-center gap-2 gos-field rounded-md px-3 text-muted-foreground/70">
         <Search className="h-4 w-4" />
         <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search actions" className="w-full bg-transparent text-[14px] text-foreground outline-none" />
       </label>
@@ -608,7 +609,7 @@ function Logs({ runs, steps }: { runs: Run[]; steps: HlStep[] }) {
   if (!runs.length) return <p className="px-6 py-16 text-center text-[14px] text-muted-foreground">Nobody has gone through this workflow yet.</p>
   return (
     <div className="mx-auto w-full max-w-5xl px-6 py-6">
-      <div className="overflow-hidden rounded-xl border border-border bg-card">
+      <div className="overflow-hidden gos-slab rounded-md border border-border">
         {runs.map((r) => (
           <div key={r.id} className="border-b border-border last:border-0">
             <button type="button" onClick={() => setOpen(open === r.id ? null : r.id)} className="flex w-full items-center gap-4 px-5 py-3 text-left hover:bg-muted/50">
@@ -628,7 +629,7 @@ function Logs({ runs, steps }: { runs: Run[]; steps: HlStep[] }) {
               <ol className="flex flex-col gap-1.5 bg-surface-muted px-5 py-3">
                 {r.log.map((l, i) => (
                   <li key={i} className="flex gap-3 text-[13px]">
-                    <span className={cn('mt-1.5 h-2 w-2 shrink-0 rounded-full', l.ok ? 'bg-success' : 'bg-destructive')} />
+                    <span className={cn('mt-1.5 h-1.5 w-1.5 shrink-0', l.ok ? 'bg-success' : 'bg-destructive')} />
                     <span className="w-36 shrink-0 text-muted-foreground">{fmtDateTime(l.at)}</span>
                     <span className="w-44 shrink-0 font-medium text-foreground/90">{steps[l.step]?.name || STEPS.find((s) => s.type === l.type)?.label || l.type}</span>
                     <span className={l.ok ? 'text-muted-foreground' : 'text-destructive'}>{l.detail}</span>
@@ -662,7 +663,7 @@ function TestModal({ accountId, workflowId, onClose, onDone }: { accountId: stri
           <ol className="flex flex-col gap-1.5">
             {run.data.run.log.map((l, i) => (
               <li key={i} className="flex gap-2 text-[13px]">
-                <span className={cn('mt-1.5 h-2 w-2 shrink-0 rounded-full', l.ok ? 'bg-success' : 'bg-destructive')} />
+                <span className={cn('mt-1.5 h-1.5 w-1.5 shrink-0', l.ok ? 'bg-success' : 'bg-destructive')} />
                 <span className={l.ok ? 'text-foreground/90' : 'text-destructive'}>{l.detail}</span>
               </li>
             ))}

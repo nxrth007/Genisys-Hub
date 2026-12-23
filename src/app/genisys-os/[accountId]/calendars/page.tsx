@@ -48,7 +48,7 @@ function AppointmentList({ accountId }: { accountId: string }) {
         actions={
           <div className="flex rounded-md border border-border p-0.5">
             {(['upcoming', 'past'] as const).map((w) => (
-              <button key={w} type="button" onClick={() => setWhen(w)} className={cn('rounded px-3 py-1 font-mono text-[12px] capitalize', when === w ? 'bg-muted text-foreground' : 'text-muted-foreground')}>
+              <button key={w} type="button" onClick={() => setWhen(w)} className={cn('rounded-md px-3 py-1 text-[12.5px] font-medium capitalize transition', when === w ? 'bg-foreground/[0.12] text-foreground' : 'text-muted-foreground hover:text-foreground')}>
                 {w}
               </button>
             ))}

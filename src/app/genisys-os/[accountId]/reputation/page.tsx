@@ -78,11 +78,11 @@ function Reputation() {
       <div className="grid gap-3 md:grid-cols-3">
         <Card className="p-4">
           <p className="eyebrow text-muted-foreground">Requests sent (12 months)</p>
-          <p className="mt-2 text-[26px] font-semibold tabular-nums">{runs.filter((r) => r.status === 'done').length}</p>
+          <p className="gos-figure mt-2.5 text-[34px]">{runs.filter((r) => r.status === 'done').length}</p>
         </Card>
         <Card className="p-4">
           <p className="eyebrow text-muted-foreground">Scheduled</p>
-          <p className="mt-2 text-[26px] font-semibold tabular-nums">{runs.filter((r) => r.status === 'waiting').length}</p>
+          <p className="gos-figure mt-2.5 text-[34px]">{runs.filter((r) => r.status === 'waiting').length}</p>
         </Card>
         <Card className="p-4">
           <p className="eyebrow text-muted-foreground">Review workflow</p>

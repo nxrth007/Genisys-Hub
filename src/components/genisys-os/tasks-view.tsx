@@ -45,7 +45,7 @@ export function TasksView({ accountId }: { accountId: string }) {
           <>
             <div className="flex rounded-md border border-border p-0.5">
               {(['open', 'done', 'all'] as const).map((s) => (
-                <button key={s} type="button" onClick={() => setStatus(s)} className={cn('rounded px-3 py-1 font-mono text-[12px] capitalize', status === s ? 'bg-muted text-foreground' : 'text-muted-foreground')}>
+                <button key={s} type="button" onClick={() => setStatus(s)} className={cn('rounded-md px-3 py-1 text-[12.5px] font-medium transition', status === s ? 'bg-foreground/[0.12] text-foreground' : 'text-muted-foreground hover:text-foreground')}>
                   {s === 'open' ? 'Pending' : s === 'done' ? 'Completed' : 'All'}
                 </button>
               ))}

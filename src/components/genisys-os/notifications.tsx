@@ -167,10 +167,10 @@ export function NotifySwitch({ accountId, accountName, staff, roomy }: { account
           : 'New texts, leads and missed calls on this device.')
   const Icon = p.state === 'on' ? Bell : BellOff
   return (
-    <div className={cn('flex items-center gap-2.5 rounded-md px-2.5', roomy ? 'py-2' : 'py-1.5')}>
-      <Icon className={cn('h-[15px] w-[15px] shrink-0', p.state === 'on' ? 'text-primary' : 'text-muted-foreground')} strokeWidth={1.75} />
+    <div className={cn('flex items-center gap-3 rounded-md px-2.5', roomy ? 'py-2' : 'py-1.5')}>
+      <Icon className={cn('h-4 w-4 shrink-0', p.state === 'on' ? 'text-primary' : 'text-muted-foreground')} strokeWidth={1.75} />
       <span className="min-w-0 flex-1">
-        <span className={cn('block truncate font-mono text-foreground/80', roomy ? 'text-[14px]' : 'text-[12.5px]')}>{label}</span>
+        <span className={cn('block truncate font-medium text-foreground/80', roomy ? 'text-[15px]' : 'text-[13px]')}>{label}</span>
         <span className={cn('block leading-snug', p.error ? 'text-destructive' : 'text-muted-foreground', roomy ? 'text-[12px]' : 'text-[11px]')}>{hint}</span>
       </span>
       {(p.state === 'on' || p.state === 'off') && <Toggle checked={p.state === 'on'} disabled={p.busy} onChange={(v) => void (v ? p.turnOn() : p.turnOff())} label={label} />}
@@ -212,8 +212,8 @@ export function NotifyCard({ accountId, staff }: { accountId: string; staff: boo
     window.dispatchEvent(new Event(DISMISSED))
   }
   return (
-    <div className="mx-3 mt-3 flex items-start gap-3 rounded-xl border border-border bg-card px-3.5 py-3 md:hidden">
-      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[10px] bg-primary-soft text-primary">
+    <div className="gos-slab mx-3 mt-3 flex items-start gap-3 rounded-xl border border-border px-3.5 py-3 md:hidden">
+      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md border border-border bg-background text-foreground">
         <BellRing className="h-5 w-5" />
       </span>
       <div className="min-w-0 flex-1">

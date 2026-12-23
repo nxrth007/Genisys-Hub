@@ -1,0 +1,471 @@
+/*
+ * Genisys OS's own look: the entrance screen (enter-splash.module.css) carried
+ * through every page behind it. Black, white and grey; square, milled edges;
+ * the splash's heavy gradient type for titles and figures; its corner brackets
+ * on the pieces that matter; its white fire on the Dashboard.
+ *
+ * Rules of the house, so new screens match:
+ * - One white block per screen: the primary button (and the texts you sent).
+ *   Everything else is a dark slab.
+ * - Colour only ever means a state (live, waiting, failed), and only as a pip,
+ *   an icon or a line of text. Never decoration, never a filled block.
+ * - Mono capitals (.eyebrow) label a panel or the top bar. Sentences, form
+ *   labels, table heads and the menu are Geist.
+ * - Brackets (.gos-brackets) go on one thing at a time: a dialog, the
+ *   Dashboard's results, the icon on an empty page.
+ *
+ * Everything hangs off .gos-app (shell.tsx), so the Hub's palettes and the
+ * /hl pages on client websites are untouched, and Genisys OS looks the same
+ * whichever palette the Hub is on.
+ */
+
+/* Tailwind's order, said again: .gos-* sits under the utilities whichever stylesheet loads first. */
+@layer theme, base, components, utilities;
+
+.gos-app {
+  color-scheme: dark;
+  accent-color: #f4f4f4;
+
+  /* Every rounded-* step is the same 2px in here (globals.css, --radius-step). */
+  --radius: 2px;
+  --radius-step: 0px;
+
+  /* Black, then each layer barely lifted off it */
+  --background: #060606;
+  --sidebar: #0a0a0a;
+  --surface: #131313;
+  --surface-muted: #0a0a0a;
+  --card: #0e0e0e;
+  --popover: #101010;
+  --secondary: #1a1a1a;
+  --muted: #1b1b1b;
+  --accent: #212121;
+  --sidebar-accent: #1b1b1b;
+
+  --foreground: #f4f4f4;
+  --card-foreground: #f4f4f4;
+  --popover-foreground: #f4f4f4;
+  --secondary-foreground: #f4f4f4;
+  --accent-foreground: #f4f4f4;
+  --sidebar-foreground: #f4f4f4;
+  --sidebar-accent-foreground: #f4f4f4;
+  --muted-foreground: #979797;
+
+  /* The accent is white */
+  --primary: #f4f4f4;
+  --primary-foreground: #0a0a0a;
+  --primary-soft: rgb(255 255 255 / 0.075);
+  --sidebar-primary: #f4f4f4;
+  --sidebar-primary-foreground: #0a0a0a;
+  --info: #f4f4f4;
+  --info-foreground: #0a0a0a;
+
+  /* States: quiet enough to sit in black and white, clear enough to read */
+  --destructive: oklch(0.71 0.165 24);
+  --destructive-foreground: #0a0a0a;
+  --success: oklch(0.82 0.12 158);
+  --success-foreground: #0a0a0a;
+  --warning: oklch(0.84 0.11 82);
+  --warning-foreground: #0a0a0a;
+
+  /* Chips name a kind of thing here, not a state, so they're all steel */
+  --chip-pink: rgb(255 255 255 / 0.08);
+  --chip-pink-fg: #e4e4e4;
+  --chip-amber: rgb(255 255 255 / 0.08);
+  --chip-amber-fg: #e4e4e4;
+  --chip-mint: rgb(255 255 255 / 0.08);
+  --chip-mint-fg: #e4e4e4;
+  --chip-blue: rgb(255 255 255 / 0.08);
+  --chip-blue-fg: #e4e4e4;
+  --chip-violet: rgb(255 255 255 / 0.08);
+  --chip-violet-fg: #e4e4e4;
+
+  --border: rgb(255 255 255 / 0.115);
+  --border-soft: rgb(255 255 255 / 0.07);
+  --input: rgb(255 255 255 / 0.12);
+  --ring: #f4f4f4;
+  --sidebar-border: rgb(255 255 255 / 0.1);
+  --sidebar-ring: #f4f4f4;
+
+  --sh-soft: inset 0 1px 0 rgb(255 255 255 / 0.045);
+  --sh-card: inset 0 1px 0 rgb(255 255 255 / 0.055), 0 1px 0 #000, 0 24px 48px -32px #000;
+  --sh-pop: inset 0 1px 0 rgb(255 255 255 / 0.09), 0 32px 80px -20px #000, 0 0 0 1px #000;
+  --scrollbar-thumb: rgb(255 255 255 / 0.16);
+
+  /* The splash's film grain, held still */
+  --gos-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix type='matrix' values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 .55 0 0 0 -.2'/></filter><rect width='220' height='220' filter='url(%23n)' opacity='.2'/></svg>");
+  --gos-ease: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* The room: black, lit faintly from above right, where the fire stands */
+  background:
+    var(--gos-grain),
+    radial-gradient(1100px 520px at 74% -12%, rgb(255 255 255 / 0.06), transparent 70%),
+    var(--background);
+}
+
+/* ---------------------------------------------------------------- type */
+
+/* The splash's title: heavy, tight, capitals, white falling to grey. */
+.gos-title {
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  text-transform: uppercase;
+  /* Room for the gradient under commas and Qs. */
+  padding-bottom: 0.08em;
+  background: linear-gradient(180deg, #fff 30%, #8f8f8f 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  overflow-wrap: anywhere;
+}
+/* A headline figure, cut from the same block. */
+.gos-figure {
+  font-weight: 700;
+  letter-spacing: -0.045em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(180deg, #fff 35%, #a3a3a3 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.gos-app .eyebrow {
+  font-size: 10.5px;
+  letter-spacing: 0.18em;
+}
+/* The one corner size Tailwind keeps out of the theme. */
+.gos-app .rounded {
+  border-radius: 2px;
+}
+/* White links on white text need a line under them (as on the sign-in screen). */
+.gos-app :is(a, button).text-primary:not([class*='bg-']):not([class*='border-']) {
+  text-decoration: underline;
+  text-decoration-color: rgb(255 255 255 / 0.28);
+  text-underline-offset: 4px;
+  transition: text-decoration-color 0.2s ease;
+}
+.gos-app :is(a, button).text-primary:not([class*='bg-']):not([class*='border-']):hover {
+  text-decoration-color: #fff;
+}
+
+/* ------------------------------------------- materials, controls, menu */
+
+/* In the components layer, so a page can still adjust one with a utility. */
+@layer components {
+  /* A slab: lit along its top edge, darker towards its foot. */
+  .gos-slab {
+    background: linear-gradient(180deg, #141414 0, #0d0d0d 140px);
+    box-shadow: var(--sh-card);
+  }
+  /* The menu down the left: one solid piece, a hair forward of the room. */
+  .gos-rail {
+    background: var(--gos-grain), linear-gradient(180deg, #111 0, #0a0a0a 220px);
+    box-shadow: inset -1px 0 0 rgb(0 0 0 / 0.6);
+  }
+
+  /* Something to know: the state's colour (the text's) down its left edge, no fill. */
+  .gos-note {
+    border: 1px solid var(--border);
+    border-left: 2px solid currentColor;
+    background: rgb(255 255 255 / 0.03);
+  }
+  /* The open one in a list. */
+  .gos-row-on {
+    background: linear-gradient(90deg, rgb(255 255 255 / 0.12), rgb(255 255 255 / 0.03));
+    box-shadow: inset 2px 0 0 #fff;
+  }
+  /* A job on the board, a step in a workflow: small slabs you pick up and move. */
+  .gos-opp,
+  .gos-node {
+    background: linear-gradient(180deg, #1c1c1c, #131313);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.05),
+      0 2px 6px rgb(0 0 0 / 0.5);
+  }
+  .gos-opp {
+    transition: border-color 0.2s ease;
+  }
+  .gos-opp:hover {
+    border-color: rgb(255 255 255 / 0.38);
+  }
+  .gos-node-on {
+    border-color: #fff;
+    box-shadow:
+      0 0 0 1px #fff,
+      0 0 28px -6px rgb(255 255 255 / 0.45);
+  }
+
+  .gos-btn {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+    transition:
+      background-color 0.2s ease,
+      border-color 0.2s ease,
+      box-shadow 0.25s ease,
+      color 0.2s ease,
+      transform 0.15s ease;
+  }
+  .gos-btn:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+  /* The one white block: it throws a little light, and a sheen crosses it on hover. */
+  .gos-btn-primary {
+    background: linear-gradient(180deg, #fff, #dcdcdc);
+    color: #0a0a0a;
+    font-weight: 600;
+    box-shadow:
+      inset 0 1px 0 #fff,
+      0 0 0 1px rgb(255 255 255 / 0.9),
+      0 10px 30px -12px rgb(255 255 255 / 0.32);
+  }
+  .gos-btn-primary::after {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 -60%;
+    z-index: -1;
+    width: 45%;
+    background: linear-gradient(100deg, transparent, rgb(0 0 0 / 0.13), transparent);
+  }
+  .gos-btn-primary:hover:not(:disabled) {
+    box-shadow:
+      inset 0 1px 0 #fff,
+      0 0 0 1px #fff,
+      0 12px 36px -10px rgb(255 255 255 / 0.5);
+  }
+  .gos-btn-primary:hover:not(:disabled)::after {
+    left: 130%;
+    transition: left 0.7s var(--gos-ease);
+  }
+  .gos-btn-primary:disabled {
+    background: #2a2a2a;
+    color: #8a8a8a;
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.1);
+    opacity: 1;
+  }
+  .gos-btn-steel {
+    border: 1px solid rgb(255 255 255 / 0.15);
+    background: linear-gradient(180deg, #1c1c1c, #121212);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 1px 2px #000;
+  }
+  .gos-btn-steel:hover:not(:disabled) {
+    border-color: rgb(255 255 255 / 0.42);
+    background: linear-gradient(180deg, #252525, #181818);
+  }
+
+  /* Fields are cut into the slab, not laid on it. */
+  .gos-field {
+    border: 1px solid rgb(255 255 255 / 0.13);
+    background-color: #070707;
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.9);
+    transition:
+      border-color 0.2s ease,
+      box-shadow 0.2s ease;
+  }
+  .gos-field:hover:not(:disabled) {
+    border-color: rgb(255 255 255 / 0.22);
+  }
+  .gos-field:focus,
+  .gos-field:focus-within {
+    border-color: rgb(255 255 255 / 0.8);
+    box-shadow:
+      inset 0 1px 3px rgb(0 0 0 / 0.9),
+      0 0 0 3px rgb(255 255 255 / 0.08);
+  }
+
+  .gos-nav {
+    position: relative;
+    border: 1px solid transparent;
+    transition:
+      background-color 0.15s ease,
+      color 0.15s ease,
+      border-color 0.15s ease;
+  }
+  .gos-nav-on {
+    border-color: rgb(255 255 255 / 0.13);
+    background: linear-gradient(90deg, rgb(255 255 255 / 0.13), rgb(255 255 255 / 0.03));
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06);
+    color: #fff;
+  }
+  /* The lit edge of the page you're on. */
+  .gos-nav-on::before {
+    content: '';
+    position: absolute;
+    top: -1px;
+    bottom: -1px;
+    left: -1px;
+    width: 2px;
+    background: #fff;
+    box-shadow: 0 0 12px rgb(255 255 255 / 0.75);
+  }
+}
+
+/* The System box's corners. They take the corners' place, so the piece under them stays square. */
+.gos-brackets {
+  position: relative;
+}
+.gos-brackets::before,
+.gos-brackets::after {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  width: 11px;
+  height: 11px;
+  border: solid #fff;
+  pointer-events: none;
+}
+.gos-brackets::before {
+  left: -1px;
+  top: -1px;
+  border-width: 1px 0 0 1px;
+}
+.gos-brackets::after {
+  right: -1px;
+  bottom: -1px;
+  border-width: 0 1px 1px 0;
+}
+
+/* The HUD's diamond, and its breathing light. */
+.gos-diamond {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border: 1px solid rgb(255 255 255 / 0.75);
+  rotate: 45deg;
+}
+.gos-pip {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 5px;
+  height: 5px;
+  background: currentColor;
+}
+.gos-pip-live {
+  box-shadow: 0 0 8px currentColor;
+  animation: gos-breathe 2.4s ease-in-out infinite;
+}
+@keyframes gos-breathe {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.gos-app select {
+  appearance: none;
+  padding-right: 30px;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23979797' stroke-width='1.4'><path d='M1 1l4 4 4-4'/></svg>");
+  background-repeat: no-repeat;
+  background-position: right 11px center;
+}
+@layer components {
+  .gos-app input[type='checkbox'] {
+    appearance: none;
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    border: 1px solid rgb(255 255 255 / 0.32);
+    border-radius: 2px;
+    background: #070707 center / 10px 8px no-repeat;
+    cursor: pointer;
+    transition: border-color 0.15s ease;
+  }
+  .gos-app input[type='checkbox']:hover {
+    border-color: rgb(255 255 255 / 0.7);
+  }
+  .gos-app input[type='checkbox']:checked {
+    border-color: #fff;
+    background-color: #f4f4f4;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='8' fill='none' stroke='%230a0a0a' stroke-width='2'><path d='M1 4l2.6 2.7L9 1'/></svg>");
+  }
+  .gos-app input[type='checkbox']:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .gos-app input[type='radio'] {
+    accent-color: #f4f4f4;
+  }
+}
+.gos-app :is(button, a, input[type='checkbox'], [role='switch']):focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+/* --------------------------------------------------------------- lists */
+
+/* The row under the pointer lights along its left edge. */
+.gos-app tbody tr:hover > td:first-child {
+  box-shadow: inset 2px 0 0 rgb(255 255 255 / 0.85);
+}
+
+/* -------------------------------------------------------------- motion */
+
+/* A page settles in when you open it. Backwards only: a transform left on would trap the page's own fixed dialogs. */
+.gos-app main > * {
+  animation: gos-rise 0.42s var(--gos-ease) backwards;
+}
+@keyframes gos-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.gos-dialog {
+  animation: gos-dialog 0.28s var(--gos-ease) backwards;
+}
+@keyframes gos-dialog {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+}
+
+/* ------------------------------------------------- the Dashboard's fire */
+
+/* The splash's fire, small, standing on the results' top edge. Black drops out of it, and its sides are feathered. */
+.gos-hearth {
+  position: absolute;
+  right: 1%;
+  bottom: 0;
+  z-index: -1;
+  width: min(460px, 42%);
+  height: 100%;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  animation: gos-kindle 0.9s ease backwards;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent);
+}
+@keyframes gos-kindle {
+  from {
+    opacity: 0;
+  }
+}
+/* The edge it stands on, glowing hot. */
+.gos-hearth::after {
+  content: '';
+  position: absolute;
+  right: 18%;
+  bottom: -1px;
+  left: 18%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #fff 35%, #fff 65%, transparent);
+}
+.gos-hearth canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gos-app main > *,
+  .gos-dialog,
+  .gos-hearth,
+  .gos-pip-live {
+    animation: none;
+  }
+  .gos-btn-primary::after {
+    display: none;
+  }
+}

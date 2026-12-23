@@ -53,7 +53,7 @@ export function AgencyView() {
           <div className="overflow-x-auto">
             <table className="w-full text-left text-[14px]">
               <thead>
-                <tr className="border-b border-border bg-surface-muted text-[12px] font-medium text-muted-foreground">
+                <tr className="border-b border-border text-[12px] font-medium text-muted-foreground">
                   <th className="px-5 py-3">Sub-account</th>
                   <th className="px-4 py-3">Phone</th>
                   <th className="px-4 py-3">Texting</th>
@@ -73,7 +73,7 @@ export function AgencyView() {
                           <span className="block truncate text-[13px] text-muted-foreground">{a.owner || a.clientName || '—'}</span>
                         </span>
                         {a.id === accounts.data?.defaultAccountId && <Badge color="blue">Home</Badge>}
-                        {!!a.unread && <Badge color="red">{a.unread} unread</Badge>}
+                        {!!a.unread && <Badge color="blue" dot>{a.unread} unread</Badge>}
                       </Link>
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-foreground/90">{a.number ? prettyPhone(a.number.number) : '—'}</td>
@@ -81,7 +81,7 @@ export function AgencyView() {
                     <td className="px-4 py-3 text-right tabular-nums text-foreground/90">{a.contacts}</td>
                     <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">{a.lastLeadAt ? timeAgo(a.lastLeadAt) : '—'}</td>
                     <td className="px-4 py-3 text-right">
-                      <Link href={`/genisys-os/${a.id}/dashboard`} className="inline-flex items-center gap-1 text-[13px] font-semibold text-primary hover:underline">
+                      <Link href={`/genisys-os/${a.id}/dashboard`} className="inline-flex items-center gap-1 text-[13px] font-medium text-foreground/70 transition hover:text-foreground">
                         Open <ChevronRight className="h-4 w-4" />
                       </Link>
                     </td>
@@ -111,7 +111,7 @@ export function AgencyView() {
                 type="button"
                 disabled={create.isPending}
                 onClick={() => create.mutate({ clientId: c.id })}
-                className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-[13px] font-medium text-foreground/90 transition hover:border-primary hover:text-primary disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-3 py-1.5 text-[13px] font-medium text-foreground/90 transition hover:border-primary hover:text-primary disabled:opacity-50"
               >
                 <Plus className="h-3.5 w-3.5" /> {c.name}
               </button>
