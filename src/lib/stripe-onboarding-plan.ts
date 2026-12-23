@@ -110,6 +110,35 @@ function memberFromSubscription(sub: Obj, who: { email: string | null; name: str
 }
 
 /**
+ * The $1 card check (nxrth007/freesysystems supabase/functions/_shared/card-check.ts): the signup
+ * site's checkout holds $1 in payment mode, then starts the trial on the saved card and cancels the
+ * hold. The checkout carries this purpose and no subscription; the trial is the customer's, with
+ * metadata.card_check_session pointing back at the checkout.
+ */
+export const CARD_CHECK_PURPOSE = 'trial_card_verification'
+
+export function isCardCheck(session: unknown): boolean {
+  return isObj(session) && str(session.mode) === 'payment' && isObj(session.metadata) && str(session.metadata.purpose) === CARD_CHECK_PURPOSE
+}
+
+/** A checkout someone opened to start the free trial: the $0 subscription kind or the $1 card check. */
+export function isTrialCheckout(session: unknown): boolean {
+  return (isObj(session) && str(session.mode) === 'subscription') || isCardCheck(session)
+}
+
+/** No trial on this customer yet: what a $1 card check says in the seconds before the signup site starts it. */
+export const NO_SUBSCRIPTION = 'no subscription'
+
+/** judgeCheckout for a completed $1 card check, from the customer's own list of subscriptions. */
+export function judgeCardCheck(session: unknown, subscriptions: unknown): StripeMember | NotMember {
+  if (!isObj(session) || !isCardCheck(session)) return { valid: false, reason: 'not a card check' }
+  if (str(session.status) !== 'complete') return { valid: false, reason: `checkout ${str(session.status) ?? 'unknown'}` }
+  const d = isObj(session.customer_details) ? session.customer_details : {}
+  const m = judgeSubscriptions([{ customer: { id: idOf(session.customer), email: d.email, name: d.name, phone: d.phone }, subscriptions }])
+  return m.valid ? { ...m, livemode: session.livemode === true } : m
+}
+
+/**
  * A Checkout Session as Stripe returns it with the subscription expanded,
  * judged: a completed subscription checkout whose subscription is trialing or
  * active is a member. The /payment flow (a one-off charge, mode "payment") is
@@ -136,7 +165,7 @@ export function judgeSubscriptions(customers: { customer: unknown; subscriptions
     const c = isObj(customer) ? customer : {}
     const list = Array.isArray(subscriptions) ? subscriptions : isObj(subscriptions) && Array.isArray(subscriptions.data) ? subscriptions.data : []
     const who = { email: email(c.email), name: str(c.name), phone: str(c.phone), customerId: str(c.id) }
-    reason = 'no subscription'
+    reason = NO_SUBSCRIPTION
     const subs = list.filter(isObj).sort((a, b) => (num(b.created) ?? 0) - (num(a.created) ?? 0))
     for (const sub of subs) {
       const m = memberFromSubscription(sub, who)
@@ -187,7 +216,7 @@ export function verifyStripeSignature(o: { secret: string; header: string | null
 
 export type StripeNews =
   /** A trial started: checkout.session.completed for a subscription. The subscription itself isn't in the event; the Hub looks it up. */
-  | { kind: 'signup'; eventId: string; sessionId: string; customerId: string | null; subscriptionId: string | null; email: string | null; name: string | null; phone: string | null; livemode: boolean; /** When it happened (ISO): the event's time, or the checkout's for the poll. */ at: string | null }
+  | { kind: 'signup'; eventId: string; sessionId: string; customerId: string | null; subscriptionId: string | null; email: string | null; name: string | null; phone: string | null; livemode: boolean; /** A $1 card check: the trial is started just after it, not by it. */ cardCheck?: boolean; /** When it happened (ISO): the event's time, or the checkout's for the poll. */ at: string | null }
   /** customer.subscription.updated: trialing → active, past_due, … */
   | { kind: 'status'; eventId: string; customerId: string | null; subscriptionId: string | null; status: string; previousStatus: string | null; trialEnd: string | null; periodEnd: string | null; price: string | null; livemode: boolean }
   | { kind: 'canceled'; eventId: string; customerId: string | null; subscriptionId: string | null; livemode: boolean }
@@ -235,9 +264,9 @@ export function describeEvent(event: unknown): StripeNews {
   const livemode = event.livemode === true
   switch (type) {
     case 'checkout.session.completed': {
-      if (str(obj.mode) !== 'subscription' || str(obj.status) !== 'complete') return { kind: 'ignored', type }
+      if (!isTrialCheckout(obj) || str(obj.status) !== 'complete') return { kind: 'ignored', type }
       const d = isObj(obj.customer_details) ? obj.customer_details : {}
-      return { kind: 'signup', eventId, sessionId: str(obj.id) ?? '', customerId: idOf(obj.customer), subscriptionId: idOf(obj.subscription), email: email(d.email), name: str(d.name), phone: str(d.phone), livemode, at: iso(event.created) }
+      return { kind: 'signup', eventId, sessionId: str(obj.id) ?? '', customerId: idOf(obj.customer), subscriptionId: idOf(obj.subscription), email: email(d.email), name: str(d.name), phone: str(d.phone), livemode, ...(isCardCheck(obj) ? { cardCheck: true } : {}), at: iso(event.created) }
     }
     case 'customer.subscription.updated': {
       const prev = isObj(data.previous_attributes) ? data.previous_attributes : {}
@@ -344,7 +373,7 @@ export type ConsentReport = {
 export function checkoutConsentReport(sessions: unknown[], since: string): ConsentReport {
   const rows: ConsentRow[] = []
   for (const s of sessions.filter(isObj)) {
-    if (str(s.object) !== 'checkout.session' || str(s.mode) !== 'subscription' || str(s.status) !== 'complete' || s.livemode !== true) continue
+    if (str(s.object) !== 'checkout.session' || !isTrialCheckout(s) || str(s.status) !== 'complete' || s.livemode !== true) continue
     const collection = isObj(s.consent_collection) ? s.consent_collection : {}
     const consent = isObj(s.consent) ? s.consent : {}
     const d = isObj(s.customer_details) ? s.customer_details : {}
@@ -386,9 +415,9 @@ export function signupsFromSessions(list: unknown, sinceMs: number): Array<Extra
     const id = str(s.id)
     const created = num(s.created)
     if (!id || created === null || created * 1000 < sinceMs) continue
-    if (str(s.mode) !== 'subscription' || str(s.status) !== 'complete' || s.livemode !== true) continue
+    if (!isTrialCheckout(s) || str(s.status) !== 'complete' || s.livemode !== true) continue
     const d = isObj(s.customer_details) ? s.customer_details : {}
-    out.push({ kind: 'signup', eventId: `poll:${id}`, sessionId: id, customerId: idOf(s.customer), subscriptionId: idOf(s.subscription), email: email(d.email), name: str(d.name), phone: str(d.phone), livemode: true, at: iso(created) })
+    out.push({ kind: 'signup', eventId: `poll:${id}`, sessionId: id, customerId: idOf(s.customer), subscriptionId: idOf(s.subscription), email: email(d.email), name: str(d.name), phone: str(d.phone), livemode: true, ...(isCardCheck(s) ? { cardCheck: true } : {}), at: iso(created) })
   }
   return out.sort((a, b) => (a.at ?? '').localeCompare(b.at ?? ''))
 }

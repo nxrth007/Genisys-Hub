@@ -13,6 +13,7 @@
  */
 import { digits10, firstName } from './gbp-plan'
 import { splitName } from './hl/phone'
+import { isTrialCheckout } from './stripe-onboarding-plan'
 
 /** Straight to the checkout (the home page is the long version, with the trial further down). */
 export const FINISH_SIGNUP_URL = 'https://free.leadgenisys.com/signup'
@@ -103,7 +104,7 @@ const idOf = (v: unknown): string | null => (typeof v === 'string' ? str(v) : is
 export function unfinishedCheckouts(list: unknown, o: { sinceMs: number; now?: number }): Unfinished[] {
   const now = o.now ?? Date.now()
   const items = isObj(list) && Array.isArray(list.data) ? list.data.filter(isObj) : []
-  const trials = items.filter((s) => str(s.mode) === 'subscription' && s.livemode === true)
+  const trials = items.filter((s) => isTrialCheckout(s) && s.livemode === true)
   const finished = new Set(trials.filter((s) => str(s.status) === 'complete').map((s) => idOf(s.customer)).filter((c): c is string => !!c))
   const out = new Map<string, Unfinished>()
   for (const s of trials) {

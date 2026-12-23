@@ -56,6 +56,27 @@ test('a checkout that is open, a one-off payment, unexpanded or whose subscripti
   assert.equal(plan.judgeCheckout(null).valid, false)
 })
 
+test('a $1 card check is a sign-up: the customer\'s trial decides, and other payments are not', () => {
+  const check = (over = {}) => session({ mode: 'payment', subscription: null, metadata: { purpose: 'trial_card_verification' }, ...over })
+  const m = plan.judgeCardCheck(check(), { data: [subscription({ status: 'canceled', created: 1 }), subscription({ id: 'sub_new' })] })
+  assert.deepEqual([m.valid, m.subscriptionId, m.email, m.price, m.customerId, m.livemode], [true, 'sub_new', 'maria@example.com', '$297/mo', 'cus_1', true])
+  assert.deepEqual(plan.judgeCardCheck(check(), { data: [] }), { valid: false, reason: plan.NO_SUBSCRIPTION })
+  assert.deepEqual(plan.judgeCardCheck(check({ status: 'open' }), { data: [subscription()] }), { valid: false, reason: 'checkout open' })
+  assert.deepEqual(plan.judgeCardCheck(check(), { data: [subscription({ status: 'canceled' })] }), { valid: false, reason: 'subscription canceled' })
+  assert.equal(plan.judgeCardCheck(check({ metadata: {} }), { data: [subscription()] }).valid, false)
+
+  const event = (object) => ({ id: 'evt_c', type: 'checkout.session.completed', livemode: true, created: NOV_1, data: { object } })
+  const news = plan.describeEvent(event(check()))
+  assert.deepEqual([news.kind, news.cardCheck, news.subscriptionId, news.customerId], ['signup', true, null, 'cus_1'])
+  assert.equal('cardCheck' in plan.describeEvent(event(session())), false)
+  assert.equal(plan.describeEvent(event(check({ metadata: { flow: 'payment' } }))).kind, 'ignored')
+
+  const list = { data: [check({ id: 'cs_live_check', created: NOV_1 }), check({ id: 'cs_live_other', created: NOV_1, metadata: {} })] }
+  assert.deepEqual(plan.signupsFromSessions(list, 0).map((n) => [n.sessionId, n.cardCheck]), [['cs_live_check', true]])
+  const consent = plan.checkoutConsentReport([check({ created: NOV_1, consent_collection: { terms_of_service: 'required' }, consent: { terms_of_service: 'accepted' } })], 'x')
+  assert.deepEqual([consent.signups, consent.ticked], [1, 1])
+})
+
 test('a client who lost the link is found by email: the newest live subscription decides', () => {
   const customer = { id: 'cus_9', object: 'customer', email: 'bob@example.com', name: 'Bob', phone: null }
   const canceled = subscription({ id: 'sub_old', status: 'canceled', created: 1 })

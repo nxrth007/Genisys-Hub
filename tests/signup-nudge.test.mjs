@@ -103,6 +103,19 @@ test('someone who finished on another try is left out, and one try per person is
   assert.deepEqual(plan.unfinishedCheckouts(null, { sinceMs: SINCE, now: NOW }), [])
 })
 
+test('an unfinished $1 card check counts like the $0 checkout; other payments never do', () => {
+  const hold = { mode: 'payment', metadata: { purpose: 'trial_card_verification' } }
+  const list = {
+    data: [
+      checkout('c1', { customer: 'cus_C', ...hold }),
+      checkout('d1', { customer: 'cus_D', ...hold }),
+      checkout('d2', { customer: 'cus_D', ...hold, status: 'complete', created: secs(NOW - 10 * MIN) }),
+      checkout('e1', { customer: 'cus_E', mode: 'payment', metadata: {} }),
+    ],
+  }
+  assert.deepEqual(plan.unfinishedCheckouts(list, { sinceMs: SINCE, now: NOW }).map((u) => u.customerId), ['cus_C'])
+})
+
 test('the phone they typed, any US way; no phone or a foreign one means no text', () => {
   for (const typed of ['(512) 555-0123', '512.555.0123', '+1 512 555 0123']) {
     const p = plan.planSignupNudge({ phone: typed, name: 'Maria Lopez' })

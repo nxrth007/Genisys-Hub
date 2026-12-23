@@ -14,7 +14,7 @@
 import { prisma } from '@/lib/prisma'
 import { hubAlert, hubAlertThrottled } from '@/lib/hub-alerts'
 import { getSecretByName } from '@/lib/vault-service'
-import { accountMarker, CHECKOUT_SESSION_ID, judgeCheckout, judgeSubscriptions, SIGNUP_ACCOUNT_MARKER, type NotMember, type StripeMember } from './stripe-onboarding-plan'
+import { accountMarker, CHECKOUT_SESSION_ID, isCardCheck, judgeCardCheck, judgeCheckout, judgeSubscriptions, NO_SUBSCRIPTION, SIGNUP_ACCOUNT_MARKER, type NotMember, type StripeMember } from './stripe-onboarding-plan'
 
 /** Vault entries: the names Alex gave them, then the names suggested before he made them. */
 export const STRIPE_KEY_ENTRIES = ['Stripe Official Restricted', 'Stripe Onboarding Key']
@@ -65,6 +65,8 @@ async function stripeMust(key: string, path: string): Promise<unknown> {
   return r.data
 }
 
+const CARD_CHECK_WAIT_MS = 1500
+
 /**
  * Stripe's answer for a checkout id: a member, or why not. An id Stripe doesn't
  * know (404) is "not a member", the same as an unfinished checkout, so ids
@@ -76,7 +78,17 @@ export async function checkoutMember(sessionId: string): Promise<StripeMember | 
   const r = await stripeGet(key, `/checkout/sessions/${encodeURIComponent(sessionId)}?expand[]=subscription`)
   if (r.status === 404) return { valid: false, reason: 'no such checkout' }
   if (!r.ok) throw new StripeUnavailable(`Stripe answered ${r.status}: ${stripeErrorMessage(r.data)}`)
-  return judgeCheckout(r.data)
+  if (!isCardCheck(r.data)) return judgeCheckout(r.data)
+  // The $1 card check carries no subscription: the signup site starts the trial a second or two after
+  // it, so a customer with none yet is asked about again before the answer is no.
+  const customer = isObj(r.data) ? r.data.customer : null
+  const customerId = typeof customer === 'string' ? customer : isObj(customer) && typeof customer.id === 'string' ? customer.id : null
+  if (!customerId) return { valid: false, reason: 'no customer on the checkout' }
+  for (let tries = 1; ; tries++) {
+    const m = judgeCardCheck(r.data, await stripeMust(key, `/subscriptions?customer=${encodeURIComponent(customerId)}&status=all&limit=10`))
+    if (m.valid || m.reason !== NO_SUBSCRIPTION || tries >= 3) return m
+    await new Promise((resolve) => setTimeout(resolve, CARD_CHECK_WAIT_MS))
+  }
 }
 
 /**
@@ -206,6 +218,12 @@ export async function claimStripeSignup(sessionId: string): Promise<boolean> {
 export async function claimStripeNudge(customerOrPhone: string): Promise<boolean> {
   const id = customerOrPhone.trim()
   return id ? claimOnce(`stripe.nudge:${id}`) : false
+}
+
+/** One text to the team per $1 card check whose trial never started. */
+export async function claimCardCheckStuck(sessionId: string): Promise<boolean> {
+  const id = sessionId.trim()
+  return id ? claimOnce(`stripe.cardCheckStuck:${id}`) : false
 }
 
 /** Subscriptions that mean they did sign up (a trial, paying, or Stripe still collecting). */

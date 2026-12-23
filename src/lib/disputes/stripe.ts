@@ -402,6 +402,18 @@ export async function checkoutSessionForCharge(charge: Obj): Promise<Obj | null>
     if (page.failed) failed = true
     sessions = page.sessions
   }
+  // A trial started by the $1 card check: Stripe doesn't tie it to the checkout, its metadata does.
+  if (!sessions.length && subscriptionId && SUBSCRIPTION_ID.test(subscriptionId)) {
+    const sub = await softGet(key.value, `/subscriptions/${encodeURIComponent(subscriptionId)}`)
+    if (sub.failed) failed = true
+    const meta = isObj(sub.data) && isObj(sub.data.metadata) ? sub.data.metadata : {}
+    const cardCheck = typeof meta.card_check_session === 'string' && /^cs_[A-Za-z0-9_]+$/.test(meta.card_check_session) ? meta.card_check_session : null
+    if (cardCheck) {
+      const found = await softGet(key.value, `/checkout/sessions/${encodeURIComponent(cardCheck)}`)
+      if (found.failed) failed = true
+      if (isObj(found.data)) sessions = [found.data]
+    }
+  }
   if (!sessions.length && paymentIntentId && PAYMENT_INTENT_ID.test(paymentIntentId)) {
     const page = await listCheckoutSessions(key.value, 'payment_intent', paymentIntentId)
     if (page.failed) failed = true

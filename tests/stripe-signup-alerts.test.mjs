@@ -115,9 +115,15 @@ function setup({ sessions = { data: [] }, member = null, customer = MARIA, ghl =
     '@/lib/signup-welcome-plan': welcomePlan,
     '@/lib/onboarding-emails': { sendWelcomeEmail: async (o) => (emails.push(o), { sent: true }) },
     '@/lib/stripe-onboarding': {
-      checkoutMember: async () => member ?? { valid: false, reason: 'not looked up in this test' },
+      checkoutMember: async () => state.member ?? member ?? { valid: false, reason: 'not looked up in this test' },
       claimStripeSignup: async (id) => {
         const key = `stripe.signup:${id}`
+        if (store.has(key)) return false
+        store.set(key, new Date().toISOString())
+        return true
+      },
+      claimCardCheckStuck: async (id) => {
+        const key = `stripe.cardCheckStuck:${id}`
         if (store.has(key)) return false
         store.set(key, new Date().toISOString())
         return true
@@ -168,6 +174,34 @@ test('the webhook and the poll seeing the same checkout text the team once', asy
   assert.equal(texts.length, 1)
   assert.equal(texts[0].label, 'Stripe sign-up')
   assert.match(texts[0].message, /^Genisys: New sign-up! Maria Lopez \(maria@example\.com\) started the free trial\./)
+})
+
+test('a $1 card check with no trial yet welcomes nobody; the poll announces it once the trial is there', async () => {
+  const { alerts, texts, sms, emails, store, state } = setup({ member: { valid: false, reason: plan.NO_SUBSCRIPTION } })
+  const check = (over = {}) => news({ cardCheck: true, subscriptionId: null, ...over })
+  await inProduction(async () => {
+    assert.equal(await alerts.announceSignup(check(), 'webhook'), false)
+    assert.deepEqual([texts.length, sms.length, emails.length], [0, 0, 0])
+    assert.equal(store.has('stripe.signup:cs_live_1'), false, 'left for the poll')
+    state.member = { valid: true, email: 'maria@example.com', name: 'Maria Lopez', phone: null, customerId: 'cus_1', subscriptionId: 'sub_1', subscriptionStatus: 'trialing', trialEnd: '2027-01-21T15:00:00.000Z', periodEnd: null, price: '$297/mo', livemode: true, startedAt: new Date().toISOString() }
+    assert.equal(await alerts.announceSignup(check(), 'poll'), true)
+    assert.equal(await alerts.announceSignup(check(), 'webhook'), false)
+  })
+  assert.equal(texts.length, 1)
+  assert.match(texts[0].message, /New sign-up! Maria Lopez .* of \$297\/mo; first charge Jan 21/)
+  assert.equal(delivered(sms).length, 1)
+})
+
+test('a $1 card check whose trial never starts texts the team once, after 15 minutes', async () => {
+  const { alerts, texts, sms } = setup({ member: { valid: false, reason: plan.NO_SUBSCRIPTION } })
+  const old = news({ cardCheck: true, subscriptionId: null, at: new Date(Date.now() - 20 * 60_000).toISOString() })
+  await inProduction(async () => {
+    assert.equal(await alerts.announceSignup(old, 'poll'), false)
+    assert.equal(await alerts.announceSignup(old, 'poll'), false)
+  })
+  assert.equal(texts.length, 1)
+  assert.match(texts[0].message, /Maria Lopez \(maria@example\.com\) passed the \$1 card check at sign-up, but Stripe never started the free trial/)
+  assert.equal(sms.length, 0)
 })
 
 test('a sign-up delivered two days late is texted as late, with when it happened', async () => {

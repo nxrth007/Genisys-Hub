@@ -7,8 +7,8 @@ import { textTeam } from '@/lib/team-sms'
 import { planSignupWelcome } from '@/lib/signup-welcome-plan'
 import { sendWelcomeEmail } from '@/lib/onboarding-emails'
 import { FOLLOW_UP_DAYS, nextFollowUp, nudgeHoursOk, planSignupNudge, readNudgeSequence, signupFollowUpText, signupPhoneKey, unfinishedCheckouts, type NudgeSequence } from '@/lib/signup-nudge-plan'
-import { checkoutMember, claimStripeNudge, claimStripeSignup, customerSignedUp, noteStripeStatus, recentCheckoutSessions, rememberMember, stripeCustomer, StripeUnavailable } from '@/lib/stripe-onboarding'
-import { shortDate, signupIsLate, signupMoment, signupsFromSessions, stripeSignupText, type StripeNews } from '@/lib/stripe-onboarding-plan'
+import { checkoutMember, claimCardCheckStuck, claimStripeNudge, claimStripeSignup, customerSignedUp, noteStripeStatus, recentCheckoutSessions, rememberMember, stripeCustomer, StripeUnavailable } from '@/lib/stripe-onboarding'
+import { NO_SUBSCRIPTION, shortDate, signupIsLate, signupMoment, signupsFromSessions, stripeSignupText, type StripeNews } from '@/lib/stripe-onboarding-plan'
 
 /**
  * Telling the team about a new Stripe trial, whichever door it comes through,
@@ -46,6 +46,15 @@ export async function announceSignup(n: SignupNews, source: 'webhook' | 'poll', 
   // The checkout doesn't carry the subscription: ask Stripe for the trial's dates and price.
   const looked = n.sessionId ? await checkoutMember(n.sessionId).catch(() => null) : null
   const m = looked && looked.valid ? looked : null
+  // The $1 card check went through but the signup site hasn't started the trial (or Stripe can't say):
+  // nobody is welcomed to a trial that isn't there. The five-minute poll asks again and announces it then.
+  if (n.cardCheck && !m && (!looked || (!looked.valid && looked.reason === NO_SUBSCRIPTION))) {
+    console.warn(`[stripe-signups] ${n.sessionId}: card check done, no trial yet (${source})`)
+    if (looked && n.livemode && process.env.NODE_ENV === 'production' && signupIsLate(n.at) && (await claimCardCheckStuck(n.sessionId))) {
+      await textTeam(`${n.name ?? n.email ?? 'Someone'}${n.name && n.email ? ` (${n.email})` : ''} passed the $1 card check at sign-up, but Stripe never started the free trial. Check them in Stripe: ${n.customerId ?? n.sessionId}`, 'Stripe sign-up without a trial').catch((err) => console.error('[stripe-signups] stuck card check:', err))
+    }
+    return false
+  }
   const email = m?.email ?? n.email
   const name = m?.name ?? n.name
   const customerId = m?.customerId ?? n.customerId
