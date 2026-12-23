@@ -23,7 +23,7 @@ pip install edge-tts        # the free voice (no key). Or set OPENAI_API_KEY to 
 npm run render:all          # narration → Genisys OS screen captures → Remotion → FFmpeg, all five videos
 ```
 
-Then commit `public/videos/`. When a video's length changes, update the duration shown beside it: `WALKTHROUGH.seconds` in `src/app/gbp-setup/[token]/setup-view.tsx`, and the `video(…, '0:35')` lines in `src/components/genisys-os/help-guide.ts`.
+Then commit `public/videos/`. When a video's length changes, update the duration shown beside it: `WALKTHROUGH.seconds` in `src/lib/gbp-walkthrough.ts`, and the `video(…, '0:35')` lines in `src/components/genisys-os/help-guide.ts`.
 
 Needs Node 20+, Python 3 with `edge-tts` (unless `OPENAI_API_KEY` is set), and Google Chrome (or set `REMOTION_BROWSER` to a Chrome binary; without either, Remotion downloads its own). FFmpeg comes with Remotion.
 

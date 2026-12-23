@@ -11,6 +11,7 @@ import { GBP_STATUS_LABEL, instructionsText, type GbpInputs } from '@/lib/gbp-ki
 import { listingTown } from '@/lib/gbp-plan'
 import type { GbpRow } from '@/lib/gbp-setup'
 import { ConnectSwitch } from './connect-switch'
+import { WalkthroughVideo } from './walkthrough-video'
 
 type View = 'send' | 'waiting' | 'check' | 'done' | 'unknown' | 'all'
 
@@ -112,6 +113,8 @@ export default function GoogleProfilesPage() {
           </a>
         }
       />
+
+      <WalkthroughVideo />
 
       <ConnectSwitch />
 

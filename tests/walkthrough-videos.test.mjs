@@ -23,8 +23,8 @@ const isPublic = (paths, pathname) => paths.some((p) => pathname === p || pathna
 
 /** Every video file the pages point at, with its poster. */
 function videosInUse() {
-  const setup = read('src/app/gbp-setup/[token]/setup-view.tsx').match(/WALKTHROUGH = \{ src: '([^']+)', poster: '([^']+)'/)
-  assert.ok(setup, 'WALKTHROUGH not found in setup-view.tsx')
+  const setup = read('src/lib/gbp-walkthrough.ts').match(/WALKTHROUGH = \{ src: '([^']+)', poster: '([^']+)'/)
+  assert.ok(setup, 'WALKTHROUGH not found in gbp-walkthrough.ts')
   const help = [...read('src/components/genisys-os/help-guide.ts').matchAll(/video\('([a-z0-9-]+)'/g)].map((m) => [`/videos/genisys-os/${m[1]}.mp4`, `/videos/genisys-os/${m[1]}.jpg`])
   assert.ok(help.length >= 4, 'the help guide should carry its walkthrough videos')
   return [[setup[1], setup[2]], ...help]

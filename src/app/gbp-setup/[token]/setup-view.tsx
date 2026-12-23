@@ -4,13 +4,12 @@ import { useCallback, useMemo, useState, useSyncExternalStore } from 'react'
 import { ArrowLeft, ArrowRight, Check, ChevronDown, Copy, ExternalLink, ListChecks, Loader2, MapPin, Play, Rows3 } from 'lucide-react'
 import type { OwnerField } from '@/lib/gbp-kit'
 import type { PublicSetup } from '@/lib/gbp-setup'
+import { WALKTHROUGH } from '@/lib/gbp-walkthrough'
 import { cn } from '@/lib/utils'
 
 const CREATE_URL = 'https://business.google.com/create'
 /** Google's own way in to an existing listing: type the name, pick it, and Google offers Claim, or Request access when someone else has it. */
 const ADD_URL = 'https://business.google.com/add'
-/** The walkthrough (built in videos/, see videos/README.md). Keep `seconds` in step with the file when it's re-rendered. */
-const WALKTHROUGH = { src: '/videos/gbp-setup.mp4', poster: '/videos/gbp-setup.jpg', seconds: 106 }
 const STEPS = 5
 
 const BIG = 'inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl px-5 text-[16px] font-semibold transition active:scale-[0.99] disabled:opacity-50'
