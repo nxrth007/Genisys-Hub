@@ -17,6 +17,7 @@ import {
 } from '@/lib/gbp-kit'
 import { listingVerdict, showsTheirSite } from '@/lib/gbp-plan'
 import type { GbpBoard } from '@/lib/gbp-setup'
+import { GoogleConnect } from './google-connect'
 
 const BLANK = /⟦([^⟧]+)⟧/g
 const forCopy = (t: string) => t.replace(BLANK, (_m, l: string) => `[${l}]`)
@@ -485,6 +486,8 @@ function Board({ clientId, data, reload, flush }: { clientId: string; data: GbpB
             {busy === 'verified' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />} Mark verified and save links
           </button>
         </Step>
+
+        <GoogleConnect clientId={clientId} />
 
         {s.history.length > 0 && (
           <details className="rounded-xl border border-border-soft bg-surface px-4 py-3">

@@ -100,7 +100,8 @@ function toTop() {
  * The client-facing page: one step at a time on a phone, every answer one big tap to copy, and the walkthrough
  * video up top. Google's listing for them, when there is one, comes first: claim it instead of making a second.
  */
-export function SetupView({ token, setup }: { token: string; setup: PublicSetup }) {
+/** `connect`: ask them to connect Google once they're done (Connect Google is switched on). */
+export function SetupView({ token, setup, connect }: { token: string; setup: PublicSetup; connect: boolean }) {
   const [url, setUrl] = useState('')
   const [state, setState] = useState<'idle' | 'sending' | 'done' | 'error'>(setup.done ? 'done' : 'idle')
   const [error, setError] = useState<string | null>(null)
@@ -194,7 +195,7 @@ export function SetupView({ token, setup }: { token: string; setup: PublicSetup 
       case 4:
         return <StepVerify />
       default:
-        return <StepLink state={state} url={url} setUrl={setUrl} error={error} submit={submit} />
+        return <StepLink state={state} url={url} setUrl={setUrl} error={error} submit={submit} connect={connect ? `/gbp-setup/${token}/connect` : null} />
     }
   }
 
@@ -591,12 +592,24 @@ function StepVerify() {
   )
 }
 
-function StepLink({ state, url, setUrl, error, submit }: { state: 'idle' | 'sending' | 'done' | 'error'; url: string; setUrl: (v: string) => void; error: string | null; submit: () => void }) {
+function StepLink({ state, url, setUrl, error, submit, connect }: { state: 'idle' | 'sending' | 'done' | 'error'; url: string; setUrl: (v: string) => void; error: string | null; submit: () => void; connect: string | null }) {
   if (state === 'done') {
     return (
-      <p className="flex items-center gap-2.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-3 text-[15px] text-emerald-700 dark:text-emerald-300">
-        <Check className="h-5 w-5 shrink-0" /> Got it, thank you! We’ll take it from here.
-      </p>
+      <div className="flex flex-col gap-4">
+        <p className="flex items-center gap-2.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-3 text-[15px] text-emerald-700 dark:text-emerald-300">
+          <Check className="h-5 w-5 shrink-0" /> Got it, thank you!{connect ? '' : ' We’ll take it from here.'}
+        </p>
+        {connect && (
+          <>
+            <p className="text-[14.5px] leading-relaxed text-muted-foreground">
+              One more tap and we’ll keep your profile up to date for you: your website, services, towns, job photos and a weekly update.
+            </p>
+            <a href={connect} className={PRIMARY}>
+              Connect Google <ArrowRight className="h-5 w-5" />
+            </a>
+          </>
+        )}
+      </div>
     )
   }
   return (

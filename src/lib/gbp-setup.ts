@@ -1251,7 +1251,7 @@ export type PublicSetup = {
   done: boolean
 }
 
-async function idForToken(token: string): Promise<string | null> {
+export async function idForToken(token: string): Promise<string | null> {
   if (!/^[A-Za-z0-9_-]{20,40}$/.test(token)) return null
   const row = await prisma.appSetting.findUnique({ where: { key: PUBLIC_KEY(token) } })
   return row?.value ?? null

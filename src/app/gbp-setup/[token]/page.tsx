@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation'
+import { connectMode, connectPage } from '@/lib/gbp-connect'
 import { publicSetup } from '@/lib/gbp-setup'
 import { SetupView } from './setup-view'
 
@@ -18,5 +19,7 @@ export default async function GbpSetupPage({ params }: { params: Promise<{ token
   const { token } = await params
   const setup = await publicSetup(token)
   if (!setup) notFound()
-  return <SetupView token={token} setup={setup} />
+  // Their last step, once Connect Google is switched on: only while they haven't connected.
+  const connect = (await connectMode()) === 'on' && (await connectPage(token))?.view === 'ready'
+  return <SetupView token={token} setup={setup} connect={connect} />
 }

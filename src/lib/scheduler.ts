@@ -45,6 +45,7 @@ import { maybeCheckStalePublishes, maybeRunSeoWatch } from './seo/site-watch'
 import { reconcileOnboardingSheet } from './onboarding-sheet'
 import { backfillFromSheet, sheetSyncEnabled } from './tracker/sheet-sync'
 import { sweepLeadAlertInstalls } from './lead-alert-install'
+import { maybeSyncGoogleProfiles } from './gbp-connect'
 import { maybeCheckListings, maybeSendGbpReminders, maybeSendQueuedSetups } from './gbp-setup'
 import { maybeAlertWhopSignups } from './whop-signup-alerts'
 import { maybePollStripeSignups } from './stripe-signup-alerts'
@@ -553,6 +554,12 @@ export function initScheduler() {
         if (n) console.log(`[scheduler] google profile: ${n} verification reminder(s) texted`)
       })
       .catch((err) => console.error('[scheduler] google profile reminders failed:', err))
+    // Connect Google: keep the profiles owners connected up to date, each once a day (nothing while it's switched off).
+    void maybeSyncGoogleProfiles()
+      .then((r) => {
+        if (r) console.log(`[scheduler] google connect: ${r.synced} profile(s) checked, ${r.changes} change(s)`)
+      })
+      .catch((err) => console.error('[scheduler] google connect failed:', err))
     // Lovable ↔ GitHub: nudge Lovable when it misses an engine merge, and merge
     // edits it parked on lovable-sync back into main (every 10 min).
     void maybeHealLovableSync()

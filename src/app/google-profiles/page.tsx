@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/ui/page-header'
 import { GBP_STATUS_LABEL, instructionsText, type GbpInputs } from '@/lib/gbp-kit'
 import { listingTown } from '@/lib/gbp-plan'
 import type { GbpRow } from '@/lib/gbp-setup'
+import { ConnectSwitch } from './connect-switch'
 
 type View = 'send' | 'waiting' | 'check' | 'done' | 'unknown' | 'all'
 
@@ -111,6 +112,8 @@ export default function GoogleProfilesPage() {
           </a>
         }
       />
+
+      <ConnectSwitch />
 
       <div className="flex flex-wrap items-center gap-1.5">
         {VIEWS.map((v) => (
