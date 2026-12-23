@@ -21,7 +21,8 @@ It can be a client's profile. Checked on 2026-12-23:
 | Lead Genisys (our own) | | No: Google disabled it in July 2025 as not eligible |
 
 So one current client with an older, verified profile has to add `alex@leadgenisys.com` as a manager.
-Best five, because their profile already links to the site we built: Botnari, Buckeye, Dillard Winchester, J&S, M&Y.
+Ask **Botnari Construction** (David) first: the profile links only to our site, has its hours, and David was already
+answering reviews on it six months ago. Second is Buckeye Fencing (Dennis): 16 reviews over three years, but no hours yet.
 
 How the owner does it: search their business name on Google while signed in, tap the three dots,
 **Business Profile settings**, **People and access**, **Add**, type `alex@leadgenisys.com`, choose **Manager**, **Invite**.
@@ -77,7 +78,7 @@ The project's quota changes from 0 to 300 requests a minute. Then:
 4. In the Vault: client ID as **Google Profile App**, client secret as **Google Profile App Secret**.
 5. Google Profiles, Connect Google: **Test**. Connect one client who agreed to go first, press **Preview an update**, then **Update now**.
 6. Submit the app for Google's verification. Until it passes, owners see a "Google hasn't verified this app" warning, and only 100 people can connect. Google may ask for the pages to be on our own domain instead of onrender.com.
-7. Publish the onboarding form in Lovable, so its last page can show Connect Google (nxrth007/genisysclientonboarding 7f4c81e).
+7. Publish the onboarding form in Lovable, so its last page can show Connect Google (nxrth007/genisysclientonboarding 7f4c81e). Genisys OS needs nothing: the card shows on owners' dashboards once the switch is On.
 8. Switch to **On**.
 
 Check on the first real connection: that Google accepts our added services under the profile's category, and that posts with a guide's picture go through. Both are only tested against a pretend Google so far.
