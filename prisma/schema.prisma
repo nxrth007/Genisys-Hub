@@ -799,6 +799,7 @@ model Client {
 
   /// Website changes the client asked for, on Sites → Changes Board (src/lib/site-changes).
   siteChangeTickets       SiteChangeTicket[]
+  keepPage                KeepPage?
 }
 
 // -----------------------------------------------------------------------------
@@ -3959,4 +3960,39 @@ model SiteChangeTicket {
 
   @@index([status, receivedAt])
   @@index([clientId])
+}
+
+/// A client's private "keep your site" page (/keep/<token>, src/lib/keep): their site, the work so far, the
+/// customers it brought in and the price, with a yes or a no at the bottom. One per client. Making one sends nothing.
+model KeepPage {
+  id              String    @id @default(cuid())
+  clientId        String    @unique
+  client          Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  /// The secret in the link.
+  token           String    @unique
+  /// What the page offers. Staff can change both until the client says yes.
+  amountCents     Int
+  /// "2027-01-04": free until this day. Null: the price starts with their first payment.
+  startsOn        String?
+  createdBy       String?
+  /// Times it was opened in a browser that isn't signed in as Genisys.
+  opens           Int       @default(0)
+  firstOpenedAt   DateTime?
+  lastOpenedAt    DateTime?
+  /// yes | no. A no can become a yes; a yes is final here. Every answer also goes in ServiceLedgerEntry.
+  answer          String?
+  answeredAt      DateTime?
+  /// The name they typed.
+  answerName      String?
+  /// What they wrote when they said no.
+  answerNote      String?   @db.Text
+  answerIp        String?
+  answerUserAgent String?   @db.Text
+  /// Word for word what they agreed to, and the sha256 of the whole answer.
+  answerTerms     String?   @db.Text
+  answerHash      String?
+  /// Everything the page showed them at that moment.
+  answerShown     Json?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 }

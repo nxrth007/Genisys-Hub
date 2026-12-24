@@ -1,17 +1,17 @@
 import { prisma } from '@/lib/prisma'
 import { lastGscHealth } from '@/lib/seo/gsc-health'
+import { customerForms, onlyLeads, whoReachedOut } from './real-leads'
 import type { HlStage } from './types'
 
 /** A text to a missed caller within this long counts as the text-back (quiet hours can hold it overnight). */
 const TEXT_BACK_MS = 12 * 60 * 60_000
 
 /** What the system did between two dates: the results' headline counts (also run for the period before, to compare). */
-async function resultCounts(accountId: string, from: Date, to: Date) {
+async function resultCounts(accountId: string, from: Date, to: Date, leads: number) {
   const range = { gte: from, lt: to }
   const reviewFlows = (await prisma.hlWorkflow.findMany({ where: { accountId, template: 'review_request' }, select: { id: true } })).map((w) => w.id)
-  const [leads, forms, booked, reviewRequests] = await Promise.all([
-    prisma.hlContact.count({ where: { accountId, createdAt: range, NOT: { tags: { has: 'spam' } } } }),
-    prisma.hlFormSubmission.count({ where: { accountId, createdAt: range, status: 'delivered' } }),
+  const [forms, booked, reviewRequests] = await Promise.all([
+    customerForms(accountId, from, to),
     prisma.hlAppointment.count({ where: { accountId, createdAt: range, status: { notIn: ['cancelled', 'invalid'] } } }),
     reviewFlows.length ? prisma.hlWorkflowRun.count({ where: { accountId, workflowId: { in: reviewFlows }, createdAt: range } }) : Promise.resolve(0),
   ])
@@ -46,12 +46,14 @@ async function searchLast28(clientId: string | null): Promise<{ clicks: number; 
  * (leads, calls and the missed-call text-back, texts, appointments booked,
  * review requests, Google search) against the period before, then GHL's
  * widgets (funnel, lead sources, tasks) and calls, texts and leads per day.
+ * Leads are customers who reached out (./lead-plan.ts), never every contact.
  */
 export async function dashboardStats(accountId: string, days = 30) {
   const since = new Date(Date.now() - days * 86_400_000)
-  const [contacts, forms, missed, answered, sent, received, failed, pipelines, opps, recent, sources, tasks, appointments] = await Promise.all([
-    prisma.hlContact.count({ where: { accountId, createdAt: { gte: since }, NOT: { tags: { has: 'spam' } } } }),
-    prisma.hlFormSubmission.count({ where: { accountId, createdAt: { gte: since }, status: 'delivered' } }),
+  const before = new Date(since.getTime() - days * 86_400_000)
+  const [people, newest, missed, answered, sent, received, failed, pipelines, opps, tasks, appointments] = await Promise.all([
+    whoReachedOut({ accountIds: [accountId], from: before }),
+    whoReachedOut({ accountIds: [accountId], take: 40 }),
     prisma.hlMessage.count({ where: { accountId, channel: 'call', status: 'missed', createdAt: { gte: since } } }),
     prisma.hlMessage.count({ where: { accountId, channel: 'call', status: 'answered', createdAt: { gte: since } } }),
     prisma.hlMessage.count({ where: { accountId, channel: 'sms', direction: 'outbound', status: { in: ['queued', 'sent', 'delivered'] }, createdAt: { gte: since } } }),
@@ -59,8 +61,6 @@ export async function dashboardStats(accountId: string, days = 30) {
     prisma.hlMessage.count({ where: { accountId, channel: 'sms', direction: 'outbound', status: { in: ['failed', 'undelivered'] }, createdAt: { gte: since } } }),
     prisma.hlPipeline.findMany({ where: { accountId }, orderBy: { createdAt: 'asc' } }),
     prisma.hlOpportunity.findMany({ where: { accountId }, select: { pipelineId: true, stageId: true, status: true, value: true, source: true, createdAt: true } }),
-    prisma.hlContact.findMany({ where: { accountId }, orderBy: { createdAt: 'desc' }, take: 8, select: { id: true, firstName: true, lastName: true, phone: true, email: true, source: true, createdAt: true } }),
-    prisma.hlContact.groupBy({ by: ['source'], where: { accountId, createdAt: { gte: since } }, _count: { _all: true } }),
     prisma.hlTask.findMany({
       where: { accountId, completed: false },
       orderBy: [{ dueDate: { sort: 'asc', nulls: 'last' } }],
@@ -75,17 +75,18 @@ export async function dashboardStats(accountId: string, days = 30) {
     }),
   ])
   const now = new Date()
-  const [account, current, previous, backed, byDay] = await Promise.all([
+  const all = onlyLeads(people)
+  const leads = all.filter((l) => l.createdAt >= since)
+  const [account, current, previous, backed] = await Promise.all([
     prisma.hlAccount.findUnique({ where: { id: accountId }, select: { clientId: true, numbers: { where: { status: 'active' }, select: { verificationStatus: true } } } }),
-    resultCounts(accountId, since, now),
-    resultCounts(accountId, new Date(since.getTime() - days * 86_400_000), since),
+    resultCounts(accountId, since, now, leads.length),
+    resultCounts(accountId, before, since, all.length - leads.length),
     textedBack(accountId, since),
-    prisma.hlContact.findMany({ where: { accountId, createdAt: { gte: since } }, select: { createdAt: true } }),
   ])
   const search = await searchLast28(account?.clientId ?? null).catch(() => null)
   const texting: 'live' | 'pending' | 'none' = account?.numbers.some((n) => n.verificationStatus === 'approved') ? 'live' : account?.numbers.length ? 'pending' : 'none'
   const daily: number[] = Array.from({ length: days }, () => 0)
-  for (const c of byDay) {
+  for (const c of leads) {
     const i = days - 1 - Math.floor((Date.now() - c.createdAt.getTime()) / 86_400_000)
     if (i >= 0 && i < days) daily[i]++
   }
@@ -113,12 +114,14 @@ export async function dashboardStats(accountId: string, days = 30) {
     }
     oppSources.set(k, cur)
   }
+  const sources = new Map<string, number>()
+  for (const l of leads) sources.set(l.source ?? 'unknown', (sources.get(l.source ?? 'unknown') ?? 0) + 1)
   return {
     days,
     /** First day of the daily series, for its labels. */
     since: new Date(Date.now() - (days - 1) * 86_400_000).toISOString(),
-    contacts,
-    forms,
+    contacts: leads.length,
+    forms: current.forms,
     missed,
     answered,
     sent,
@@ -130,12 +133,16 @@ export async function dashboardStats(accountId: string, days = 30) {
     pipeline: pipeline ? { id: pipeline.id, name: pipeline.name, stages } : null,
     opportunities: { open: status('open'), won, lost, abandoned: status('abandoned') },
     conversion: won.count + lost.count ? Math.round((won.count / (won.count + lost.count)) * 100) : null,
-    sources: sources
-      .map((s) => ({ source: s.source ?? 'unknown', leads: s._count._all, won: oppSources.get(s.source ?? 'unknown')?.won ?? 0, value: oppSources.get(s.source ?? 'unknown')?.value ?? 0 }))
+    sources: [...sources]
+      .map(([source, n]) => ({ source, leads: n, won: oppSources.get(source)?.won ?? 0, value: oppSources.get(source)?.value ?? 0 }))
       .sort((a, b) => b.leads - a.leads)
       .slice(0, 8),
     tasks,
     appointments,
-    recent,
+    /** Leads and callers: a caller with no name may still be worth a call back. */
+    recent: newest
+      .filter((c) => c.kind === 'lead' || c.kind === 'caller')
+      .slice(0, 8)
+      .map(({ id, firstName, lastName, phone, email, source, createdAt }) => ({ id, firstName, lastName, phone, email, source, createdAt })),
   }
 }

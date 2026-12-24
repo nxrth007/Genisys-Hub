@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { DAY, NOT_BLOCKED, accountLink, clip, contactLink, missedWithoutFollowUp, personName, waitingOnReply, when } from './ask-data'
 import { launchpad } from './launchpad'
 import { textingReady } from './messages'
+import { onlyLeads, perAccount, whoReachedOut } from './real-leads'
 
 /**
  * Ask AI's "Needs attention" list: what to look at before asking anything,
@@ -49,7 +50,7 @@ export async function accountAttention(accountId: string): Promise<Attention> {
     prisma.hlOpportunity.findMany({ where: quietWhere, orderBy: { value: 'desc' }, take: SHOW, include: { contact: { select: { ...CONTACT.select, lastMessageAt: true } } } }),
     prisma.hlOpportunity.count({ where: quietWhere }),
     launchpad(accountId),
-    prisma.hlContact.count({ where: { accountId, createdAt: { gte: new Date(now - DAY) } } }),
+    whoReachedOut({ accountIds: [accountId], from: new Date(now - DAY) }).then((r) => onlyLeads(r).length),
     prisma.hlAppointment.count({ where: { accountId, ...NOT_BLOCKED, startTime: today(tz), status: { notIn: ['cancelled', 'invalid'] } } }),
     prisma.hlContact.count({ where: { accountId, unread: { gt: 0 } } }),
     prisma.hlTask.count({ where: { accountId, completed: false, dueDate: { lt: today(tz).lt } } }),
@@ -122,7 +123,7 @@ export async function agencyAttention(): Promise<Attention> {
   const now = Date.now()
   const d7 = new Date(now - 7 * DAY)
   const d14 = new Date(now - 14 * DAY)
-  const [accounts, waiting, missed, failedMsgs, failedRuns, lastLead, leads24, appts] = await Promise.all([
+  const [accounts, waiting, missed, failedMsgs, failedRuns, people, appts] = await Promise.all([
     prisma.hlAccount.findMany({
       where: { archivedAt: null },
       orderBy: { name: 'asc' },
@@ -132,11 +133,12 @@ export async function agencyAttention(): Promise<Attention> {
     missedWithoutFollowUp(null, d7),
     prisma.hlMessage.groupBy({ by: ['accountId'], where: { direction: 'outbound', status: { in: ['failed', 'undelivered'] }, createdAt: { gte: d7 } }, _count: { _all: true } }),
     prisma.hlWorkflowRun.groupBy({ by: ['accountId'], where: { status: 'failed', updatedAt: { gte: d7 } }, _count: { _all: true } }),
-    prisma.hlContact.groupBy({ by: ['accountId'], _max: { createdAt: true } }),
-    prisma.hlContact.count({ where: { createdAt: { gte: new Date(now - DAY) }, account: { archivedAt: null } } }),
+    whoReachedOut(),
     prisma.hlAppointment.count({ where: { ...NOT_BLOCKED, startTime: today(tz), status: { notIn: ['cancelled', 'invalid'] }, account: { archivedAt: null } } }),
   ])
   const live = new Set(accounts.map((a) => a.id))
+  const lastLead = perAccount(people)
+  const leads24 = onlyLeads(people).filter((l) => live.has(l.accountId) && l.createdAt.getTime() >= now - DAY).length
   const count = (rows: { accountId: string }[]) => {
     const m = new Map<string, number>()
     for (const r of rows) if (live.has(r.accountId)) m.set(r.accountId, (m.get(r.accountId) ?? 0) + 1)
@@ -154,7 +156,7 @@ export async function agencyAttention(): Promise<Attention> {
   const clients = accounts.filter((a) => a.clientId)
   const quiet = clients
     .filter((a) => a.createdAt < d14)
-    .map((a) => ({ a, last: lastLead.find((l) => l.accountId === a.id)?._max.createdAt ?? null }))
+    .map((a) => ({ a, last: lastLead.get(a.id)?.last ?? null }))
     .filter((x) => !x.last || x.last < d14)
     .sort((x, y) => (x.last?.getTime() ?? 0) - (y.last?.getTime() ?? 0))
   const notTexting = clients

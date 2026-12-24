@@ -30,6 +30,7 @@ import type { ChurnSummary } from '@/lib/churn-plan'
 import { ChurnButton, ChurnDialog } from '@/components/clients/churn-dialog'
 import { PageHeader } from '@/components/ui/page-header'
 import { OnboardingHealth } from '@/components/clients/onboarding-health'
+import { KeepPageSection, KeepPagesPanel } from '@/components/clients/keep-pages'
 import { BillingChip, BillingSection, SubscriptionsPanel, useClientSubscriptions } from '@/components/clients/subscriptions-panel'
 import type { ClientBilling } from '@/lib/stripe-billing-plan'
 import { LovableGitWatch } from '@/components/clients/lovable-git-watch'
@@ -488,6 +489,14 @@ function ClientsPage() {
 
       {/* Every client's Stripe subscription: filter by where they stand, who's not in Stripe, who's in Stripe with no client. */}
       <SubscriptionsPanel
+        onOpenClient={(id) => {
+          const c = clients.find((x) => x.id === id)
+          if (c) setActive(c)
+        }}
+      />
+
+      {/* Each client's private page with a button to keep their site: links, who opened it, who said yes. */}
+      <KeepPagesPanel
         onOpenClient={(id) => {
           const c = clients.find((x) => x.id === id)
           if (c) setActive(c)
@@ -1059,6 +1068,9 @@ function ClientDetailDialog({
 
         {/* Their Stripe subscription: status, plan, next charge, the customer in Stripe */}
         <BillingSection clientId={client.id} emails={[client.contactEmail, i?.leadEmail, i?.businessContact]} />
+
+        {/* Their private page with a button to keep the site */}
+        <KeepPageSection clientId={client.id} />
 
         {/* Contact */}
         <Section label="Contact">

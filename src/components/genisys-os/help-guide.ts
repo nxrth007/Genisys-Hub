@@ -186,7 +186,7 @@ export const HELP_TOPICS: HelpTopic[] = [
           'The top row counts what came in, and what Genisys OS did for you, over the dates you pick:',
           {
             bullets: [
-              '**New leads**: new people who reached out.',
+              '**New leads**: customers who reached out and said who they are or what they need. Your own tests, sales pitches and callers who left no name aren’t counted.',
               '**Website form & chat**: leads from your website’s form and chat box.',
               '**Calls answered**, with how many were missed underneath.',
               '**Missed calls texted back**: how many missed callers got an automatic text from your business number.',
@@ -195,6 +195,7 @@ export const HELP_TOPICS: HelpTopic[] = [
               '**Seen on Google**: how many times your website showed up in Google searches in the last 28 days, and how many people clicked through to it.',
             ],
           },
+          'Is somebody counted who isn’t a customer? Open their contact and add the tag **not a lead**. If a caller turns out to be a customer, add their name and they count.',
           'Most tiles also compare with the days before, for example **+3 vs the 30 days before**.',
           'Below that you’ll find **Upcoming appointments**, **Latest leads** (tap one to open the conversation), **Tasks**, **Where leads came from**, **New leads per day**, and your **Pipeline**: how many jobs are in each stage and what they’re worth.',
         ],

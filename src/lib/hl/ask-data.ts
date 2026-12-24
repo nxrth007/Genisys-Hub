@@ -5,6 +5,7 @@ import { readProfile } from './accounts'
 import { launchpad } from './launchpad'
 import { prettyPhone } from './merge'
 import { textingReady } from './messages'
+import { onlyLeads, perAccount, whoReachedOut } from './real-leads'
 import type { HlStage } from './types'
 
 /**
@@ -430,9 +431,8 @@ export async function activityStats(s: Scope, f: Record<string, unknown>) {
   const range = { gte: after, lt: before }
   const acct = s.accountId
   const msg = (where: Prisma.HlMessageWhereInput) => prisma.hlMessage.count({ where: { accountId: acct, createdAt: range, ...where } })
-  const [leads, sources, forms, formNames, textsOut, textsIn, textsFailed, emailsOut, emailsIn, callsAnswered, callsMissed, booked, won, lost, newDeals] = await Promise.all([
-    prisma.hlContact.findMany({ where: { accountId: acct, createdAt: range, NOT: { tags: { has: 'spam' } } }, select: { id: true, createdAt: true }, take: 2000 }),
-    prisma.hlContact.groupBy({ by: ['source'], where: { accountId: acct, createdAt: range, NOT: { tags: { has: 'spam' } } }, _count: { _all: true } }),
+  const [people, forms, formNames, textsOut, textsIn, textsFailed, emailsOut, emailsIn, callsAnswered, callsMissed, booked, won, lost, newDeals] = await Promise.all([
+    whoReachedOut({ accountIds: [acct], from: after, to: before, take: 2000 }),
     prisma.hlFormSubmission.groupBy({ by: ['formId'], where: { accountId: acct, createdAt: range, status: 'delivered' }, _count: { _all: true } }),
     prisma.hlForm.findMany({ where: { accountId: acct }, select: { id: true, name: true } }),
     msg({ channel: 'sms', direction: 'outbound', status: { notIn: ['failed', 'undelivered'] } }),
@@ -447,6 +447,9 @@ export async function activityStats(s: Scope, f: Record<string, unknown>) {
     prisma.hlOpportunity.aggregate({ where: { accountId: acct, status: 'lost', closedAt: range }, _count: { _all: true }, _sum: { value: true } }),
     prisma.hlOpportunity.count({ where: { accountId: acct, createdAt: range } }),
   ])
+  const leads = onlyLeads(people)
+  const sources = new Map<string, number>()
+  for (const l of leads) sources.set(l.source ?? 'unknown', (sources.get(l.source ?? 'unknown') ?? 0) + 1)
   // Speed to lead: from coming in to the first text, call or email out.
   const firstOut = leads.length
     ? await prisma.hlMessage.groupBy({
@@ -467,7 +470,8 @@ export async function activityStats(s: Scope, f: Record<string, unknown>) {
     from: when(after, s.tz),
     to: when(before, s.tz),
     new_leads: leads.length,
-    leads_by_source: Object.fromEntries(sources.map((x) => [x.source ?? 'unknown', x._count._all])),
+    leads_by_source: Object.fromEntries(sources),
+    callers_with_no_name: people.filter((p) => p.kind === 'caller').length,
     form_submissions: Object.fromEntries(forms.map((x) => [formName(x.formId), x._count._all])),
     texts: { sent: textsOut, received: textsIn, failed: textsFailed },
     emails: { sent: emailsOut, received: emailsIn },
@@ -514,19 +518,20 @@ export async function subAccounts(f: Record<string, unknown>) {
   const d7 = new Date(now - 7 * DAY)
   const d30 = new Date(now - 30 * DAY)
   const q = text(f.name)?.toLowerCase()
-  const [accounts, leads7, leads30, lastLead, failed7, runsFailed7, open] = await Promise.all([
+  const [accounts, people, failed7, runsFailed7, open] = await Promise.all([
     prisma.hlAccount.findMany({
       where: { archivedAt: null },
       orderBy: { name: 'asc' },
       select: { id: true, name: true, clientId: true, createdAt: true, profile: true, numbers: { where: { status: 'active' }, select: { kind: true, verificationStatus: true } } },
     }),
-    prisma.hlContact.groupBy({ by: ['accountId'], where: { createdAt: { gte: d7 } }, _count: { _all: true } }),
-    prisma.hlContact.groupBy({ by: ['accountId'], where: { createdAt: { gte: d30 } }, _count: { _all: true } }),
-    prisma.hlContact.groupBy({ by: ['accountId'], _max: { createdAt: true } }),
+    whoReachedOut(),
     prisma.hlMessage.groupBy({ by: ['accountId'], where: { createdAt: { gte: d7 }, direction: 'outbound', status: { in: ['failed', 'undelivered'] } }, _count: { _all: true } }),
     prisma.hlWorkflowRun.groupBy({ by: ['accountId'], where: { updatedAt: { gte: d7 }, status: 'failed' }, _count: { _all: true } }),
     prisma.hlOpportunity.groupBy({ by: ['accountId'], where: { status: 'open' }, _count: { _all: true }, _sum: { value: true } }),
   ])
+  const ever = perAccount(people)
+  const leads7 = perAccount(people.filter((p) => p.createdAt >= d7))
+  const leads30 = perAccount(people.filter((p) => p.createdAt >= d30))
   const pick = <T extends { accountId: string }>(rows: T[], id: string) => rows.find((r) => r.accountId === id)
   const tz = 'America/New_York'
   const rows = accounts
@@ -537,9 +542,9 @@ export async function subAccounts(f: Record<string, unknown>) {
         id: a.id,
         name: a.name,
         client: !!a.clientId,
-        leads_7_days: pick(leads7, a.id)?._count._all ?? 0,
-        leads_30_days: pick(leads30, a.id)?._count._all ?? 0,
-        last_lead: when(pick(lastLead, a.id)?._max.createdAt ?? null, tz),
+        leads_7_days: leads7.get(a.id)?.count ?? 0,
+        leads_30_days: leads30.get(a.id)?.count ?? 0,
+        last_lead: when(ever.get(a.id)?.last ?? null, tz),
         texting: !number ? 'no number' : textingReady(number).ok ? 'live' : number.kind === 'toll_free' ? 'toll-free verification pending' : 'A2P registration pending',
         failed_messages_7_days: pick(failed7, a.id)?._count._all ?? 0,
         failed_automations_7_days: pick(runsFailed7, a.id)?._count._all ?? 0,

@@ -52,6 +52,11 @@ export function RootShell({ children }: { children: React.ReactNode }) {
     return <>{children}</>
   }
 
+  if (pathname.startsWith('/keep/')) {
+    // A client's private "keep your site" page: no Hub chrome.
+    return <>{children}</>
+  }
+
   if (pathname === '/agent' || pathname.startsWith('/agent/')) {
     return <AgentShell>{children}</AgentShell>
   }

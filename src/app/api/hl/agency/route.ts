@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { readImportState, defaultAccountId } from '@/lib/hl/ghl-import'
 import { hlGuard } from '@/lib/hl/http'
 import { registrarStatus } from '@/lib/hl/porkbun'
+import { perAccount, whoReachedOut } from '@/lib/hl/real-leads'
 import { twilioOverview } from '@/lib/hl/twilio'
 import { CUSTOMER_PIPELINE, CUSTOMER_STAGES, KIT_FOLDERS, KIT_VERSION, REVIEW_REQUEST_FORM, REVIEW_SURVEY, clientKitWorkflows } from '@/lib/hl/client-kit'
 
@@ -37,15 +38,14 @@ export async function GET() {
   const now = new Date()
   const d30 = new Date(now.getTime() - 30 * 86_400_000)
   const d7 = new Date(now.getTime() - 7 * 86_400_000)
-  const [accounts, clientsWithout, leads30, leads7, texts7, upcoming, open, won30, twilio, porkbun, homeId, kitted] = await Promise.all([
+  const [accounts, clientsWithout, people, texts7, upcoming, open, won30, twilio, porkbun, homeId, kitted] = await Promise.all([
     prisma.hlAccount.findMany({
       where: { archivedAt: null },
       orderBy: { name: 'asc' },
       select: { id: true, name: true, ghlLocationId: true, createdAt: true, numbers: { where: { status: 'active' }, select: { kind: true, verificationStatus: true } }, _count: { select: { contacts: true, workflows: true, calendars: true, domains: true } } },
     }),
     prisma.client.count({ where: { archivedAt: null, hlAccount: null } }),
-    prisma.hlContact.groupBy({ by: ['accountId'], where: { createdAt: { gte: d30 } }, _count: { _all: true } }),
-    prisma.hlContact.groupBy({ by: ['accountId'], where: { createdAt: { gte: d7 } }, _count: { _all: true } }),
+    whoReachedOut({ from: d30 }),
     prisma.hlMessage.groupBy({ by: ['accountId'], where: { createdAt: { gte: d7 }, channel: 'sms' }, _count: { _all: true } }),
     prisma.hlAppointment.groupBy({ by: ['accountId'], where: { startTime: { gte: now }, status: { notIn: ['cancelled', 'invalid'] } }, _count: { _all: true } }),
     prisma.hlOpportunity.groupBy({ by: ['accountId'], where: { status: 'open' }, _count: { _all: true }, _sum: { value: true } }),
@@ -56,6 +56,8 @@ export async function GET() {
     // Sub-accounts with the kit: they have its quote-form workflow.
     prisma.hlWorkflow.groupBy({ by: ['accountId'], where: { template: 'quote_form', deletedAt: null, account: { archivedAt: null } } }),
   ])
+  const leads30 = perAccount(people)
+  const leads7 = perAccount(people.filter((p) => p.createdAt >= d7))
   const pick = <T extends { accountId: string }>(rows: T[], id: string) => rows.find((r) => r.accountId === id)
   const rows = accounts.map((a) => ({
     id: a.id,
@@ -63,8 +65,8 @@ export async function GET() {
     home: a.id === homeId,
     fromGhl: !!a.ghlLocationId,
     contacts: a._count.contacts,
-    leads30: pick(leads30, a.id)?._count._all ?? 0,
-    leads7: pick(leads7, a.id)?._count._all ?? 0,
+    leads30: leads30.get(a.id)?.count ?? 0,
+    leads7: leads7.get(a.id)?.count ?? 0,
     texts7: pick(texts7, a.id)?._count._all ?? 0,
     upcoming: pick(upcoming, a.id)?._count._all ?? 0,
     openDeals: pick(open, a.id)?._count._all ?? 0,
