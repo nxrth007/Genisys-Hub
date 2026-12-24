@@ -38,9 +38,9 @@ export function emailHoursOk(now: number = Date.now()): boolean {
   return hour >= 9 && hour < 18
 }
 
-/** The form, signed straight in when we have their checkout (the signup page sends them the same link). */
+/** The form, signed straight in when we have their checkout: Stripe's (cs_…) or their Whop payment (pay_…). The signup page sends them the same link. */
 export function onboardingLink(sessionId: string | null | undefined): string {
-  return sessionId && /^cs_(live|test)_[A-Za-z0-9]+$/.test(sessionId) ? `${ONBOARDING_FORM_URL}?session_id=${sessionId}` : ONBOARDING_FORM_URL
+  return sessionId && /^(cs_(live|test)_[A-Za-z0-9]+|pay_[A-Za-z0-9]{6,64})$/.test(sessionId) ? `${ONBOARDING_FORM_URL}?session_id=${sessionId}` : ONBOARDING_FORM_URL
 }
 
 /** "December 18": a date as people say it, Eastern. */
@@ -63,9 +63,9 @@ const SIGN_OFF = 'Alex\nLead Genisys'
 
 /**
  * The welcome email. Plain words, like a person wrote it. `sessionId` signs them in from the link;
- * `trialEnd` is when the free month ends.
+ * `trialEnd` is when the first month ends; `paidTrial`: they paid $1 for it on Whop, so it isn't free.
  */
-export function welcomeEmail(o: { name: string | null | undefined; email: string; sessionId?: string | null; trialEnd?: string | null }): Email {
+export function welcomeEmail(o: { name: string | null | undefined; email: string; sessionId?: string | null; trialEnd?: string | null; paidTrial?: boolean }): Email {
   const first = firstName(o.name)
   const ends = longDate(o.trialEnd)
   const link = onboardingLink(o.sessionId)
@@ -73,7 +73,7 @@ export function welcomeEmail(o: { name: string | null | undefined; email: string
     subject: 'Welcome to Lead Genisys: your next step',
     body: [
       `Hi ${first || 'there'},`,
-      `Thanks for signing up with Lead Genisys! Your free trial has started${ends ? ` and runs through ${ends}` : ''}.`,
+      `Thanks for signing up with Lead Genisys! ${o.paidTrial ? `Your first 30 days have started${ends ? ` and run through ${ends}` : ''}` : `Your free trial has started${ends ? ` and runs through ${ends}` : ''}`}.`,
       `The one thing we need from you now is your onboarding form. It's how we build your website and set up your system, and we can't start until it's in. It takes about 10 minutes:`,
       `**[Fill out your onboarding form](${link})**`,
       `If that link doesn't open the form for you, go to ${ONBOARDING_FORM_URL} and enter the email you signed up with (${o.email}).`,
@@ -89,7 +89,7 @@ export function welcomeEmail(o: { name: string | null | undefined; email: string
  * Reminder `step` (0, 1 or 2). `signedUpAt` is when their trial started. A week or more in, it says
  * we can extend their trial: the build hasn't started, and their free month is running.
  */
-export function reminderEmail(o: { name: string | null | undefined; email: string; signedUpAt: string; trialEnd?: string | null; step: number; now?: number }): Email {
+export function reminderEmail(o: { name: string | null | undefined; email: string; signedUpAt: string; trialEnd?: string | null; step: number; now?: number; paidTrial?: boolean }): Email {
   const first = firstName(o.name)
   const days = Math.floor(((o.now ?? Date.now()) - Date.parse(o.signedUpAt)) / DAY)
   const started = longDate(o.signedUpAt)
@@ -111,7 +111,7 @@ export function reminderEmail(o: { name: string | null | undefined; email: strin
   ]
   if (extend) {
     parts.push(
-      `Since you signed up${started ? ` on ${started}` : ' a while ago'}, your free trial has been running while we wait on your form. Don't worry about that: we can extend your trial so you still get the full free time once your system is up and running. Just reply to this email and we'll take care of it.`,
+      `Since you signed up${started ? ` on ${started}` : ' a while ago'}, your ${o.paidTrial ? 'first 30 days have' : 'free trial has'} been running while we wait on your form. Don't worry about that: we can extend your trial so you still get the full ${o.paidTrial ? '30 days' : 'free time'} once your system is up and running. Just reply to this email and we'll take care of it.`,
     )
   }
   parts.push(extend ? `Any questions, or if something isn't working on the form, just reply here.` : `Questions, or something not working on the form? Just reply to this email.`, SIGN_OFF)

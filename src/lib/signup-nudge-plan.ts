@@ -1,18 +1,20 @@
 /**
  * The "didn't finish" texts (Ethan and Alex, 2026-11-30): someone types their name, email and
- * phone at free.leadgenisys.com and presses Start Free Trial, which opens a Stripe checkout, but
- * they never put their card in. Half an hour later they get a text, from Ethan: the trial is $0
- * today and free for 30 days, here's the link to finish, and if they want to know more first they
+ * phone at free.leadgenisys.com and presses the button, which opens a checkout, but
+ * they never put their card in. Half an hour later they get a text, from Ethan: what it costs
+ * today (src/lib/signup-offer.ts), here's the link to finish, and if they want to know more first they
  * can book a quick call. Two follow-ups come on days 2 and 5 (Alex, 2026-12-08) unless they've
  * signed up or written back by then.
  *
- * src/lib/stripe-signup-alerts.ts finds these in the five-minute look at Stripe's newest checkouts
+ * src/lib/stripe-signup-alerts.ts finds these in the five-minute look at Stripe's newest checkouts,
+ * src/lib/whop-signup.ts among the starts the page tells the Hub about when it sells on Whop,
  * and sends the texts from Lead Genisys's GHL line, one run per person ever. This file decides which
  * checkouts count, when a text may go, what each says, and which follow-up a run is due for. Pure:
  * the tests load it.
  */
 import { digits10, firstName } from './gbp-plan'
 import { splitName } from './hl/phone'
+import { SIGNUP_OFFER, type SignupOffer } from './signup-offer'
 import { isTrialCheckout } from './stripe-onboarding-plan'
 
 /** Straight to the checkout (the home page is the long version, with the trial further down). */
@@ -27,12 +29,13 @@ export const NUDGE_MAX_AGE_MS = 24 * 60 * 60_000
 
 /**
  * The text. Plain characters (straight apostrophes), first name when they typed a person's name.
- * The $0-today line answers why most people stop at the card step.
+ * The price-today line answers why most people stop at the card step.
  */
-export function signupNudgeText(name: string | null | undefined): string {
+export function signupNudgeText(name: string | null | undefined, offer: SignupOffer = SIGNUP_OFFER): string {
   const first = firstName(name)
+  const price = offer === 'whop' ? "It's $1 for your first 30 days, then $297/mo, cancel anytime:" : "It's $0 today, free for 30 days, cancel anytime:"
   return [
-    `Hey ${first || 'there'}, it's Ethan from Lead Genisys. Saw you didn't finish signing up. Let's get you booking more jobs! It's $0 today, free for 30 days, cancel anytime:`,
+    `Hey ${first || 'there'}, it's Ethan from Lead Genisys. Saw you didn't finish signing up. Let's get you booking more jobs! ${price}`,
     FINISH_SIGNUP_URL,
     '',
     'Questions first? Book a quick call with me:',
@@ -54,11 +57,11 @@ export const FOLLOW_UP_DAYS = [2, 5]
 export const FOLLOW_UP_GRACE_MS = 2 * DAY_MS
 
 /** Follow-up `step` (0: the day-2 text; 1: the day-5 text, the last one). Same voice and links as the first. */
-export function signupFollowUpText(step: number, name: string | null | undefined): string {
+export function signupFollowUpText(step: number, name: string | null | undefined, offer: SignupOffer = SIGNUP_OFFER): string {
   const hey = `Hey ${firstName(name) || 'there'}, `
   if (step === 0) {
     return [
-      `${hey}Ethan again from Lead Genisys. Your free month is still open: 30 days free, $0 today, cancel anytime. Finish signing up here:`,
+      `${hey}Ethan again from Lead Genisys. ${offer === 'whop' ? 'Your trial is still open: $1 for your first 30 days, then $297/mo, cancel anytime.' : 'Your free month is still open: 30 days free, $0 today, cancel anytime.'} Finish signing up here:`,
       FINISH_SIGNUP_URL,
       '',
       'Rather see how it works first? Grab a quick call with me:',
@@ -68,7 +71,7 @@ export function signupFollowUpText(step: number, name: string | null | undefined
     ].join('\n')
   }
   return [
-    `${hey}last one from me (Ethan at Lead Genisys). If booking more jobs is on your list this month, your free 30 days is still here:`,
+    `${hey}last one from me (Ethan at Lead Genisys). If booking more jobs is on your list this month, ${offer === 'whop' ? 'your first 30 days are still $1' : 'your free 30 days is still here'}:`,
     FINISH_SIGNUP_URL,
     '',
     "Or book a quick call and I'll walk you through it:",
@@ -134,13 +137,13 @@ export type NudgePlan =
   | { send: false; why: string }
 
 /** Whether the text goes and where: `phone` and `name` are what they typed on the signup page. */
-export function planSignupNudge(o: { phone: string | null | undefined; name: string | null | undefined }): NudgePlan {
+export function planSignupNudge(o: { phone: string | null | undefined; name: string | null | undefined; offer?: SignupOffer }): NudgePlan {
   const typed = (o.phone ?? '').trim()
   if (!typed) return { send: false, why: 'there is no phone number on the sign-up' }
   const ten = digits10(typed)
   if (!ten) return { send: false, why: `the phone number they typed (${typed.slice(0, 24)}) isn't a US number` }
   const { firstName: first, lastName } = splitName(o.name)
-  return { send: true, to: `+1${ten}`, message: signupNudgeText(o.name), firstName: first, lastName }
+  return { send: true, to: `+1${ten}`, message: signupNudgeText(o.name, o.offer), firstName: first, lastName }
 }
 
 /** +1 and ten digits for a US number, however they typed it; null for anything else. */
@@ -152,6 +155,7 @@ export function signupPhoneKey(phone: string | null | undefined): string | null 
 /**
  * One person's run of texts, kept by the Hub from the first text on (AppSetting
  * stripe.nudgeSeq:<customer id> while it runs, stripe.nudgeDone:<customer id> with why once it's over).
+ * Someone who started on Whop has no customer yet: their id is whop:<email>.
  */
 export type NudgeSequence = {
   v: 1

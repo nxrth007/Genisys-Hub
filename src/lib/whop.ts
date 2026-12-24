@@ -477,6 +477,36 @@ async function whopList(
   return { rows: rows.slice(0, max), truncated: rows.length >= max }
 }
 
+/** One payment as Whop sends it (metadata and all), or null when Whop doesn't know the id. */
+export async function getWhopPaymentRaw(id: string): Promise<Raw | null> {
+  return whopOne(`/payments/${encodeURIComponent(id)}`)
+}
+
+/** One membership as Whop sends it, or null when Whop doesn't know the id. */
+export async function getWhopMembershipRaw(id: string): Promise<Raw | null> {
+  return whopOne(`/memberships/${encodeURIComponent(id)}`)
+}
+
+async function whopOne(path: string): Promise<Raw | null> {
+  try {
+    const d = await whopGet(path, LEGACY_VERSION)
+    return d.data && typeof d.data === 'object' && !Array.isArray(d.data) ? (d.data as Raw) : d
+  } catch (err) {
+    if (err instanceof WhopError && err.status === 404) return null
+    throw err
+  }
+}
+
+/** The newest memberships as Whop sends them (the sign-up side reads their metadata: whop-signup-plan.ts). */
+export async function listWhopMembershipsRaw(companyId: string, max: number): Promise<Raw[]> {
+  return (await whopList('/memberships', LEGACY_VERSION, { account_id: companyId, order: 'created_at', direction: 'desc' }, max, 100)).rows
+}
+
+/** The newest payments as Whop sends them. */
+export async function listWhopPaymentsRaw(companyId: string, max: number): Promise<Raw[]> {
+  return (await whopList('/payments', LEGACY_VERSION, { company_id: companyId, order: 'created_at', direction: 'desc' }, max, 100)).rows
+}
+
 /** An amount in major units from any of Whop's encodings: 10.5, "10.50", or {amount: "10.50"}. */
 function amt(v: unknown): number | null {
   if (v && typeof v === 'object' && 'amount' in v) return num((v as Raw).amount)

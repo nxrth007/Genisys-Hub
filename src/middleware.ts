@@ -103,6 +103,9 @@ const PUBLIC_PATHS = [
   '/api/webhooks/stripe',
   // The onboarding form asks this with the verification key. The route checks it.
   '/api/public/checkout-verify',
+  // free.leadgenisys.com tells the Hub who's starting a sign-up and which terms they ticked. The route
+  // answers only that page's origins and rate-limits itself (src/app/api/public/signup-start/route.ts).
+  '/api/public/signup-start',
   // Claude access's one-time claim (src/lib/claude-access-plan.ts): the
   // computer claiming it isn't signed in yet. The code is the key: random,
   // five minutes, one use, rate-limited inside the route.

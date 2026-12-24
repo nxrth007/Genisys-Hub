@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse, after } from 'next/server'
 import { getSecretByName } from '@/lib/vault-service'
-import { hubAlert, hubAlertThrottled, hubLink } from '@/lib/hub-alerts'
+import { hubAlert, hubAlertThrottled } from '@/lib/hub-alerts'
 import { getCrmProvider, GHL_AGENCY_KEY_VAULT_NAME } from '@/lib/crm/provider'
-import { claimWhopSignup } from '@/lib/whop-signup-alerts'
-import { textTeam, whopSignupText } from '@/lib/team-sms'
-import { markTrackerStep } from '@/lib/onboarding-tracker'
+import { announceWhopSignup } from '@/lib/whop-signup-alerts'
+import { whopSignupDetails } from '@/lib/whop-signup'
 import { prisma } from '@/lib/prisma'
 import { recordJourney, setJourneyStage } from '@/lib/client-journey'
 import { extractWhopSignup, payloadShape, verifyWhopSignature, type WhopSignup } from '@/lib/whop-webhook'
@@ -84,7 +83,10 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({ ok: true })
 }
 
-async function handleSignup(m: WhopSignup) {
+async function handleSignup(event: WhopSignup) {
+  // What they typed on free.leadgenisys.com: Whop's own profile is usually just an email.
+  const details = event.membershipId ? await whopSignupDetails(event.membershipId, event.email) : null
+  const m: WhopSignup = { ...event, email: event.email ?? details?.email ?? null, name: details?.name ?? event.name, phone: event.phone ?? details?.phone ?? null }
   const label = m.name ?? m.email ?? (m.username ? `@${m.username}` : m.membershipId ?? 'someone')
 
   if (m.email) {
@@ -127,10 +129,7 @@ async function handleSignup(m: WhopSignup) {
   // Announce once, shared with the 5-minute poller in whop-signup-alerts.ts.
   if (!m.membershipId || process.env.NODE_ENV !== 'production') return
   try {
-    if (!(await claimWhopSignup(m.membershipId))) return
-    await textTeam(whopSignupText({ name: m.name, email: m.email, username: m.username, product: m.productTitle, price: null, link: hubLink('/payments') }), 'Whop sign-up')
-    const tracked = await markTrackerStep('signup', { emails: [m.email], name: m.name, business: m.businessName }, { addIfMissing: true })
-    if (!tracked.ok) console.warn(`[whop-webhook] tracker: ${tracked.detail}`)
+    await announceWhopSignup({ membershipId: m.membershipId, email: m.email, name: m.name, username: m.username, product: m.productTitle, price: null, businessName: m.businessName }, 'webhook', details ?? undefined)
   } catch (err) {
     console.error(`[whop-webhook] ${m.membershipId}: announce failed:`, err)
   }

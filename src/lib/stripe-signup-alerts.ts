@@ -113,8 +113,8 @@ const SMS_VAULT_ENTRY = 'GHL Genisys Token'
 /** `contactId`: the GHL contact the text went to, when GHL said. */
 type Sent = { sent: true; contactId: string | null } | { sent: false; why: string }
 
-/** The welcome text to the person who just signed up (src/lib/signup-welcome-plan.ts). Never throws. */
-async function welcomeNewMember(o: { phone: string | null; name: string | null; signedUpAt: string | null; now: number }): Promise<Sent> {
+/** The welcome text to the person who just signed up (src/lib/signup-welcome-plan.ts), on Stripe or on Whop. Never throws. */
+export async function welcomeNewMember(o: { phone: string | null; name: string | null; signedUpAt: string | null; now: number }): Promise<Sent> {
   const plan = planSignupWelcome(o)
   if (!plan.send) return { sent: false, why: plan.why }
   return textFromTeamLine(plan)
@@ -276,9 +276,11 @@ export async function nudgeUnfinishedSignups(list: unknown, now: number = Date.n
 const SEQ_PREFIX = 'stripe.nudgeSeq:'
 const SEQ_DONE_PREFIX = 'stripe.nudgeDone:'
 const SIGNED_UP_PREFIX = 'stripe.signedUp:'
+/** How a run that started on Whop is named, where a Stripe one has its cus_… id. */
+export const WHOP_RUN = 'whop:'
 
 /** The running sequence for a customer, as one AppSetting row. */
-async function saveSequence(seq: NudgeSequence): Promise<void> {
+export async function saveSequence(seq: NudgeSequence): Promise<void> {
   const key = `${SEQ_PREFIX}${seq.customerId}`
   const value = JSON.stringify(seq)
   await prisma.appSetting.upsert({ where: { key }, create: { key, value }, update: { value } })
@@ -303,7 +305,7 @@ async function finishSequence(key: string, seq: NudgeSequence | string, why: str
  * and stripe.signedUp:<+1…>): written for every announced sign-up, read by the follow-ups so nobody
  * who finished on another email keeps hearing they didn't finish.
  */
-async function rememberSignedUp(o: { customerId: string | null; phone: string | null }): Promise<void> {
+export async function rememberSignedUp(o: { customerId: string | null; phone: string | null }): Promise<void> {
   const at = new Date().toISOString()
   for (const id of [o.customerId, signupPhoneKey(o.phone)]) {
     if (!id) continue
@@ -312,15 +314,19 @@ async function rememberSignedUp(o: { customerId: string | null; phone: string | 
   }
 }
 
+/** The Hub's own record that this customer, or anyone on this phone, signed up. */
+export async function onSignedUpRecord(seq: Pick<NudgeSequence, 'customerId' | 'to'>): Promise<boolean> {
+  const keys = [`${SIGNED_UP_PREFIX}${seq.customerId}`, `${SIGNED_UP_PREFIX}${seq.to}`]
+  return (await prisma.appSetting.findMany({ where: { key: { in: keys } }, select: { key: true } })).length > 0
+}
+
 /**
  * Whether they've signed up: the Hub's own record first (this customer, or anyone on this phone),
  * then Stripe. 'gone' when Stripe no longer has the customer (deleted there), which can't be checked
  * and isn't guessed at. Throws StripeUnavailable when Stripe can't be asked.
  */
 async function signedUpSince(seq: NudgeSequence): Promise<boolean | 'gone'> {
-  const keys = [`${SIGNED_UP_PREFIX}${seq.customerId}`, `${SIGNED_UP_PREFIX}${seq.to}`]
-  const rows = await prisma.appSetting.findMany({ where: { key: { in: keys } }, select: { key: true } })
-  if (rows.length) return true
+  if (await onSignedUpRecord(seq)) return true
   try {
     return await customerSignedUp(seq.customerId)
   } catch (err) {
@@ -386,14 +392,18 @@ async function wroteBack(seq: NudgeSequence): Promise<{ ok: true; wrote: boolean
  * with why once it's over. One run's trouble (a database hiccup, say) is logged and leaves the
  * others alone. Returns how many it texted. Throws StripeUnavailable when Stripe can't be asked,
  * which stops the whole look (the next one tries again).
+ *
+ * Runs that started on Whop (whop:<email>) are the Whop look's (src/lib/whop-signup.ts), which
+ * passes `whop`: how to tell whether they've signed up there. So neither look waits for the other's
+ * provider, and no run is handled twice.
  */
-export async function followUpUnfinishedSignups(now: number = Date.now()): Promise<number> {
+export async function followUpUnfinishedSignups(now: number = Date.now(), whop?: { signedUp: (seq: NudgeSequence) => Promise<boolean> }): Promise<number> {
   if (!nudgeHoursOk(now)) return 0
-  const rows = await prisma.appSetting.findMany({ where: { key: { startsWith: SEQ_PREFIX } }, select: { key: true, value: true } })
+  const rows = (await prisma.appSetting.findMany({ where: { key: { startsWith: SEQ_PREFIX } }, select: { key: true, value: true } })).filter((r) => r.key.startsWith(`${SEQ_PREFIX}${WHOP_RUN}`) === !!whop)
   let texted = 0
   for (const row of rows) {
     try {
-      if (await followUpOne(row, now)) texted++
+      if (await followUpOne(row, now, whop?.signedUp ?? signedUpSince)) texted++
     } catch (err) {
       if (err instanceof StripeUnavailable) throw err
       console.error(`[stripe-signups] ${row.key.slice(SEQ_PREFIX.length)}: follow-up failed:`, err)
@@ -403,7 +413,7 @@ export async function followUpUnfinishedSignups(now: number = Date.now()): Promi
 }
 
 /** One run's turn in the look: true when it texted. */
-async function followUpOne(row: { key: string; value: string }, now: number): Promise<boolean> {
+async function followUpOne(row: { key: string; value: string }, now: number, hasSignedUp: (seq: NudgeSequence) => Promise<boolean | 'gone'>): Promise<boolean> {
   const seq = readNudgeSequence(row.value)
   if (!seq) {
     await finishSequence(row.key, row.value, "the record couldn't be read", now)
@@ -422,7 +432,7 @@ async function followUpOne(row: { key: string; value: string }, now: number): Pr
     console.warn(`[stripe-signups] ${label} passed over: ${next.why}`)
     return false
   }
-  const signedUp = await signedUpSince(seq)
+  const signedUp = await hasSignedUp(seq)
   if (signedUp) {
     await finishSequence(row.key, seq, signedUp === 'gone' ? 'Stripe no longer has this customer' : 'they signed up', now)
     return false
@@ -439,7 +449,7 @@ async function followUpOne(row: { key: string; value: string }, now: number): Pr
   // Written down before it goes: a crash mid-send can lose a text, never send one twice.
   seq.sent.push(new Date(now).toISOString())
   await saveSequence(seq)
-  const sent = await textFromTeamLine({ to: seq.to, message: signupFollowUpText(next.step, seq.name), firstName: seq.firstName, lastName: seq.lastName })
+  const sent = await textFromTeamLine({ to: seq.to, message: signupFollowUpText(next.step, seq.name, seq.customerId.startsWith(WHOP_RUN) ? 'whop' : undefined), firstName: seq.firstName, lastName: seq.lastName })
   if (!sent.sent) {
     await finishSequence(row.key, seq, `text ${next.step + 2} didn't go: ${sent.why}`, now)
     console.warn(`[stripe-signups] ${label} failed: ${sent.why}`)

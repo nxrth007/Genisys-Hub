@@ -100,3 +100,13 @@ test('a record that cannot be read is no record', () => {
   assert.equal(plan.readEmailRecord(JSON.stringify({ v: 1, customerId: 'cus_1' })), null)
   assert.deepEqual(plan.readEmailRecord(JSON.stringify(rec({ reminders: [at(3), 5] }))).reminders, [at(3)])
 })
+
+test('someone who paid $1 on Whop is never told their trial is free, and their payment opens the form', () => {
+  const welcome = plan.welcomeEmail({ name: 'maria lopez', email: 'maria@example.com', sessionId: 'pay_abcDEF123', trialEnd: '2027-01-23T15:00:00Z', paidTrial: true })
+  assert.match(welcome.body, /Your first 30 days have started and run through January 23\./)
+  assert.match(welcome.body, /\?session_id=pay_abcDEF123\)/)
+  const late = plan.reminderEmail({ name: 'Maria', email: 'maria@example.com', signedUpAt: at(0), step: 1, now: T0 + 12 * DAY, paidTrial: true })
+  assert.match(late.body, /your first 30 days have been running while we wait/)
+  assert.match(late.body, /we can extend your trial so you still get the full 30 days/)
+  for (const m of [welcome, late]) assert.doesNotMatch(m.body, /\bfree\b/i)
+})

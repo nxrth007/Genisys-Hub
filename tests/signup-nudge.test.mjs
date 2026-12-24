@@ -35,9 +35,9 @@ const NOW = Date.parse('2026-12-01T19:00:00Z')
 const MIN = 60_000
 const secs = (ms) => Math.floor(ms / 1000)
 
-test('the text: from Ethan, $0 today, the checkout link, and a call for anyone with questions', () => {
+test('the text for the free trial: from Ethan, $0 today, the checkout link, and a call for anyone with questions', () => {
   assert.equal(
-    plan.signupNudgeText('Maria Lopez'),
+    plan.signupNudgeText('Maria Lopez', 'stripe'),
     [
       "Hey Maria, it's Ethan from Lead Genisys. Saw you didn't finish signing up. Let's get you booking more jobs! It's $0 today, free for 30 days, cancel anytime:",
       'https://free.leadgenisys.com/signup',
@@ -132,7 +132,7 @@ test('the phone they typed, any US way; no phone or a foreign one means no text'
 
 test('the follow-ups: Ethan again on day 2, a last one on day 5, each with both links and STOP', () => {
   assert.equal(
-    plan.signupFollowUpText(0, 'Maria Lopez'),
+    plan.signupFollowUpText(0, 'Maria Lopez', 'stripe'),
     [
       'Hey Maria, Ethan again from Lead Genisys. Your free month is still open: 30 days free, $0 today, cancel anytime. Finish signing up here:',
       'https://free.leadgenisys.com/signup',
@@ -144,7 +144,7 @@ test('the follow-ups: Ethan again on day 2, a last one on day 5, each with both 
     ].join('\n'),
   )
   assert.equal(
-    plan.signupFollowUpText(1, 'Maria Lopez'),
+    plan.signupFollowUpText(1, 'Maria Lopez', 'stripe'),
     [
       'Hey Maria, last one from me (Ethan at Lead Genisys). If booking more jobs is on your list this month, your free 30 days is still here:',
       'https://free.leadgenisys.com/signup',
@@ -197,4 +197,26 @@ test('a stored run reads back; anything unreadable is null', () => {
   assert.equal(plan.signupPhoneKey('(512) 555-0123'), '+15125550123')
   assert.equal(plan.signupPhoneKey('+44 20 7946 0958'), null)
   assert.equal(plan.signupPhoneKey(null), null)
+})
+
+// ---- $1 for the first 30 days (Whop) ----
+
+test('while the page sells the $1 month, no text says free or $0, and each names what comes after', () => {
+  assert.equal(
+    plan.signupNudgeText('Maria Lopez', 'whop').split('\n')[0],
+    "Hey Maria, it's Ethan from Lead Genisys. Saw you didn't finish signing up. Let's get you booking more jobs! It's $1 for your first 30 days, then $297/mo, cancel anytime:",
+  )
+  for (const text of [plan.signupNudgeText('Maria Lopez', 'whop'), plan.signupFollowUpText(0, 'Maria Lopez', 'whop'), plan.signupFollowUpText(1, 'Maria Lopez', 'whop')]) {
+    // The page's own address is free.leadgenisys.com.
+    assert.doesNotMatch(text.replaceAll('free.leadgenisys.com', ''), /\bfree\b|\$0/i)
+    assert.match(text, /\$1\b/)
+    assert.ok(text.includes('https://free.leadgenisys.com/signup'))
+    assert.match(text, /^[\x20-\x7E\n]+$/, 'plain characters only')
+  }
+})
+
+test('texts use the offer that is live unless told otherwise', () => {
+  const { SIGNUP_OFFER } = loadTs(join(root, 'src/lib/signup-offer.ts'))
+  assert.equal(plan.signupNudgeText('Maria'), plan.signupNudgeText('Maria', SIGNUP_OFFER))
+  assert.equal(plan.signupFollowUpText(0, 'Maria'), plan.signupFollowUpText(0, 'Maria', SIGNUP_OFFER))
 })

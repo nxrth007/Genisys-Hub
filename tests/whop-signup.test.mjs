@@ -1,0 +1,232 @@
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { afterEach, beforeEach, test } from 'node:test'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import ts from 'typescript'
+
+/**
+ * Whop sign-ups from free.leadgenisys.com, end to end inside the Hub: the real modules (whop-signup.ts,
+ * whop-signup-alerts.ts, whop-signup-texts.ts, stripe-signup-alerts.ts) with a fake database, Whop,
+ * Stripe, GHL and mailbox, so the tests see exactly who would have been texted and told what.
+ */
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+const compiled = new Map()
+
+/** Loads src modules for real, once each, except the ones in `stubs`. */
+function loader(stubs) {
+  const loaded = new Map()
+  const load = (relPath) => {
+    const absPath = join(root, relPath)
+    if (loaded.has(absPath)) return loaded.get(absPath)
+    if (!compiled.has(absPath)) {
+      compiled.set(absPath, ts.transpileModule(readFileSync(absPath, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText)
+    }
+    const m = { exports: {} }
+    loaded.set(absPath, m.exports)
+    const real = createRequire(pathToFileURL(absPath))
+    const req = (spec) => {
+      if (spec in stubs) return stubs[spec]
+      if (spec.startsWith('@/')) return load(`src/${spec.slice(2)}.ts`)
+      if (spec.startsWith('.')) return load(join(dirname(relPath), `${spec}.ts`))
+      return real(spec)
+    }
+    new Function('module', 'exports', 'require', compiled.get(absPath))(m, m.exports, req)
+    return m.exports
+  }
+  return load
+}
+
+const PLAN = 'plan_oN17GMNGTyvgq'
+const NOW = Date.parse('2026-12-28T19:00:00Z') // 2 PM Eastern
+const MIN = 60_000
+const DAY = 24 * 60 * MIN
+const iso = (ms) => new Date(ms).toISOString()
+const META = { signup_id: 'signup-maria-1', name: 'Maria Lopez', phone: '(512) 555-0123' }
+const membership = (over = {}) => ({ id: 'mem_1', status: 'trialing', user: { email: 'maria@example.com' }, plan: { id: PLAN }, metadata: META, created_at: iso(NOW - MIN), renewal_period_end: '2027-01-27T19:00:00.000Z', ...over })
+const payment = (over = {}) => ({ id: 'pay_abcDEF123', status: 'paid', user: { email: 'maria@example.com' }, membership: { id: 'mem_1', status: 'trialing' }, plan: { id: PLAN }, metadata: META, paid_at: iso(NOW - MIN), ...over })
+
+const env = process.env.NODE_ENV
+beforeEach(() => { process.env.NODE_ENV = 'production' })
+afterEach(() => { process.env.NODE_ENV = env })
+
+function setup({ memberships = [], payments = [], stripe = async () => ({ valid: false, reason: 'no customer with this email' }) } = {}) {
+  const store = new Map()
+  const claims = new Set()
+  const out = { sms: [], team: [], emails: [], tracked: [] }
+  const state = { memberships, payments, stripe, whopDown: false, asked: 0 }
+  class WhopError extends Error {
+    constructor(message, status) { super(message); this.status = status }
+    get isPermission() { return this.status === 401 || this.status === 403 }
+  }
+  class StripeUnavailable extends Error {}
+  const whop = async (fn) => {
+    state.asked++
+    if (state.whopDown) throw new WhopError('Whop returned 502.', 502)
+    return fn()
+  }
+  const once = (key) => (store.has(key) ? false : (store.set(key, iso(NOW)), true))
+  const prisma = {
+    appSetting: {
+      findUnique: async ({ where }) => (store.has(where.key) ? { key: where.key, value: store.get(where.key) } : null),
+      upsert: async ({ where, create, update }) => void store.set(where.key, store.has(where.key) ? update.value : create.value),
+      findMany: async ({ where }) => {
+        const keys = where.key.in ? where.key.in.filter((k) => store.has(k)) : [...store.keys()].filter((k) => k.startsWith(where.key.startsWith))
+        return keys.map((key) => ({ key, value: store.get(key) }))
+      },
+      deleteMany: async ({ where }) => ({ count: store.delete(where.key) ? 1 : 0 }),
+    },
+    whopSignupClaim: {
+      create: async ({ data }) => {
+        if (claims.has(data.membershipId)) throw Object.assign(new Error('unique'), { code: 'P2002' })
+        claims.add(data.membershipId)
+      },
+    },
+    client: { findFirst: async () => null },
+    clientIntake: { findFirst: async () => null },
+    remindersConfig: { findUnique: async () => ({ senderPhone: '+16038034828' }) },
+  }
+  const load = loader({
+    '@/lib/prisma': { prisma },
+    '@/lib/whop': {
+      WhopError,
+      whopConfigured: async () => true,
+      getWhopCompanyId: async () => 'biz_1',
+      getWhopPaymentRaw: (id) => whop(() => state.payments.find((p) => p.id === id) ?? null),
+      getWhopMembershipRaw: (id) => whop(() => state.memberships.find((m) => m.id === id) ?? null),
+      listWhopMembershipsRaw: () => whop(() => state.memberships),
+      listWhopPaymentsRaw: () => whop(() => state.payments),
+      listWhopMemberships: () => whop(() => ({ memberships: state.memberships.map((m) => ({ id: m.id, status: m.status, customerName: null, customerEmail: m.user?.email ?? null, customerUsername: 'maria123', productTitle: 'Lead Genisys Website Services', renewalPrice: '$297.00 / month' })), truncated: false })),
+      listWhopOrders: async () => ({ orders: [] }),
+    },
+    '@/lib/ghl': {
+      sendSmsToPhone: async (_vault, p) => (out.sms.push({ to: p.phone, message: p.message }), { contactId: 'contact_1' }),
+      findContactByPhone: async () => null,
+      getConversations: async () => ({ conversations: [] }),
+      getConversationMessages: async () => ({ messages: { messages: [] } }),
+    },
+    '@/lib/hub-alerts': { hubAlert: async () => {}, hubLink: (p) => `https://hub.example${p}` },
+    '@/lib/client-journey': { recordJourney: async () => {}, setJourneyStage: async () => {} },
+    '@/lib/onboarding-tracker': { markTrackerStep: async (_step, who) => (out.tracked.push(who), { ok: true }) },
+    '@/lib/team-sms': { textTeam: async (message) => (out.team.push(message), []), whopSignupText: (o) => `old-plan sign-up: ${o.name ?? o.email}` },
+    '@/lib/onboarding-emails': { sendWelcomeEmail: async (o) => (out.emails.push(o), { sent: true }) },
+    '@/lib/stripe-onboarding': {
+      StripeUnavailable,
+      emailMember: (email) => state.stripe(email),
+      claimStripeNudge: async (id) => once(`stripe.nudge:${id}`),
+      customerSignedUp: async () => { throw new StripeUnavailable('Stripe answered 401') },
+      checkoutMember: async () => ({ valid: false, reason: 'x' }), claimStripeSignup: async () => true, claimCardCheckStuck: async () => true, noteStripeStatus: async () => {}, rememberMember: async () => {}, stripeCustomer: async () => null, recentCheckoutSessions: async () => ({ data: [] }),
+    },
+  })
+  return { ...out, store, state, StripeUnavailable, signup: load('src/lib/whop-signup.ts'), alerts: load('src/lib/whop-signup-alerts.ts'), texts: load('src/lib/whop-signup-texts.ts'), stripeAlerts: load('src/lib/stripe-signup-alerts.ts'), plan: load('src/lib/whop-signup-plan.ts') }
+}
+
+const start = (ctx, over = {}, at = NOW - 40 * MIN) => ctx.signup.saveStart({ v: 1, signupId: META.signup_id, name: 'Maria Lopez', email: 'maria@example.com', phone: '(512) 555-0123', firstAt: iso(at), at: iso(at), terms: { version: 'v', text: 't', acceptedAt: iso(at) }, ip: null, userAgent: null, deviceId: null, ...over })
+const news = { membershipId: 'mem_1', email: 'maria@example.com', name: null, username: 'maria123', product: 'Lead Genisys Website Services', price: '$297.00 / month' }
+
+test('a sign-up from the page: welcome text, welcome email with their own link, one text to the team', async () => {
+  const ctx = setup({ memberships: [membership()], payments: [payment()] })
+  assert.equal(await ctx.alerts.announceWhopSignup(news, 'webhook', undefined, NOW), true)
+  assert.equal(await ctx.alerts.announceWhopSignup(news, 'poll', undefined, NOW), false, 'whichever hears second says nothing')
+  assert.equal(ctx.sms.length, 1)
+  assert.equal(ctx.sms[0].to, '+15125550123')
+  assert.match(ctx.sms[0].message, /^Hi Maria, thanks for signing up with Lead Genisys!/)
+  assert.deepEqual(ctx.emails.map((e) => [e.customerId, e.email, e.name, e.sessionId, e.trialEnd, e.paidTrial]), [['mem_1', 'maria@example.com', 'Maria Lopez', 'pay_abcDEF123', '2027-01-27T19:00:00.000Z', true]])
+  assert.deepEqual(ctx.team, ['Genisys: New sign-up! Maria Lopez (maria@example.com) paid $1 on Whop and started their first 30 days; the $297 charge is Jan 27. https://hub.example/payments'])
+  assert.deepEqual(ctx.tracked[0].emails, ['maria@example.com'])
+  assert.ok(ctx.store.has('stripe.signedUp:+15125550123') && ctx.store.has('stripe.signedUp:whop:maria@example.com'))
+})
+
+test('when the Whop copy lacks what they typed, the name and phone come from the start the page sent', async () => {
+  const ctx = setup({ memberships: [membership({ metadata: null })], payments: [payment({ metadata: null })] })
+  await start(ctx)
+  await ctx.alerts.announceWhopSignup(news, 'webhook', undefined, NOW)
+  assert.equal(ctx.sms[0]?.to, '+15125550123')
+  assert.match(ctx.team[0], /Maria Lopez/)
+})
+
+test('a sign-up on an older plan still only texts the team', async () => {
+  const ctx = setup({ memberships: [membership({ plan: { id: 'plan_theOldOne' }, metadata: null })], payments: [payment({ plan: { id: 'plan_theOldOne' }, metadata: null })] })
+  await ctx.alerts.announceWhopSignup(news, 'poll', undefined, NOW)
+  assert.deepEqual([ctx.sms.length, ctx.emails.length], [0, 0])
+  assert.deepEqual(ctx.team, ['old-plan sign-up: maria@example.com'])
+})
+
+test("someone who started and didn't pay gets one text at the $1 price, then the follow-ups, never twice", async () => {
+  const ctx = setup()
+  await start(ctx)
+  assert.equal(await ctx.texts.nudgeUnfinishedStarts(NOW - 20 * MIN), 0, 'not before half an hour')
+  assert.equal(await ctx.texts.nudgeUnfinishedStarts(NOW), 1)
+  assert.equal(await ctx.texts.nudgeUnfinishedStarts(NOW + 10 * MIN), 0)
+  assert.match(ctx.sms[0].message, /It's \$1 for your first 30 days, then \$297\/mo/)
+  assert.equal(await ctx.texts.followUpStarts(NOW + DAY), 0)
+  // Stripe being shut must not hold these up, and its own look must leave them alone.
+  assert.equal(await ctx.stripeAlerts.followUpUnfinishedSignups(NOW + 2 * DAY), 0)
+  assert.equal(await ctx.texts.followUpStarts(NOW + 2 * DAY), 1)
+  assert.equal(await ctx.texts.followUpStarts(NOW + 5 * DAY), 1)
+  assert.equal(await ctx.texts.followUpStarts(NOW + 7 * DAY), 0)
+  assert.equal(ctx.sms.length, 3)
+  for (const { message } of ctx.sms) assert.doesNotMatch(message, /\$0|free (for )?30 days|30 days free/)
+  assert.ok(ctx.store.has('stripe.nudgeDone:whop:maria@example.com'))
+})
+
+test('no text once they have paid: under their email, or under the one on their Whop account', async () => {
+  for (const email of ['maria@example.com', 'their-whop-account@example.com']) {
+    const ctx = setup({ memberships: [membership({ user: { email } })] })
+    await start(ctx)
+    assert.equal(await ctx.texts.nudgeUnfinishedStarts(NOW), 0, email)
+  }
+  const later = setup()
+  await start(later)
+  await later.texts.nudgeUnfinishedStarts(NOW)
+  later.state.memberships = [membership({ user: { email: 'their-whop-account@example.com' } })]
+  assert.equal(await later.texts.followUpStarts(NOW + 2 * DAY), 0, 'the follow-ups stop too')
+})
+
+test('when Whop cannot say who paid, nobody is texted and nothing is used up', async () => {
+  const ctx = setup()
+  await start(ctx)
+  ctx.state.whopDown = true
+  await assert.rejects(ctx.texts.nudgeUnfinishedStarts(NOW), ctx.signup.WhopUnavailable)
+  assert.equal(ctx.sms.length, 0)
+  ctx.state.whopDown = false
+  assert.equal(await ctx.texts.nudgeUnfinishedStarts(NOW + 5 * MIN), 1)
+})
+
+test('the form is told yes for a paid $1, asked again when Whop is a moment behind, no for an unknown id', async () => {
+  const ctx = setup({ memberships: [membership()], payments: [payment()] })
+  const yes = await ctx.signup.whopPaymentMember('pay_abcDEF123', 1)
+  assert.deepEqual([yes.valid, yes.email, yes.subscriptionStatus, yes.trialEnd], [true, 'maria@example.com', 'trialing', '2027-01-27T19:00:00.000Z'])
+  ctx.state.payments = [payment({ status: 'open' })]
+  const slow = ctx.signup.whopPaymentMember('pay_abcDEF123', 30)
+  setTimeout(() => { ctx.state.payments = [payment()] }, 10)
+  assert.equal((await slow).valid, true)
+  assert.equal((await ctx.signup.whopPaymentMember('pay_doesNotExist', 1)).valid, false)
+  const asked = ctx.state.asked
+  assert.equal((await ctx.signup.whopPaymentMember('pay_../../x', 1)).valid, false)
+  assert.equal(ctx.state.asked, asked, 'a made-up id never reaches Whop')
+  ctx.state.whopDown = true
+  await assert.rejects(ctx.signup.whopPaymentMember('pay_abcDEF123', 1), ctx.signup.WhopUnavailable)
+})
+
+test('starting again: turned away with an account on Whop or Stripe; a provider that is down stops nobody', async () => {
+  const ctx = setup({ memberships: [membership()] })
+  assert.equal(await ctx.signup.startRefused('maria@example.com'), ctx.plan.ALREADY_A_MEMBER)
+  const onStripe = setup({ stripe: async () => ({ valid: true }) })
+  assert.equal(await onStripe.signup.startRefused('maria@example.com'), onStripe.plan.ALREADY_A_MEMBER)
+  const used = setup({ stripe: async () => ({ valid: false, reason: 'subscription canceled' }) })
+  assert.equal(await used.signup.startRefused('maria@example.com'), used.plan.TRIAL_USED)
+  const down = setup({ stripe: async () => { throw new Error('Stripe answered 401') } })
+  down.state.whopDown = true
+  assert.equal(await down.signup.startRefused('maria@example.com'), null)
+})
+
+test('pressing the button again keeps the first time and the newest agreement', async () => {
+  const ctx = setup()
+  await start(ctx, {}, NOW - DAY)
+  await start(ctx, { phone: '512-555-0199' }, NOW)
+  const kept = await ctx.signup.findStart(' MARIA@example.com')
+  assert.deepEqual([kept.firstAt, kept.at, kept.phone], [iso(NOW - DAY), iso(NOW), '512-555-0199'])
+})

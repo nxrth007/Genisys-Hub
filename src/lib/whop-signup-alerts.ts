@@ -1,17 +1,27 @@
 import { prisma } from '@/lib/prisma'
 import { hubAlert, hubLink } from '@/lib/hub-alerts'
 import { getWhopCompanyId, listWhopMemberships, listWhopOrders, whopConfigured, type WhopMembership } from '@/lib/whop'
+import { sendWelcomeEmail } from '@/lib/onboarding-emails'
+import { signupPhoneKey } from '@/lib/signup-nudge-plan'
+import { rememberSignedUp, welcomeNewMember, WHOP_RUN } from '@/lib/stripe-signup-alerts'
 import { textTeam, whopSignupText } from '@/lib/team-sms'
 import { markTrackerStep } from '@/lib/onboarding-tracker'
+import { whopSignupDetails, WhopUnavailable, type WhopSignupDetails } from '@/lib/whop-signup'
+import { followUpStarts, nudgeUnfinishedStarts } from '@/lib/whop-signup-texts'
 import { claimSignup, isUniqueViolation, type ClaimSource, type ClaimStore } from '@/lib/whop-signup-claim'
+import { trialSignupText } from '@/lib/whop-signup-plan'
 
 /**
- * Text Alex and Ethan when someone signs up on Whop.
+ * Text Alex and Ethan when someone signs up on Whop, and welcome the person.
  *
- * Whop isn't set up to call the Hub, so the scheduler checks the newest
- * memberships every 5 minutes and texts about any it hasn't seen. The
- * first check only records who's already there, so turning this on never
- * texts about old sign-ups. Seen ids live in AppSetting `whop.signupAlerts`.
+ * The webhook (/api/webhooks/whop) can hear about it first; the scheduler also checks the newest
+ * memberships every 5 minutes and announces any nobody has. The first check only records who's
+ * already there, so turning this on never texts about old sign-ups. Seen ids live in AppSetting
+ * `whop.signupAlerts`.
+ *
+ * Someone who came through free.leadgenisys.com ($1 today since 2026-12-24) also gets the same
+ * welcome text and email as a Stripe sign-up, and the same check looks after the people who started
+ * there and didn't pay (src/lib/whop-signup-texts.ts).
  */
 
 const KEY = 'whop.signupAlerts'
@@ -78,28 +88,63 @@ export async function maybeAlertWhopSignups(): Promise<number> {
     // Oldest first, so the texts arrive in the order people joined.
     let announced = 0
     for (const m of fresh.reverse()) {
-      // The webhook may have announced it already; the claim row decides atomically.
-      if (!(await claimWhopSignup(m.id, 'poll'))) {
-        seen.add(m.id)
-        continue
-      }
-      announced++
-      const name = await signupName(m)
-      const text = whopSignupText({ name, email: m.customerEmail, username: m.customerUsername, product: m.productTitle, price: m.renewalPrice, link: hubLink('/payments') })
-      const sent = await textTeam(text, 'Whop sign-up')
-      // Ethan's onboarding tracker: tick "Sign-Up Link Completed" (adds the client's row if there isn't one yet).
-      const tracked = await markTrackerStep('signup', { emails: [m.customerEmail], name }, { addIfMissing: true })
-      if (!tracked.ok) console.warn(`[whop-signups] tracker: ${tracked.detail}`)
-      await hubAlert(`:moneybag: *New Whop sign-up* — ${name ?? m.customerEmail ?? 'someone'}${name && m.customerEmail ? ` (${m.customerEmail})` : ''}${m.productTitle ? ` joined *${m.productTitle}*` : ''}${m.renewalPrice ? ` (${m.renewalPrice})` : ''}. <${hubLink('/payments')}|Payments>`).catch(() => {})
-      console.log(`[whop-signups] ${m.id}: texted ${sent.filter((s) => s.ok).map((s) => s.name).join(', ') || 'nobody'}`)
+      if (await announceWhopSignup({ membershipId: m.id, email: m.customerEmail, name: () => signupName(m), username: m.customerUsername, product: m.productTitle, price: m.renewalPrice }, 'poll')) announced++
       seen.add(m.id)
     }
     // Only joined memberships are remembered: a checkout still in draft is announced once it turns active.
     await save({ seen: [...seen].slice(-1000), since: state.since })
+    // People who started on the signup page and haven't paid: one text, then follow-ups on days 2 and 5.
+    for (const [what, run] of [['unfinished sign-up texts', nudgeUnfinishedStarts], ['follow-up texts', followUpStarts]] as const) {
+      await run().catch((err) => {
+        if (err instanceof WhopUnavailable) console.warn(`[whop-signups] ${what}: ${err.message}`)
+        else console.error(`[whop-signups] ${what} failed:`, err)
+      })
+    }
     return announced
   } finally {
     inFlight = false
   }
+}
+
+export type WhopNews = {
+  membershipId: string
+  email: string | null
+  /** The name, or how to look it up when what they typed isn't on the sign-up. */
+  name: string | null | (() => Promise<string | null>)
+  username: string | null
+  product: string | null
+  price: string | null
+  businessName?: string | null
+}
+
+/**
+ * Tell the team about a new membership, once whichever of the webhook and the poll gets here first,
+ * and welcome the person when they came through free.leadgenisys.com. True when this call announced
+ * it. `details`: already looked up by the caller.
+ */
+export async function announceWhopSignup(n: WhopNews, source: ClaimSource, given?: WhopSignupDetails, now: number = Date.now()): Promise<boolean> {
+  if (!(await claimWhopSignup(n.membershipId, source))) return false
+  const d = given ?? (await whopSignupDetails(n.membershipId, n.email))
+  const email = n.email ?? d.email
+  const name = d.name ?? (typeof n.name === 'function' ? await n.name() : n.name)
+  let text = whopSignupText({ name, email, username: n.username, product: n.product, price: n.price, link: hubLink('/payments') })
+  if (d.fromPage) {
+    // So the "didn't finish" follow-ups stop, whichever email or phone they finished with.
+    await rememberSignedUp({ customerId: email ? `${WHOP_RUN}${email}` : null, phone: signupPhoneKey(d.phone) }).catch((err) => console.error(`[whop-signups] signed-up record (${source}):`, err))
+    // The person hears first: thanks, and the onboarding form's link for later. Then the same by email, with what the form asks for.
+    const welcome = await welcomeNewMember({ phone: d.phone, name, signedUpAt: d.startedAt, now })
+    if (!welcome.sent) console.warn(`[whop-signups] ${n.membershipId}: no welcome text: ${welcome.why}`)
+    const mail = await sendWelcomeEmail({ customerId: n.membershipId, email, name, sessionId: d.payment?.id ?? null, trialEnd: d.trialEnd, paidTrial: true, now })
+    if (!mail.sent) console.warn(`[whop-signups] ${n.membershipId}: no welcome email: ${mail.why}`)
+    text = trialSignupText({ name, email, trialEnd: d.trialEnd, bankChecked: d.payment?.bankChecked ?? null, welcomeMissed: welcome.sent ? null : welcome.why, link: hubLink('/payments') })
+  }
+  const sent = await textTeam(text, 'Whop sign-up')
+  // Ethan's onboarding tracker: tick "Sign-Up Link Completed" (adds the client's row if there isn't one yet).
+  const tracked = await markTrackerStep('signup', { emails: [email], name, business: n.businessName ?? null }, { addIfMissing: true })
+  if (!tracked.ok) console.warn(`[whop-signups] tracker: ${tracked.detail}`)
+  await hubAlert(`:moneybag: *New Whop sign-up* — ${name ?? email ?? 'someone'}${name && email ? ` (${email})` : ''}${n.product ? ` joined *${n.product}*` : ''}${n.price ? ` (${n.price})` : ''}. <${hubLink('/payments')}|Payments>`).catch(() => {})
+  console.log(`[whop-signups] ${n.membershipId}: announced (${source}); texted ${sent.filter((s) => s.ok).map((s) => s.name).join(', ') || 'nobody'}`)
+  return true
 }
 
 /** The WhopSignupClaim table as an atomic insert-or-ignore store (primary key = membership id). */
