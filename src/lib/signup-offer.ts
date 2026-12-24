@@ -1,7 +1,7 @@
 /**
  * What free.leadgenisys.com sells right now, for the Hub's own texts and emails about it.
  *
- *   'whop'    $1 today, 30 days, then $297 every 30 days, on Whop (ready since 2026-12-24, after
+ *   'whop'    $1 today, 30 days, then $297 every 30 days, on Whop (since 2026-12-24, after
  *             Stripe closed the account)
  *   'stripe'  the $0, 30-day free trial on Stripe
  *
@@ -9,7 +9,7 @@
  * Change both together, or a text promises a price the page doesn't have.
  */
 export type SignupOffer = 'whop' | 'stripe'
-export const SIGNUP_OFFER = 'stripe' as SignupOffer
+export const SIGNUP_OFFER = 'whop' as SignupOffer
 
 /** The $1 plan on Whop ("Lead Genisys Website Services", hidden from the storefront). */
 export const WHOP_TRIAL_PLAN = 'plan_oN17GMNGTyvgq'
