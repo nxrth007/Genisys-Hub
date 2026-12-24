@@ -71,7 +71,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 
 ### Custom domain
 
-Point a CNAME `hub.leadgenisys.com` at Render's provided hostname. Then update `AUTH_URL` and the Google OAuth redirect URI accordingly.
+Follow `docs/genisys-os-address.md`, in order: changing `AUTH_URL` on its own is not enough, and the onrender.com address has to stay for good.
 
 ## Team access
 

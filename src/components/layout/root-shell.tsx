@@ -57,6 +57,11 @@ export function RootShell({ children }: { children: React.ReactNode }) {
     return <>{children}</>
   }
 
+  if (pathname === '/os') {
+    // The public page about Genisys OS (leadgenisys.com/os): no Hub chrome.
+    return <>{children}</>
+  }
+
   if (pathname === '/agent' || pathname.startsWith('/agent/')) {
     return <AgentShell>{children}</AgentShell>
   }

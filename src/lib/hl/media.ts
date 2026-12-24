@@ -2,6 +2,7 @@ import { prisma } from '@/lib/prisma'
 import type { Prisma } from '@/generated/prisma/client'
 import { readProfile } from './accounts'
 import { HlInputError } from './http'
+import { afterHubPath } from './hub-address'
 import type { LogoCopy } from './logo-plan'
 import { publicBase } from './twilio'
 
@@ -37,7 +38,7 @@ export type MediaItem = { id: string; name: string; mimeType: string; sizeBytes:
 /** Where the image is served, for anyone (a client's website included). */
 export const mediaUrl = (m: { id: string; mimeType: string }) => `${publicBase()}/hl/media/${m.id}.${extOf(m.mimeType)}`
 
-const isMediaUrl = (url: string) => url.startsWith(`${publicBase()}/hl/media/`)
+const isMediaUrl = (url: string) => afterHubPath(url, '/hl/media/', publicBase()) !== null
 
 const item = (m: Omit<MediaItem, 'url'>): MediaItem => ({ id: m.id, name: m.name, mimeType: m.mimeType, sizeBytes: m.sizeBytes, sourceUrl: m.sourceUrl, createdBy: m.createdBy, createdAt: m.createdAt, url: mediaUrl(m) })
 
@@ -171,8 +172,9 @@ export async function copyLogoOrLink(o: { accountId: string; url: string; by: st
 
 /** What's behind a logo on a profile: where the Hub's copy came from and who made it, or null when it's a link. */
 export async function logoCopyOf(accountId: string, url: string): Promise<LogoCopy | null> {
-  if (!isMediaUrl(url)) return null
-  const id = url.slice(`${publicBase()}/hl/media/`.length).replace(/\.[a-z0-9]+$/i, '')
+  const file = afterHubPath(url, '/hl/media/', publicBase())
+  if (file === null) return null
+  const id = file.replace(/\.[a-z0-9]+$/i, '')
   const row = await prisma.hlMedia.findFirst({ where: { id, accountId }, select: { sourceUrl: true, createdBy: true } })
   return row ?? { sourceUrl: null, createdBy: null }
 }

@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { getSecretByName } from '@/lib/vault-service'
 import { HlInputError } from './http'
 import { genisysSender } from './genisys-sender'
+import { hubAddresses } from './hub-address'
 import { alertQuery, type AlertTag } from './alert-failures-plan'
 
 /**
@@ -36,7 +37,7 @@ export async function twilioClient(): Promise<TwilioClient> {
 
 /** Where Twilio reaches the Hub. */
 export function publicBase(): string {
-  return (process.env.AUTH_URL || 'https://genisys-hub.onrender.com').replace(/\/+$/, '')
+  return hubAddresses()[0]
 }
 
 export const HOOKS = {
@@ -60,14 +61,15 @@ export async function twilioParams(req: Request): Promise<Record<string, string>
 
 /**
  * Is this really Twilio? Checks X-Twilio-Signature against the public URL
- * Twilio called (the Hub sits behind Render's proxy, so req.url is internal).
+ * Twilio called (the Hub sits behind Render's proxy, so req.url is internal):
+ * the address in use, or the first one, which numbers bought before a move still call.
  */
 export async function isFromTwilio(req: Request, params: Record<string, string>): Promise<boolean> {
   const signature = req.headers.get('x-twilio-signature')
   if (!signature) return false
   const u = new URL(req.url)
   const { token } = await creds()
-  return twilio.validateRequest(token, signature, `${publicBase()}${u.pathname}${u.search}`, params)
+  return hubAddresses().some((base) => twilio.validateRequest(token, signature, `${base}${u.pathname}${u.search}`, params))
 }
 
 export type AvailableNumber = { number: string; friendly: string; locality: string | null; region: string | null }

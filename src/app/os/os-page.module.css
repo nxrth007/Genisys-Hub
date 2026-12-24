@@ -1,0 +1,886 @@
+/*
+ * The public Genisys OS page (/os). Colours, type and controls come from genisys-os/os.css; this is the
+ * page's layout. House rules carried over: black, white and grey only, 2px corners (the drawn phones are the
+ * exception), one white block in view, brackets on one thing (the app), one fire.
+ */
+
+.page {
+  --wrap: 1200px;
+  --side: clamp(20px, 4vw, 48px);
+  overflow-x: clip;
+  font-size: 17px;
+  line-height: 1.6;
+  scroll-behavior: smooth;
+}
+:global(html):has(.page) {
+  scroll-behavior: smooth;
+  scroll-padding-top: 84px;
+  background: #060606;
+}
+/* No page-wide fade: the fire and the app arrive on their own. */
+.page.page main > * {
+  animation: none;
+}
+.skip {
+  position: fixed;
+  left: 16px;
+  top: -60px;
+  z-index: 60;
+  padding: 10px 16px;
+  background: #fff;
+  color: #0a0a0a;
+  font-size: 14px;
+}
+.skip:focus {
+  top: 12px;
+}
+
+/* ---------------------------------------------------------------- top bar */
+
+.nav {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  border-bottom: 1px solid rgb(255 255 255 / 0.08);
+  background: rgb(6 6 6 / 0.78);
+  backdrop-filter: blur(14px);
+}
+.navIn {
+  display: flex;
+  align-items: center;
+  gap: 36px;
+  height: 64px;
+  max-width: calc(var(--wrap) + var(--side) * 2);
+  margin: 0 auto;
+  padding: 0 var(--side);
+}
+.mark {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-right: auto;
+  font-size: 21px;
+}
+.mark span {
+  padding-bottom: 0;
+  white-space: nowrap;
+}
+.flame {
+  width: 21px;
+  height: 21px;
+  fill: #fff;
+  color: #fff;
+  filter: drop-shadow(0 0 9px rgb(255 255 255 / 0.5));
+}
+.links {
+  display: flex;
+  gap: 30px;
+  font-size: 14.5px;
+}
+.links a {
+  color: rgb(255 255 255 / 0.62);
+  transition: color 0.2s ease;
+}
+.links a:hover {
+  color: #fff;
+}
+/* The entrance's button, small: white sweeps across it. */
+.signIn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 22px;
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 0.85);
+  color: #fff;
+  font-size: 14.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.signIn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.45s var(--gos-ease);
+}
+.signIn span {
+  position: relative;
+  transition: color 0.25s ease;
+}
+.signIn:hover::before,
+.signIn:focus-visible::before {
+  transform: scaleX(1);
+}
+.signIn:hover span,
+.signIn:focus-visible span {
+  color: #0a0a0a;
+}
+
+/* ------------------------------------------------------------------- hero */
+
+.hero {
+  max-width: calc(var(--wrap) + var(--side) * 2);
+  margin: 0 auto;
+  padding: clamp(56px, 9vh, 104px) var(--side) 0;
+}
+.heroCopy {
+  position: relative;
+  z-index: 2;
+  max-width: 720px;
+}
+.h1 {
+  font-size: clamp(44px, 6.6vw, 90px);
+  line-height: 0.96;
+}
+.h1 span {
+  display: block;
+  white-space: nowrap;
+}
+.lede {
+  max-width: 34em;
+  margin-top: 24px;
+  color: rgb(255 255 255 / 0.68);
+  font-size: clamp(17px, 1.4vw, 19px);
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 28px;
+  margin-top: 34px;
+}
+.cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  height: 52px;
+  padding: 0 24px;
+  border-radius: 2px;
+  font-size: 16px;
+  white-space: nowrap;
+}
+.cta svg {
+  width: 18px;
+  height: 18px;
+  transition: transform 0.4s var(--gos-ease);
+}
+.cta:hover svg {
+  transform: translateX(4px);
+}
+.quiet {
+  padding: 8px 0;
+  color: #fff;
+  font-size: 16px;
+  text-decoration: underline;
+  text-decoration-color: rgb(255 255 255 / 0.3);
+  text-underline-offset: 6px;
+  transition: text-decoration-color 0.2s ease;
+}
+.quiet:hover {
+  text-decoration-color: #fff;
+}
+
+.stage {
+  position: relative;
+  margin-top: clamp(48px, 7vh, 76px);
+}
+/* The fire stands on the app's top edge, as it does on the Dashboard's results. */
+.fire {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  z-index: 1;
+  width: min(560px, 44vw);
+  height: clamp(320px, 38vw, 500px);
+  pointer-events: none;
+  mix-blend-mode: screen;
+  /* Feathered at the sides and the top, so its canvas never shows an edge. */
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 24%, #000 76%, transparent), linear-gradient(180deg, transparent, #000 30%);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(90deg, transparent, #000 24%, #000 76%, transparent), linear-gradient(180deg, transparent, #000 30%);
+  mask-composite: intersect;
+}
+.fire canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* The edge it stands on, glowing hot. */
+.fire::after {
+  content: '';
+  position: absolute;
+  right: 16%;
+  bottom: -1px;
+  left: 16%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #fff 35%, #fff 65%, transparent);
+}
+
+.window {
+  position: relative;
+  aspect-ratio: 1280 / 800;
+  border: 1px solid rgb(255 255 255 / 0.16);
+  background: #0a0a0a;
+  box-shadow:
+    0 -30px 90px -40px rgb(255 255 255 / 0.16),
+    0 60px 120px -40px #000;
+}
+.window picture {
+  position: absolute;
+  inset: 0;
+  transition: opacity 0.28s ease;
+}
+.window img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+}
+.shown {
+  opacity: 1;
+}
+/* Out of sight, and out of what a screen reader reads, once it has faded. */
+.window .hidden {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.28s ease, visibility 0s 0.28s;
+}
+/* The menu in the picture, taken at 1280 × 800: five rows of 215 × 34, 36 apart, from 12, 166. */
+.spot {
+  position: absolute;
+  left: 0.94%;
+  top: calc(20.75% + var(--i) * 4.5%);
+  width: 16.8%;
+  height: 4.25%;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+.spot:hover {
+  border-color: rgb(255 255 255 / 0.3);
+  background: rgb(255 255 255 / 0.07);
+}
+.spot[aria-pressed='true'] {
+  cursor: default;
+}
+
+.caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 32px;
+  margin-top: 20px;
+  color: rgb(255 255 255 / 0.62);
+  font-size: 16px;
+}
+.caption b {
+  color: #fff;
+  font-weight: 600;
+}
+.hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: #fff;
+}
+.fine {
+  margin-top: 4px;
+  color: rgb(255 255 255 / 0.5);
+  font-size: 14px;
+}
+
+/* --------------------------------------------------------------- sections */
+
+.section {
+  max-width: calc(var(--wrap) + var(--side) * 2);
+  margin: 0 auto;
+  padding: clamp(88px, 13vw, 160px) var(--side) 0;
+}
+.head {
+  max-width: 760px;
+}
+.h2 {
+  font-size: clamp(34px, 4.6vw, 60px);
+  text-wrap: balance;
+}
+.sub {
+  max-width: 36em;
+  margin-top: 16px;
+  color: rgb(255 255 255 / 0.65);
+  font-size: 18px;
+  text-wrap: pretty;
+}
+
+/* -------------------------------------------------- what runs on its own */
+
+.scenarios {
+  margin-top: 44px;
+}
+.tabs {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+}
+.tabs button {
+  position: relative;
+  padding: 14px 0;
+  margin-right: 40px;
+  color: rgb(255 255 255 / 0.55);
+  font-size: 17px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: color 0.2s ease;
+}
+.tabs button:hover {
+  color: #fff;
+}
+.tabs button[aria-pressed='true'] {
+  color: #fff;
+}
+.tabs button[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 2px;
+  background: #fff;
+}
+.play {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 296px 296px;
+  gap: 28px;
+  align-items: start;
+  margin-top: 36px;
+}
+.steps {
+  margin-right: 28px;
+}
+.steps > li + li {
+  border-top: 1px solid var(--border-soft);
+}
+.steps button {
+  display: grid;
+  grid-template-columns: 92px 1fr;
+  gap: 12px;
+  width: 100%;
+  padding: 20px 0 21px;
+  text-align: left;
+  cursor: pointer;
+}
+.steps b {
+  display: block;
+  color: rgb(255 255 255 / 0.6);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.35;
+  transition: color 0.3s ease;
+}
+.steps button:hover b,
+.stepPast b,
+.stepOn b {
+  color: #fff;
+}
+.stepBody {
+  display: block;
+  margin-top: 5px;
+  color: rgb(255 255 255 / 0.55);
+  font-size: 15.5px;
+  line-height: 1.55;
+}
+.when {
+  padding-top: 3px;
+  color: rgb(255 255 255 / 0.5);
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.stepOn .when {
+  color: #fff;
+}
+.stepOn button {
+  background: linear-gradient(90deg, rgb(255 255 255 / 0.05), transparent 70%);
+  box-shadow: -14px 0 0 rgb(255 255 255 / 0.05), inset 0 0 0 transparent;
+}
+.stepOn {
+  position: relative;
+}
+.stepOn::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -14px;
+  z-index: 1;
+  width: 2px;
+  background: #fff;
+  box-shadow: 0 0 12px rgb(255 255 255 / 0.7);
+}
+
+.inline {
+  display: none;
+}
+
+.handset figcaption {
+  margin-bottom: 12px;
+  color: rgb(255 255 255 / 0.62);
+  font-size: 15px;
+  text-align: center;
+}
+.screen {
+  display: flex;
+  flex-direction: column;
+  height: 520px;
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 0.2);
+  border-radius: 38px;
+  background: linear-gradient(180deg, #131313, #0a0a0a 180px);
+  box-shadow:
+    0 0 0 6px #0b0b0b,
+    0 0 0 7px rgb(255 255 255 / 0.13),
+    0 40px 80px -40px #000;
+}
+.from {
+  flex-shrink: 0;
+  padding: 20px 16px 13px;
+  border-bottom: 1px solid var(--border-soft);
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: center;
+}
+.screen ul {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 9px;
+  min-height: 0;
+  padding: 14px 14px 26px;
+}
+.in,
+.out {
+  max-width: 88%;
+  padding: 10px 13px;
+  border-radius: 16px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.screen li {
+  animation: land 0.5s var(--gos-ease) backwards;
+}
+.in {
+  align-self: flex-start;
+  border: 1px solid rgb(255 255 255 / 0.09);
+  border-bottom-left-radius: 4px;
+  background: #1f1f1f;
+}
+.out {
+  align-self: flex-end;
+  border-bottom-right-radius: 4px;
+  background: linear-gradient(180deg, #fff, #dcdcdc);
+  color: #0a0a0a;
+}
+.event {
+  align-self: center;
+  padding: 4px 8px;
+  color: rgb(255 255 255 / 0.6);
+  font-size: 12.5px;
+  text-align: center;
+}
+@keyframes land {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+
+/* ------------------------------------------------------------ or text it */
+
+.texts {
+  margin-top: 40px;
+  border-top: 1px solid var(--border);
+}
+.texts li {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: 24px clamp(32px, 6vw, 88px);
+  align-items: center;
+  padding: 32px 0;
+  border-bottom: 1px solid var(--border);
+}
+.sendCol {
+  display: flex;
+  justify-content: flex-end;
+}
+.sent {
+  overflow: hidden;
+  border-radius: 18px 18px 4px 18px;
+  background: linear-gradient(180deg, #fff, #dcdcdc);
+  color: #0a0a0a;
+  font-size: 16.5px;
+  line-height: 1.4;
+}
+.sent span {
+  display: block;
+  padding: 12px 18px;
+}
+.photo {
+  display: block;
+  width: 260px;
+  max-width: 100%;
+  height: auto;
+}
+.does {
+  font-size: clamp(20px, 2vw, 25px);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+.detail {
+  max-width: 34em;
+  margin-top: 8px;
+  color: rgb(255 255 255 / 0.62);
+  font-size: 16px;
+}
+
+/* ---------------------------------------------------------- on your phone */
+
+.phoneSection {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: 40px clamp(32px, 5vw, 72px);
+  align-items: center;
+}
+.phones {
+  display: flex;
+  justify-content: center;
+  height: 620px;
+  overflow: hidden;
+  padding: 8px 8px 0;
+  -webkit-mask-image: linear-gradient(180deg, #000 72%, transparent);
+  mask-image: linear-gradient(180deg, #000 72%, transparent);
+}
+.phones img {
+  width: 290px;
+  height: auto;
+  align-self: flex-start;
+  border: 1px solid rgb(255 255 255 / 0.2);
+  border-radius: 40px;
+  background: #0a0a0a;
+  box-shadow:
+    0 0 0 6px #0b0b0b,
+    0 0 0 7px rgb(255 255 255 / 0.13),
+    -30px 30px 70px -20px #000;
+}
+.phones img + img {
+  margin: 64px 0 0 -46px;
+}
+
+/* ------------------------------------------------------------- who does what */
+
+.split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 40px clamp(32px, 6vw, 88px);
+  margin-top: 40px;
+}
+.split h3 {
+  padding-bottom: 14px;
+  border-bottom: 1px solid rgb(255 255 255 / 0.4);
+  font-size: 18px;
+  font-weight: 600;
+}
+.split li {
+  padding: 15px 0;
+  border-bottom: 1px solid var(--border-soft);
+  color: rgb(255 255 255 / 0.75);
+  line-height: 1.5;
+}
+
+/* -------------------------------------------------------------- questions */
+
+.asks {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+  gap: 28px clamp(32px, 6vw, 88px);
+}
+.asks details {
+  border-bottom: 1px solid var(--border);
+}
+.asks details:first-child {
+  border-top: 1px solid var(--border);
+}
+.asks summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 20px 0;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.4;
+  list-style: none;
+  cursor: pointer;
+}
+.asks summary::-webkit-details-marker {
+  display: none;
+}
+.asks summary:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.asks summary i {
+  position: relative;
+  flex-shrink: 0;
+  width: 13px;
+  height: 13px;
+}
+.asks summary i::before,
+.asks summary i::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  left: 0;
+  width: 13px;
+  height: 1.5px;
+  background: rgb(255 255 255 / 0.75);
+  transition: transform 0.3s var(--gos-ease);
+}
+.asks summary i::after {
+  transform: rotate(90deg);
+}
+.asks details[open] summary i::after {
+  transform: none;
+}
+.asks details p {
+  max-width: 38em;
+  padding: 0 40px 24px 0;
+  color: rgb(255 255 255 / 0.66);
+}
+
+/* ---------------------------------------------------------------- the end */
+
+.close {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: clamp(96px, 14vw, 180px);
+  padding: clamp(72px, 10vw, 128px) var(--side);
+  border-top: 1px solid var(--border);
+  background: radial-gradient(ellipse 60% 90% at 50% 0, rgb(255 255 255 / 0.1), transparent 70%);
+  text-align: center;
+}
+.closeTitle {
+  font-size: clamp(52px, 13vw, 184px);
+  line-height: 0.92;
+  white-space: nowrap;
+}
+.close .actions {
+  justify-content: center;
+}
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px 32px;
+  padding: 26px var(--side) calc(26px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border-soft);
+  color: rgb(255 255 255 / 0.55);
+  font-size: 14px;
+}
+.foot nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 26px;
+}
+.foot a:hover {
+  color: #fff;
+}
+
+/* ------------------------------------------------------- tablets, laptops */
+
+@media (max-width: 1120px) {
+  .play {
+    grid-template-columns: repeat(2, minmax(0, 320px));
+    justify-content: center;
+    gap: 32px 28px;
+  }
+  .steps {
+    grid-column: 1 / -1;
+    margin: 0 0 0 14px;
+  }
+  .screen {
+    height: 500px;
+  }
+}
+
+/* ----------------------------------------------------------------- phones */
+
+@media (max-width: 820px) {
+  .navIn {
+    height: 58px;
+  }
+  .links {
+    display: none;
+  }
+  .signIn {
+    height: 38px;
+    padding: 0 18px;
+  }
+  .hero {
+    padding-top: 44px;
+  }
+  .h1 {
+    font-size: clamp(34px, 11.7vw, 84px);
+  }
+  /* The app as it is on a phone, with the fire on top of it. */
+  .stage {
+    width: min(330px, 100%);
+    margin: 212px auto 0;
+  }
+  .fire {
+    right: 0;
+    left: 0;
+    width: 100%;
+    height: 220px;
+  }
+  .window {
+    aspect-ratio: 390 / 844;
+  }
+  .spot {
+    left: calc(var(--i) * 20%);
+    top: 93.36%;
+    width: 20%;
+    height: 6.64%;
+  }
+  .caption {
+    flex-direction: column;
+    gap: 10px;
+  }
+  .caption p:first-child {
+    min-height: 3.2em;
+  }
+  .hint {
+    order: -1;
+  }
+
+  .tabs {
+    flex-direction: column;
+    border-bottom: 0;
+  }
+  .tabs button {
+    margin: 0;
+    padding: 13px 0;
+    border-bottom: 1px solid var(--border-soft);
+  }
+  .tabs button[aria-pressed='true']::after {
+    height: 1px;
+  }
+  .play {
+    display: block;
+    margin-top: 12px;
+  }
+  .handset {
+    display: none;
+  }
+  .steps {
+    margin: 0;
+  }
+  .steps > li {
+    padding: 22px 0 24px;
+  }
+  .steps > li::before {
+    display: none;
+  }
+  .steps button {
+    grid-template-columns: 1fr;
+    gap: 3px;
+    padding: 0;
+    background: none;
+    box-shadow: none;
+    cursor: default;
+  }
+  .steps b,
+  .when {
+    color: #fff;
+  }
+  .stepBody {
+    color: rgb(255 255 255 / 0.62);
+  }
+  .inline {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-top: 18px;
+  }
+  .inline li {
+    display: flex;
+    flex-direction: column;
+  }
+  .inline .in,
+  .inline .out {
+    font-size: 15px;
+  }
+  .inline .event {
+    align-self: flex-start;
+    padding: 0;
+    font-size: 15px;
+    text-align: left;
+  }
+  .whose {
+    margin-bottom: 5px;
+    color: rgb(255 255 255 / 0.5);
+    font-size: 13px;
+  }
+  .inline li:has(.out) .whose {
+    align-self: flex-end;
+  }
+
+  .texts li {
+    grid-template-columns: 1fr;
+    padding: 28px 0;
+  }
+  .phoneSection,
+  .split,
+  .asks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .phones {
+    height: 520px;
+  }
+  .phones img {
+    width: min(262px, 74%);
+  }
+  .phones img:first-child {
+    display: none;
+  }
+  .phones img + img {
+    margin: 0;
+  }
+  .asks details p {
+    padding-right: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page,
+  :global(html):has(.page) {
+    scroll-behavior: auto;
+  }
+  .screen li {
+    animation: none;
+  }
+}
