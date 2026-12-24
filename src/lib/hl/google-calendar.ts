@@ -8,6 +8,7 @@ import { getSecretByName } from '@/lib/vault-service'
 import { loadAppointment, mergeFor } from './calendar-notify'
 import { asCalendarSettings, wantsMeet } from './calendar-shared'
 import { HlInputError } from './http'
+import { googleReturnBase } from './hub-address'
 import { renderTemplate } from './merge'
 import type { Busy } from './slots'
 import { publicBase } from './twilio'
@@ -155,7 +156,9 @@ export async function connectApp(): Promise<GoogleApp | null> {
 
 function oauthFor(app: GoogleApp, origin?: string) {
   if (app.kind === 'hub') return getOAuth2Client(origin)
-  return new google.auth.OAuth2(app.id, app.secret, origin ? `${origin}${HL_GOOGLE_CALLBACK}` : undefined)
+  // Its own address (hlGoogleOrigin) is registered with Google; the Hub's current one may not be (googleReturnBase).
+  const base = origin && (origin === hlGoogleOrigin() ? origin : googleReturnBase(origin))
+  return new google.auth.OAuth2(app.id, app.secret, base ? `${base}${HL_GOOGLE_CALLBACK}` : undefined)
 }
 
 const appOf = (row: { data: unknown }): GoogleAppKind => (obj(row.data).app === 'hl' ? 'hl' : 'hub')

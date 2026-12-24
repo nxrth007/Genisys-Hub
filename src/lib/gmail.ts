@@ -11,6 +11,7 @@
  * auto-refresh via googleapis' token listener.
  */
 import { google } from 'googleapis'
+import { googleReturnBase } from './hl/hub-address'
 import { prisma } from './prisma'
 import { extractEmailAddress, extractEmailName } from './utils'
 
@@ -19,7 +20,7 @@ import { extractEmailAddress, extractEmailName } from './utils'
  * (derived from proxy headers). Falls back to AUTH_URL, then localhost.
  */
 function getRedirectUri(baseUrl?: string): string {
-  const base = baseUrl || process.env.AUTH_URL || 'http://localhost:3000'
+  const base = googleReturnBase(baseUrl || process.env.AUTH_URL || 'http://localhost:3000')
   return `${base}/api/gmail/callback`
 }
 

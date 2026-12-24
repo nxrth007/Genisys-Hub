@@ -24,6 +24,7 @@ import Credentials from 'next-auth/providers/credentials'
 import { PrismaAdapter } from '@auth/prisma-adapter'
 import bcrypt from 'bcryptjs'
 import { prisma } from '@/lib/prisma'
+import { googleReturnBase, hubAddresses } from '@/lib/hl/hub-address'
 import { MEMBER_OPEN_ACCOUNT } from '@/lib/hl/open-account'
 import { checkRateLimit, clientIp } from '@/lib/rate-limit'
 import { QUEUE_ACCESS_SCOPE, QUEUE_WORKER_ROLE, claudeAccessOpen } from '@/lib/claude-access-plan'
@@ -68,12 +69,16 @@ function allowedDomains(): string[] {
     .filter(Boolean)
 }
 
+const googleReturn = googleReturnBase(hubAddresses()[0])
+
 export const { handlers, auth, signIn, signOut } = NextAuth({
   adapter: PrismaAdapter(prisma) as never,
   // JWT required for Credentials provider. Session data is in a signed
   // cookie, not the Session table. Role is refreshed from DB on every
   // request via the jwt callback (see below).
   session: { strategy: 'jwt' },
+  // After the Hub moves, Google still returns to the first address, the one it knows (src/lib/hl/hub-address.ts).
+  redirectProxyUrl: googleReturn === hubAddresses()[0] ? undefined : `${googleReturn}/api/auth`,
   providers: [
     Google({
       clientId: process.env.AUTH_GOOGLE_ID,

@@ -12,9 +12,9 @@ Its Redirects/Rewrites page holds these, and the order matters:
 
 | Source | Destination | Action |
 | --- | --- | --- |
-| `/os` | `https://genisys-hub.onrender.com/os` | Rewrite |
-| `/os/*` | `https://genisys-hub.onrender.com/os/*` | Rewrite |
-| `/_next/*` | `https://genisys-hub.onrender.com/_next/*` | Rewrite |
+| `/os` | `https://os.leadgenisys.com/os` | Rewrite |
+| `/os/*` | `https://os.leadgenisys.com/os/*` | Rewrite |
+| `/_next/*` | `https://os.leadgenisys.com/_next/*` | Rewrite |
 | `/terms-of-service` | `/terms` | Redirect |
 | `/terms-and-conditions` | `/terms` | Redirect |
 | `/privacy` | `/privacy-policy` | Redirect |
@@ -37,10 +37,9 @@ The order matters. Nothing changes for anyone until step 4.
 2. **Render**, the Hub's Custom Domains: add `os.leadgenisys.com`. **Cloudflare**, DNS for
    leadgenisys.com: CNAME, name `os`, target `genisys-hub.onrender.com`, proxy off (grey cloud).
    Wait until Render says the certificate is issued.
-3. **Google Cloud**, add the new return addresses beside the old ones (keep the old ones):
-   - the staff sign-in app (`AUTH_GOOGLE_ID`): `/api/auth/callback/google`, `/api/drive/callback`, `/api/gmail/callback`
-   - Genisys OS's calendar app: `/api/hl/public/google-calendar/callback`
-   - the Google Profile app, if it exists yet: `/api/public/gbp/callback`
+3. **Google**: nothing to change. Google still returns every sign-in to genisys-hub.onrender.com, the address its
+   console has, and the Hub hands it to the new one (`googleReturnBase` in `src/lib/hl/hub-address.ts`). A Google
+   app made after the move, such as the Google Profile one (`/api/public/gbp/callback`), gets the new address.
 4. **Render**, Environment: `AUTH_URL` = `https://os.leadgenisys.com`. Press "Show secret" on every row
    before saving, or Render can save blanks.
 5. Check: sign in at the new address, call a test number, text it, and open a client's website form.
@@ -55,7 +54,7 @@ The rule is `movedTo` in `src/lib/hl/hub-address.ts`, asked first by the middlew
 locks it. It is a temporary redirect (307) that browsers do not remember.
 
 What programs use does not move, because a redirect would break it: `/api` (calls, texts, Stripe, the
-onboarding form, Grok), and the forms, chat, photos and scripts client websites load from `/hl`.
+onboarding form, Grok), except Google's returns, and the forms, chat, photos and scripts client websites load from `/hl`.
 
 **Never remove genisys-hub.onrender.com, in Render or anywhere else.** All of that still runs on it.
 

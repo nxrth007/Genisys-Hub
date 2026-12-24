@@ -95,7 +95,7 @@ test('a sign-in link’s "go back to" page moves with it, and only when it was o
 })
 
 test('calls, texts, webhooks, and what client websites load never move', () => {
-  for (const p of ['/api/hl/twilio/sms', '/api/webhooks/stripe', '/api/health', '/api/hl/public/forms/f1', '/api/auth/callback/google', '/api/recordings/proxy?u=1']) {
+  for (const p of ['/api/hl/twilio/sms', '/api/webhooks/stripe', '/api/health', '/api/hl/public/forms/f1', '/api/auth/session', '/api/auth/callback/credentials', '/api/recordings/proxy?u=1']) {
     for (const dest of ['document', 'empty', null]) assert.equal(open(p, { dest }), null, `${p} ${dest}`)
   }
   assert.equal(open('/hl/widget.js', { dest: 'script' }), null)
@@ -111,6 +111,39 @@ test('calls, texts, webhooks, and what client websites load never move', () => {
   assert.equal(open('/genisys-os-sw.js', { dest: 'serviceworker' }), null)
   assert.equal(open('/genisys-os.webmanifest', { dest: 'manifest' }), null)
   assert.equal(open('/googlee8ef80c98da6a7a0.html'), null)
+})
+
+test('Google still comes back to the address it knows, and is handed on to the new one', () => {
+  assert.equal(address.googleReturnBase(NEW, NEW), OLD)
+  assert.equal(address.googleReturnBase(`${NEW}/`, NEW), OLD)
+  assert.equal(address.googleReturnBase(OLD, NEW), OLD)
+  assert.equal(address.googleReturnBase(OLD, OLD), OLD)
+  assert.equal(address.googleReturnBase('http://localhost:3000', 'http://localhost:3000'), 'http://localhost:3000', 'a local run signs in locally')
+  for (const p of ['/api/auth/callback/google', '/api/drive/callback', '/api/gmail/callback', '/api/hl/public/google-calendar/callback']) {
+    for (const dest of ['document', null]) assert.equal(open(`${p}?code=4%2F0Ab&state=x.y`, { dest }), `${NEW}${p}?code=4%2F0Ab&state=x.y`)
+    assert.equal(open(p, {}, OLD), null)
+    assert.equal(open(p, { method: 'POST' }), null)
+  }
+})
+
+test('Drive and Gmail name the same return address when they ask and when they trade the code', () => {
+  const was = process.env.AUTH_URL
+  process.env.AUTH_URL = NEW
+  try {
+    const made = []
+    const googleapis = { google: { auth: { OAuth2: class { constructor(id, secret, back) { made.push(back) } generateAuthUrl() { return '' } } } } }
+    const stubs = { googleapis, './prisma': { prisma: {} }, './hl/hub-address': address, './timezone': {}, './utils': {} }
+    for (const [file, path] of [['src/lib/drive.ts', '/api/drive/callback'], ['src/lib/gmail.ts', '/api/gmail/callback']]) {
+      made.length = 0
+      const lib = loadTs(file, stubs)
+      lib.getAuthUrl(NEW)
+      lib.getAuthUrl()
+      assert.deepEqual(made, [`${OLD}${path}`, `${OLD}${path}`])
+    }
+  } finally {
+    if (was === undefined) delete process.env.AUTH_URL
+    else process.env.AUTH_URL = was
+  }
 })
 
 test('a phone app installed from the first address keeps working while signed in', () => {

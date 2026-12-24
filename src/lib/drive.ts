@@ -14,6 +14,7 @@
  * one place.
  */
 import { google, type drive_v3 } from 'googleapis'
+import { googleReturnBase } from './hl/hub-address'
 import { prisma } from './prisma'
 import {
   parseTimezoneInput,
@@ -53,7 +54,7 @@ const FILE_FIELDS =
   'nextPageToken, files(id, name, mimeType, iconLink, webViewLink, thumbnailLink, size, modifiedTime, createdTime, owners(displayName,emailAddress), lastModifyingUser(displayName,emailAddress), shared, starred, trashed, parents)'
 
 function getRedirectUri(baseUrl?: string): string {
-  const base = baseUrl || process.env.AUTH_URL || 'http://localhost:3000'
+  const base = googleReturnBase(baseUrl || process.env.AUTH_URL || 'http://localhost:3000')
   return `${base}/api/drive/callback`
 }
 
