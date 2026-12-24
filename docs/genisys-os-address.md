@@ -30,6 +30,8 @@ both DNS only. To go back to Vercel, put back `216.198.79.1` and `d2ebf2a2a867aa
 
 ## Moving the Hub to os.leadgenisys.com
 
+**Done 2026-12-24.** These are the steps as they were done, and the way back.
+
 The order matters. Nothing changes for anyone until step 4.
 
 1. **Deploy the code first.** `src/lib/hl/hub-address.ts` makes the Hub accept calls and texts on both
