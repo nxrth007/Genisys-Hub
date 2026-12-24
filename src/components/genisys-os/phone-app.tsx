@@ -19,6 +19,20 @@ export function PhoneAppWorker() {
   return null
 }
 
+/**
+ * On the Hub's first address after a move (src/lib/hl/hub-address.ts): a browser tab goes to the same
+ * page on the new one. An app opened from the home screen stays, because its lead alerts belong to the
+ * address it was installed from.
+ */
+export function LeaveFirstAddress({ first, now }: { first: string; now: string }) {
+  useEffect(() => {
+    if (window.location.origin !== first) return
+    const installed = window.matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true
+    if (!installed) window.location.replace(now + window.location.pathname + window.location.search + window.location.hash)
+  }, [first, now])
+  return null
+}
+
 const never = () => () => {}
 
 function media(query: string) {

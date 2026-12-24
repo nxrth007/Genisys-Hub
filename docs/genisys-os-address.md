@@ -3,17 +3,30 @@
 ## The page at leadgenisys.com/os
 
 The page lives in this repo (`src/app/os`, pictures in `public/os`) and the Hub serves it at `/os`.
-www.leadgenisys.com is another project on Vercel, so that project passes the address through.
-In its `vercel.json`, these three go **first** in `rewrites`, above the catch-all to `/index.html`:
 
-```json
-{ "source": "/os", "destination": "https://genisys-hub.onrender.com/os" },
-{ "source": "/os/:path*", "destination": "https://genisys-hub.onrender.com/os/:path*" },
-{ "source": "/_next/:path*", "destination": "https://genisys-hub.onrender.com/_next/:path*" }
-```
+www.leadgenisys.com is a second Render service, the free static site `leadgenisys-site`, since 2026-12-24
+(it was on Vercel). It builds the Lovable project "New Genisys Website" from `nxrth007/newgenisys`:
+`bun install --frozen-lockfile && bun run build`, folder `dist`. npm does not work there, its lock file is stale.
 
-The Hub has to be live with the page before that change goes out. Every picture on the page must sit
-under `/os/`, and every link must be a full address, or it lands on the old site.
+Its Redirects/Rewrites page holds these, and the order matters:
+
+| Source | Destination | Action |
+| --- | --- | --- |
+| `/os` | `https://genisys-hub.onrender.com/os` | Rewrite |
+| `/os/*` | `https://genisys-hub.onrender.com/os/*` | Rewrite |
+| `/_next/*` | `https://genisys-hub.onrender.com/_next/*` | Rewrite |
+| `/terms-of-service` | `/terms` | Redirect |
+| `/terms-and-conditions` | `/terms` | Redirect |
+| `/privacy` | `/privacy-policy` | Redirect |
+| `/*` | `/index.html` | Rewrite |
+
+Every picture on the page must sit under `/os/`, and every link must be a full address, or it lands on the
+main site instead.
+
+Cloudflare holds the DNS: A `leadgenisys.com` is `216.24.57.1` and CNAME `www` is `leadgenisys-site.onrender.com`,
+both DNS only. To go back to Vercel, put back `216.198.79.1` and `d2ebf2a2a867aac5.vercel-dns-017.com`.
+
+**Never unpublish the Lovable project.** The site loads its logo and some videos from newgenisys.lovable.app.
 
 ## Moving the Hub to os.leadgenisys.com
 
@@ -32,11 +45,20 @@ The order matters. Nothing changes for anyone until step 4.
    before saving, or Render can save blanks.
 5. Check: sign in at the new address, call a test number, text it, and open a client's website form.
 
-Going back is step 4 with the old address.
+Going back is step 4 with the old address. That also switches the redirects below off.
 
-**Never remove genisys-hub.onrender.com.** Client websites load their forms, chat and photos from it,
-clients' numbers call it, texts already sent link to it, and Stripe, the onboarding form and Grok post to it.
+### Old links
+
+Once `AUTH_URL` is the new address, a page opened on genisys-hub.onrender.com goes to the same page on the
+new one: Hub pages, sign-in and choose-your-password links, setup pages, review and booking links in texts.
+The rule is `movedTo` in `src/lib/hl/hub-address.ts`, asked first by the middleware; `tests/hub-address.test.mjs`
+locks it. It is a temporary redirect (307) that browsers do not remember.
+
+What programs use does not move, because a redirect would break it: `/api` (calls, texts, Stripe, the
+onboarding form, Grok), and the forms, chat, photos and scripts client websites load from `/hl`.
+
+**Never remove genisys-hub.onrender.com, in Render or anywhere else.** All of that still runs on it.
 
 What people notice: everyone signs in once more at the new address. A phone app added to a home screen
-before the move keeps working on the old address, notifications included, until it is signed out;
-then it has to be added again from the new one.
+before the move stays on the old address while it is signed in, so its lead alerts keep coming. After signing
+out, it has to be added again from the new address.

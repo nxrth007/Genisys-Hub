@@ -24,6 +24,7 @@
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { QUEUE_WORKER_ROLE, queueWorkerMayReach } from '@/lib/claude-access-plan'
+import { movedTo } from '@/lib/hl/hub-address'
 import { HL_MEMBER_ROLE, memberPagePath } from '@/lib/hl/member-access'
 
 const PUBLIC_PATHS = [
@@ -209,6 +210,12 @@ function matchesPrefix(pathname: string, prefixes: string[]): boolean {
 
 export default auth((req) => {
   const { pathname } = req.nextUrl
+
+  // Old links: a page opened on the Hub's first address goes to the one in use (src/lib/hl/hub-address.ts).
+  // The Host header, not nextUrl: Auth.js has already put AUTH_URL's address there. 307 and never stored,
+  // so putting AUTH_URL back undoes it for everyone.
+  const moved = movedTo({ method: req.method, host: req.headers.get('host'), path: pathname, search: req.nextUrl.search, dest: req.headers.get('sec-fetch-dest'), signedIn: !!req.auth })
+  if (moved) return NextResponse.redirect(moved, { status: 307, headers: { 'cache-control': 'no-store' } })
 
   if (isPublic(pathname)) return NextResponse.next()
   // Genisys OS's Google Calendar connections come back through the Hub's one

@@ -66,3 +66,63 @@ test('after a move, calls and texts to numbers on either address are taken, and 
     else process.env.AUTH_URL = was
   }
 })
+
+// What someone opens on the first address after a move goes to the same page on the new one; what other
+// sites and programs load there does not move (movedTo in src/lib/hl/hub-address.ts).
+const HOST = 'genisys-hub.onrender.com'
+const open = (path, o = {}, current = NEW) => {
+  const [p, q] = path.split(/(?=\?)/)
+  return address.movedTo({ method: 'GET', host: HOST, path: p, search: q ?? '', dest: 'document', signedIn: false, ...o }, current)
+}
+
+test('old links open the same page on the new address', () => {
+  assert.equal(open('/'), `${NEW}/`)
+  assert.equal(open('/clients/c1?tab=billing&q=a%20b'), `${NEW}/clients/c1?tab=billing&q=a%20b`)
+  assert.equal(open('/login/password?u=abc&t=secret'), `${NEW}/login/password?u=abc&t=secret`, 'a choose-your-password link already texted')
+  for (const p of ['/gbp-setup/tok', '/keep/tok', '/packet/tok', '/status/tok', '/os', '/genisys-os', '/genisys-os/a1/conversations']) assert.equal(open(p), NEW + p)
+  for (const p of ['/hl/l/tok', '/hl/a/tok?cancel=1', '/hl/b/cal', '/hl/f/form', '/hl/unsubscribe/tok']) assert.equal(open(p), NEW + p, 'links in texts and emails')
+  assert.equal(open('/clients', { dest: null }), `${NEW}/clients`, 'a browser too old to say, or a link preview')
+  assert.equal(open('/clients', { host: 'Genisys-Hub.onrender.com', method: 'HEAD' }), `${NEW}/clients`)
+  assert.equal(open('/clients', { signedIn: true }), `${NEW}/clients`)
+})
+
+test('a sign-in link’s "go back to" page moves with it, and only when it was ours', () => {
+  const back = (url) => new URL(open(`/signin?callbackUrl=${encodeURIComponent(url)}`)).searchParams.get('callbackUrl')
+  assert.equal(back(`${OLD}/clients?tab=a`), `${NEW}/clients?tab=a`)
+  assert.equal(back(OLD), NEW)
+  assert.equal(back('/clients'), '/clients')
+  assert.equal(back(`${OLD}.evil.com/x`), `${OLD}.evil.com/x`, 'left for Auth.js to refuse')
+})
+
+test('calls, texts, webhooks, and what client websites load never move', () => {
+  for (const p of ['/api/hl/twilio/sms', '/api/webhooks/stripe', '/api/health', '/api/hl/public/forms/f1', '/api/auth/callback/google', '/api/recordings/proxy?u=1']) {
+    for (const dest of ['document', 'empty', null]) assert.equal(open(p, { dest }), null, `${p} ${dest}`)
+  }
+  assert.equal(open('/hl/widget.js', { dest: 'script' }), null)
+  assert.equal(open('/hl/work.js', { dest: 'script' }), null)
+  assert.equal(open('/hl/f/form', { dest: 'iframe' }), null)
+  assert.equal(open('/hl/c/form', { dest: 'iframe' }), null)
+  assert.equal(open('/hl/media/a.png', { dest: 'image' }), null)
+  assert.equal(open('/hl/media/a.png', { dest: null }), null, 'Twilio fetching a picture to text')
+  assert.equal(open('/hl/f/form', { dest: null }), null)
+  assert.equal(open('/videos/gbp.mp4', { dest: 'video' }), null)
+  assert.equal(open('/packet/tok', { dest: 'iframe' }), null)
+  for (const method of ['POST', 'PUT', 'DELETE', 'OPTIONS']) assert.equal(open('/clients', { method }), null)
+  assert.equal(open('/genisys-os-sw.js', { dest: 'serviceworker' }), null)
+  assert.equal(open('/genisys-os.webmanifest', { dest: 'manifest' }), null)
+  assert.equal(open('/googlee8ef80c98da6a7a0.html'), null)
+})
+
+test('a phone app installed from the first address keeps working while signed in', () => {
+  assert.equal(open('/genisys-os/a1/conversations', { signedIn: true }), null)
+  assert.equal(open('/genisys-os', { signedIn: false }), `${NEW}/genisys-os`)
+  assert.equal(open('/login', { signedIn: true }), `${NEW}/login`)
+})
+
+test('nothing moves before the address changes, or on the new address itself', () => {
+  assert.equal(open('/clients', {}, OLD), null)
+  assert.equal(open('/clients', {}, `${OLD}/`), null)
+  assert.equal(open('/clients', { host: 'os.example.com' }), null)
+  assert.equal(open('/clients', { host: null }), null)
+  assert.equal(open('/clients', { host: `${HOST}.evil.com` }), null)
+})

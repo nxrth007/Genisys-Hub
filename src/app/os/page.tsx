@@ -6,8 +6,8 @@ import { Scenarios } from './scenarios'
 import s from './os-page.module.css'
 
 /**
- * /os — the public page that shows what Genisys OS is, at leadgenisys.com/os. That site is on Vercel and
- * passes /os (and the /_next files it needs) through to here, so the page lives beside the product, wears the
+ * /os — the public page that shows what Genisys OS is, at leadgenisys.com/os. That site is another Render
+ * service, which passes /os (and the /_next files it needs) through to here, so the page lives beside the product, wears the
  * product's own look (genisys-os/os.css) and shows its real screens.
  *
  * What it says must stay true: the automatic texts are quoted from src/lib/hl/client-kit.ts and

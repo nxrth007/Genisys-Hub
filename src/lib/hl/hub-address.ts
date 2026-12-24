@@ -17,3 +17,41 @@ export function afterHubPath(url: string, path: string, current?: string): strin
   const start = hubAddresses(current).map((a) => a + path).find((p) => url.startsWith(p))
   return start === undefined ? null : url.slice(start.length)
 }
+
+const FIRST_HOST = new URL(FIRST_ADDRESS).host
+const under = (path: string, start: string) => path === start || path.startsWith(`${start}/`)
+
+/**
+ * After a move, where a page opened on the first address is now: the same page on the address in use.
+ * Null = answer it here. The middleware asks this first, for every request.
+ *
+ * Only what a person opens moves. These stay, because a redirect would break them:
+ * - /api: Twilio, Stripe, the onboarding form, Grok and Claude's saved sign-in all call the first address.
+ * - /hl and /videos inside something else: clients' websites load their form, chat, photos and scripts from
+ *   there. Opened as a page of its own (a review link in a text), it moves. Browsers say which it is in
+ *   Sec-Fetch-Dest; one too old to say gets the page here, as before.
+ * - The phone app's worker file, which browsers refuse to load through a redirect, and Google's ownership file.
+ * - Genisys OS, for someone signed in here: an app put on a home screen from the first address gets its lead
+ *   alerts there. LeaveFirstAddress (components/genisys-os/phone-app.tsx) moves the ones in a browser tab.
+ */
+export function movedTo(
+  r: { method: string; host: string | null; path: string; search: string; dest: string | null; signedIn: boolean },
+  current?: string,
+): string | null {
+  const [now, first] = hubAddresses(current)
+  if (!first || r.host?.toLowerCase() !== FIRST_HOST) return null
+  if (r.method !== 'GET' && r.method !== 'HEAD') return null
+  if (under(r.path, '/api') || r.path === '/genisys-os-sw.js' || r.path === '/genisys-os.webmanifest' || /^\/google[0-9a-f]{16}\.html$/.test(r.path)) return null
+  if (under(r.path, '/hl') || under(r.path, '/videos')) {
+    if (r.dest !== 'document') return null
+  } else if (r.dest && r.dest !== 'document' && r.dest !== 'empty') return null
+  if (r.signedIn && under(r.path, '/genisys-os')) return null
+
+  // A sign-in link remembers the page to go back to by its full address; that page moved too.
+  const query = new URLSearchParams(r.search)
+  const back = query.get('callbackUrl')
+  const after = back === null ? null : afterHubPath(back, '', FIRST_ADDRESS)
+  if (after === null || (after && !/^[/?#]/.test(after))) return `${now}${r.path}${r.search}`
+  query.set('callbackUrl', `${now}${after}`)
+  return `${now}${r.path}?${query}`
+}
