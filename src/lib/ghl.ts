@@ -8,6 +8,7 @@
  * LocationId + location name are auto-discovered from the token on first
  * call and cached in-memory for 5 minutes.
  */
+import { messageBody, type OutgoingMessage } from './ghl-message'
 import { getSecretByName, listEntriesByTag } from './vault-service'
 
 export const BASE_URL = 'https://services.leadconnectorhq.com'
@@ -720,28 +721,22 @@ export type ConversationMessage = {
   messageType?: string
 }
 
-export async function sendMessage(
-  vaultEntryName: string,
-  params: {
-    conversationId: string
-    contactId?: string
-    message: string
-    type?: 'Email' | 'SMS'
-    /** Optional E.164 sender number — same fromNumber semantics as
-     *  sendSmsToPhone. Manual SMS replies pass this so they go from
-     *  the agency reminder line, not GHL's location default. */
-    fromNumber?: string
-  }
-) {
+export async function sendMessage(vaultEntryName: string, params: OutgoingMessage) {
   return ghlFetch(`/conversations/messages`, vaultEntryName, {
     method: 'POST',
-    body: JSON.stringify({
-      type: params.type ?? 'Email',
-      conversationId: params.conversationId,
-      contactId: params.contactId,
-      message: params.message,
-      ...(params.fromNumber ? { fromNumber: params.fromNumber } : {}),
-    }),
+    body: JSON.stringify(messageBody(params)),
+  })
+}
+
+/** Takes back a message GHL is still holding for later. GHL answers OK on one it already sent, too. */
+export async function cancelScheduledMessage(
+  vaultEntryName: string,
+  messageId: string,
+  type: 'Email' | 'SMS',
+) {
+  const path = type === 'Email' ? 'messages/email' : 'messages'
+  return ghlFetch(`/conversations/${path}/${encodeURIComponent(messageId)}/schedule`, vaultEntryName, {
+    method: 'DELETE',
   })
 }
 
