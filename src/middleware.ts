@@ -83,6 +83,9 @@ const PUBLIC_PATHS = [
   '/videos',
   // The public page about Genisys OS (src/app/os), shown at leadgenisys.com/os. No Hub data in it.
   '/os',
+  // Short payment links texted and emailed to clients: a redirect to Tagada's checkout for one plan
+  // (src/lib/pay-links.ts). No Hub data in it.
+  '/pay',
   // A client's read-only onboarding status page: no Hub account; the signed
   // token in the URL is the access (src/lib/tracker/token.ts).
   '/status',
