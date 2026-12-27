@@ -3,6 +3,7 @@ import { sendEmail } from '@/lib/gmail'
 import { digits10 } from '@/lib/gbp-plan'
 import { clientSubscriptionsView } from '@/lib/stripe-billing'
 import { whopTrialMembers } from '@/lib/whop-signup'
+import { tagadaTrialMembers } from '@/lib/tagada-signup'
 import {
   emailHoursOk,
   nextReminder,
@@ -25,7 +26,7 @@ import {
  *                           (/api/admin/onboarding-emails)
  *
  * Who's waiting: Stripe trials the Hub has no client for (the tracker's "Stripe only" rows: no
- * onboarding form under their email) and Whop members in their first 30 days, checked again against every onboarding form by email and
+ * onboarding form under their email) and Whop and Tagada members in their first 30 days, checked again against every onboarding form by email and
  * phone before anything goes. Each person's record is AppSetting onboardEmail:<cus_… or mem_…>, written
  * before an email goes, so a crash can lose an email but never send one twice. A reply from them
  * to any connected inbox stops the reminders: a person takes it from there.
@@ -125,13 +126,13 @@ type Waiting = {
   phone: string | null
   signedUpAt: string | null
   trialEnd: string | null
-  /** They paid $1 for it (Whop), so the email doesn't call it free. */
+  /** They paid $1 for it (Whop or Tagada), so the email doesn't call it free. */
   paidTrial: boolean
   /** Why a person should look first, when one should. */
   hold: string | null
 }
 
-/** Everyone to consider, from Stripe and from Whop. `error`: what couldn't be asked. */
+/** Everyone to consider, from Stripe, Whop and Tagada. `error`: what couldn't be asked. */
 async function onTrial(): Promise<{ people: Waiting[]; error: string | null }> {
   const errors: string[] = []
   const view = await clientSubscriptionsView()
@@ -152,10 +153,12 @@ async function onTrial(): Promise<{ people: Waiting[]; error: string | null }> {
       hold: u.suggestion ? `may already be onboarded as ${u.suggestion.name} (same name, another email): check before emailing` : null,
     })
   }
-  try {
-    for (const m of await whopTrialMembers()) people.push({ id: m.id, name: m.name, email: m.email, phone: m.phone, signedUpAt: m.startedAt, trialEnd: m.periodEnd, paidTrial: true, hold: null })
-  } catch (err) {
-    errors.push(`Whop: ${err instanceof Error ? err.message : String(err)}`)
+  for (const [where, ask] of [['Whop', whopTrialMembers], ['Tagada', tagadaTrialMembers]] as const) {
+    try {
+      for (const m of await ask()) people.push({ id: m.id, name: m.name, email: m.email, phone: m.phone, signedUpAt: m.startedAt, trialEnd: m.periodEnd, paidTrial: true, hold: null })
+    } catch (err) {
+      errors.push(`${where}: ${err instanceof Error ? err.message : String(err)}`)
+    }
   }
   return { people, error: errors.join('; ') || null }
 }
@@ -175,7 +178,7 @@ export async function onboardingReminders(o: { now?: number; send: boolean; catc
     const { email, name } = p
     const base = { customerId: p.id, name, email, signedUpAt: p.signedUpAt, trialEnd: p.trialEnd, reminder: null, offersExtension: false }
     if (!email || !EMAIL_RE.test(email)) {
-      rows.push({ ...base, status: 'held', why: `no email address in ${p.paidTrial ? 'Whop' : 'Stripe'}` })
+      rows.push({ ...base, status: 'held', why: `no email address on the ${p.paidTrial ? '$1 sign-up' : 'Stripe trial'}` })
       continue
     }
     if (p.hold) {

@@ -4,6 +4,7 @@ import { getWhopCompanyId, listWhopMemberships, listWhopOrders, whopConfigured, 
 import { sendWelcomeEmail } from '@/lib/onboarding-emails'
 import { signupPhoneKey } from '@/lib/signup-nudge-plan'
 import { rememberSignedUp, welcomeNewMember, WHOP_RUN } from '@/lib/stripe-signup-alerts'
+import { TagadaUnavailable } from '@/lib/tagada'
 import { textTeam, whopSignupText } from '@/lib/team-sms'
 import { markTrackerStep } from '@/lib/onboarding-tracker'
 import { whopSignupDetails, WhopUnavailable, type WhopSignupDetails } from '@/lib/whop-signup'
@@ -96,7 +97,7 @@ export async function maybeAlertWhopSignups(): Promise<number> {
     // People who started on the signup page and haven't paid: one text, then follow-ups on days 2 and 5.
     for (const [what, run] of [['unfinished sign-up texts', nudgeUnfinishedStarts], ['follow-up texts', followUpStarts]] as const) {
       await run().catch((err) => {
-        if (err instanceof WhopUnavailable) console.warn(`[whop-signups] ${what}: ${err.message}`)
+        if (err instanceof WhopUnavailable || err instanceof TagadaUnavailable) console.warn(`[whop-signups] ${what}: ${err.message}`)
         else console.error(`[whop-signups] ${what} failed:`, err)
       })
     }

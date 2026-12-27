@@ -52,16 +52,23 @@ const env = process.env.NODE_ENV
 beforeEach(() => { process.env.NODE_ENV = 'production' })
 afterEach(() => { process.env.NODE_ENV = env })
 
-function setup({ memberships = [], payments = [], stripe = async () => ({ valid: false, reason: 'no customer with this email' }) } = {}) {
+const tagadaSub = (over = {}) => ({ id: 'sub_t1', status: 'active', createdAt: iso(NOW - MIN), trialEnd: '2027-01-27T19:00:00.000Z', priceId: 'price_b09ec8f29134', amount: 29700, customer: { email: 'Maria@example.com', firstName: 'Maria', lastName: 'Lopez', phone: null }, ...over })
+
+function setup({ memberships = [], payments = [], tagada = [], stripe = async () => ({ valid: false, reason: 'no customer with this email' }) } = {}) {
   const store = new Map()
   const claims = new Set()
   const out = { sms: [], team: [], emails: [], tracked: [] }
-  const state = { memberships, payments, stripe, whopDown: false, asked: 0 }
+  const state = { memberships, payments, stripe, tagada, order: null, whopDown: false, tagadaDown: false, asked: 0 }
   class WhopError extends Error {
     constructor(message, status) { super(message); this.status = status }
     get isPermission() { return this.status === 401 || this.status === 403 }
   }
   class StripeUnavailable extends Error {}
+  class TagadaUnavailable extends Error {}
+  const onTagada = async (fn) => {
+    if (state.tagadaDown) throw new TagadaUnavailable('Tagada answered 502')
+    return fn()
+  }
   const whop = async (fn) => {
     state.asked++
     if (state.whopDown) throw new WhopError('Whop returned 502.', 502)
@@ -101,6 +108,12 @@ function setup({ memberships = [], payments = [], stripe = async () => ({ valid:
       listWhopMemberships: () => whop(() => ({ memberships: state.memberships.map((m) => ({ id: m.id, status: m.status, customerName: null, customerEmail: m.user?.email ?? null, customerUsername: 'maria123', productTitle: 'Lead Genisys Website Services', renewalPrice: '$297.00 / month' })), truncated: false })),
       listWhopOrders: async () => ({ orders: [] }),
     },
+    '@/lib/tagada': {
+      TagadaUnavailable,
+      tagadaConfigured: async () => true,
+      getTagadaOrderRaw: () => onTagada(() => state.order),
+      listTagadaSubscriptionsRaw: () => onTagada(() => state.tagada),
+    },
     '@/lib/ghl': {
       sendSmsToPhone: async (_vault, p) => (out.sms.push({ to: p.phone, message: p.message }), { contactId: 'contact_1' }),
       findContactByPhone: async () => null,
@@ -120,7 +133,7 @@ function setup({ memberships = [], payments = [], stripe = async () => ({ valid:
       checkoutMember: async () => ({ valid: false, reason: 'x' }), claimStripeSignup: async () => true, claimCardCheckStuck: async () => true, noteStripeStatus: async () => {}, rememberMember: async () => {}, stripeCustomer: async () => null, recentCheckoutSessions: async () => ({ data: [] }),
     },
   })
-  return { ...out, store, state, StripeUnavailable, signup: load('src/lib/whop-signup.ts'), alerts: load('src/lib/whop-signup-alerts.ts'), texts: load('src/lib/whop-signup-texts.ts'), stripeAlerts: load('src/lib/stripe-signup-alerts.ts'), plan: load('src/lib/whop-signup-plan.ts') }
+  return { ...out, store, state, StripeUnavailable, TagadaUnavailable, tagada: load('src/lib/tagada-signup.ts'), tagadaPlan: load('src/lib/tagada-signup-plan.ts'), tagadaAlerts: load('src/lib/tagada-signup-alerts.ts'), signup: load('src/lib/whop-signup.ts'), alerts: load('src/lib/whop-signup-alerts.ts'), texts: load('src/lib/whop-signup-texts.ts'), stripeAlerts: load('src/lib/stripe-signup-alerts.ts'), plan: load('src/lib/whop-signup-plan.ts') }
 }
 
 const start = (ctx, over = {}, at = NOW - 40 * MIN) => ctx.signup.saveStart({ v: 1, signupId: META.signup_id, name: 'Maria Lopez', email: 'maria@example.com', phone: '(512) 555-0123', firstAt: iso(at), at: iso(at), terms: { version: 'v', text: 't', acceptedAt: iso(at) }, ip: null, userAgent: null, deviceId: null, ...over })
@@ -229,4 +242,70 @@ test('pressing the button again keeps the first time and the newest agreement', 
   await start(ctx, { phone: '512-555-0199' }, NOW)
   const kept = await ctx.signup.findStart(' MARIA@example.com')
   assert.deepEqual([kept.firstAt, kept.at, kept.phone], [iso(NOW - DAY), iso(NOW), '512-555-0199'])
+})
+
+// --- Tagada, beside Whop -----------------------------------------------------
+
+test('a $1 sign-up on Tagada is welcomed and announced like one on Whop, once', async () => {
+  const ctx = setup({ tagada: [tagadaSub()] })
+  await start(ctx)
+  assert.equal(await ctx.tagadaAlerts.maybeAlertTagadaPayments(NOW), 1)
+  assert.equal(await ctx.tagadaAlerts.maybeAlertTagadaPayments(NOW + 10 * MIN), 0)
+  assert.deepEqual([ctx.sms.length, ctx.sms[0].to], [1, '+15125550123'], 'the phone comes from what they typed on the page')
+  assert.deepEqual(ctx.emails.map((e) => [e.customerId, e.email, e.trialEnd, e.paidTrial]), [['sub_t1', 'maria@example.com', '2027-01-27T19:00:00.000Z', true]])
+  assert.deepEqual(ctx.team, ['Genisys: New sign-up! Maria Lopez (maria@example.com) paid $1 on Tagada and started their first 30 days; the $297 charge is Jan 27. https://hub.example/payments'])
+  assert.equal(await ctx.texts.nudgeUnfinishedStarts(NOW), 0, 'and is never told they did not finish')
+})
+
+test('a client paying through a payment link: the team is told, the client gets no welcome', async () => {
+  const ctx = setup({ tagada: [tagadaSub({ trialEnd: null, nextBillingDate: '2027-01-28T15:00:00.000Z', priceId: 'price_ef89b6dfc12e', amount: 6000, customer: { email: 'carlos@example.com', firstName: 'Carlos', lastName: 'G' } })] })
+  assert.equal(await ctx.tagadaAlerts.maybeAlertTagadaPayments(NOW), 1)
+  assert.deepEqual([ctx.sms.length, ctx.emails.length, ctx.tracked.length], [0, 0, 0])
+  assert.deepEqual(ctx.team, ["Genisys: Carlos G (carlos@example.com) paid on Tagada and started a monthly plan of $60; the next charge is Jan 28. If they were on Stripe or Whop, end that one so they aren't billed twice. https://hub.example/payments"])
+})
+
+test('test purchases, unpaid and old subscriptions on Tagada are never announced', async () => {
+  for (const over of [{ draft: true }, { customer: { email: 'maria@example.com', draft: true } }, { status: 'pending', trialEnd: null }, { status: 'canceled' }, { createdAt: iso(NOW - 5 * DAY) }]) {
+    const ctx = setup({ tagada: [tagadaSub(over)] })
+    assert.equal(await ctx.tagadaAlerts.maybeAlertTagadaPayments(NOW), 0, JSON.stringify(over))
+    assert.equal(ctx.team.length, 0)
+  }
+})
+
+test('someone paying on Tagada cannot start again, and Tagada being down stops nobody from starting', async () => {
+  const ctx = setup({ tagada: [tagadaSub()] })
+  assert.equal(await ctx.signup.startRefused('maria@example.com'), ctx.plan.ALREADY_A_MEMBER)
+  assert.equal(await ctx.signup.startRefused('new@example.com'), null)
+  const down = setup({ tagada: [tagadaSub()] })
+  down.state.tagadaDown = true
+  assert.equal(await down.signup.startRefused('maria@example.com'), null)
+})
+
+test('when Tagada cannot say who paid, nobody is told they did not finish', async () => {
+  const ctx = setup()
+  await start(ctx)
+  ctx.state.tagadaDown = true
+  await assert.rejects(ctx.texts.nudgeUnfinishedStarts(NOW), ctx.TagadaUnavailable)
+  assert.equal(ctx.sms.length, 0)
+  ctx.state.tagadaDown = false
+  assert.equal(await ctx.texts.nudgeUnfinishedStarts(NOW + 5 * MIN), 1)
+})
+
+test('a Tagada order opens the onboarding form only when it is paid, real and running', async () => {
+  const order = (over = {}) => ({ order: { id: 'order_abc12345', status: 'paid', customer: { email: 'maria@example.com', firstName: 'Maria', lastName: 'Lopez' }, subscriptions: [tagadaSub({ customer: undefined })], ...over } })
+  const ask = async (o) => {
+    const ctx = setup()
+    ctx.state.order = o
+    return ctx.tagada.tagadaOrderMember('order_abc12345', 1)
+  }
+  const yes = await ask(order())
+  assert.deepEqual([yes.valid, yes.email, yes.name, yes.subscriptionStatus, yes.trialEnd], [true, 'maria@example.com', 'Maria Lopez', 'trialing', '2027-01-27T19:00:00.000Z'])
+  for (const no of [null, order({ draft: true }), order({ status: 'refunded' }), order({ status: 'open' }), order({ subscriptions: [] }), order({ subscriptions: [tagadaSub({ status: 'canceled' })] })]) assert.equal((await ask(no)).valid, false)
+  assert.equal((await setup().tagada.tagadaOrderMember('order_../x', 1)).valid, false)
+})
+
+test('the exact email counts, though Tagada searches by part of it', async () => {
+  const ctx = setup({ tagada: [tagadaSub({ customer: { email: 'anna.maria@example.com' } })] })
+  assert.equal((await ctx.tagada.tagadaEmailMember('maria@example.com')).valid, false)
+  assert.equal((await ctx.tagada.tagadaEmailMember('anna.maria@example.com')).valid, true)
 })

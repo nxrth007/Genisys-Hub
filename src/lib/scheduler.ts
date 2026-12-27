@@ -48,6 +48,7 @@ import { sweepLeadAlertInstalls } from './lead-alert-install'
 import { maybeSyncGoogleProfiles } from './gbp-connect'
 import { maybeCheckListings, maybeSendGbpReminders, maybeSendQueuedSetups } from './gbp-setup'
 import { maybeAlertWhopSignups } from './whop-signup-alerts'
+import { maybeAlertTagadaPayments } from './tagada-signup-alerts'
 import { maybePollStripeSignups } from './stripe-signup-alerts'
 import { maybeSendOnboardingReminders } from './onboarding-emails'
 import { maybeCheckStripeOnboarding } from './stripe-onboarding'
@@ -594,6 +595,12 @@ export function initScheduler() {
         if (n) console.log(`[scheduler] whop: ${n} new sign-up(s) texted`)
       })
       .catch((err) => console.error('[scheduler] whop sign-up check failed:', err))
+    // Tagada: the same for new subscriptions there (its own five minutes).
+    void maybeAlertTagadaPayments()
+      .then((n) => {
+        if (n) console.log(`[scheduler] tagada: ${n} new payment(s) texted`)
+      })
+      .catch((err) => console.error('[scheduler] tagada payment check failed:', err))
     // Stripe: the net under the sign-up webhook. A completed trial checkout nobody announced is texted within 5 minutes.
     void maybePollStripeSignups()
       .then((n) => {

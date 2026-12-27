@@ -4,6 +4,9 @@ import { checkRateLimit, clientIp } from '@/lib/rate-limit'
 import { hubAlertThrottled } from '@/lib/hub-alerts'
 import { checkoutMember, emailMember, firstSecret, noteStripeStatus, STRIPE_KEY_ENTRIES, StripeUnavailable, VERIFY_KEY_ENTRIES } from '@/lib/stripe-onboarding'
 import { CHECKOUT_SESSION_ID } from '@/lib/stripe-onboarding-plan'
+import { TagadaUnavailable } from '@/lib/tagada'
+import { tagadaEmailMember, tagadaOrderMember } from '@/lib/tagada-signup'
+import { TAGADA_ORDER_ID } from '@/lib/tagada-signup-plan'
 import { whopEmailMember, whopPaymentMember, WhopUnavailable } from '@/lib/whop-signup'
 import { WHOP_PAYMENT_ID } from '@/lib/whop-signup-plan'
 
@@ -13,11 +16,11 @@ import { WHOP_PAYMENT_ID } from '@/lib/whop-signup-plan'
  * nxrth007/genisysclientonboarding, src/lib/checkout.server.ts).
  *
  * A client signs up at free.leadgenisys.com and is sent to the form with ?session_id=: the id of
- * their Whop payment (pay_…, $1 for the first 30 days, since 2026-12-24) or of their Stripe checkout
- * (cs_live_…, the 30-day free trial).
+ * their Whop payment (pay_…, $1 for the first 30 days, since 2026-12-24), of their Tagada order
+ * (order_…, the same offer) or of their Stripe checkout (cs_live_…, the 30-day free trial).
  *   { session_id }  → is that payment or checkout complete, with a trialing or active subscription?
  *   { email }       → a client who lost the link and confirmed this email instead:
- *                     does someone with it have a trialing or active subscription, on Whop or Stripe?
+ *                     does someone with it have a trialing or active subscription, on Whop, Tagada or Stripe?
  *
  * Header x-onboarding-key: the Vault's "Official Client Onboarding Verification
  * Key"; the form holds the same value (Lovable → Settings → Secrets →
@@ -28,7 +31,7 @@ import { WHOP_PAYMENT_ID } from '@/lib/whop-signup-plan'
  *   200 { valid: true, email, name, subscription_status, trial_end, livemode }
  *   403 { valid: false }   not a member — the same for an unknown id, so ids can't be probed
  *   401 / 400              wrong password / bad input
- *   503                    the Vault entry is missing, or Stripe or Whop didn't answer
+ *   503                    the Vault entry is missing, or Stripe, Whop or Tagada didn't answer
  */
 
 export const dynamic = 'force-dynamic'
@@ -84,12 +87,13 @@ export async function POST(req: NextRequest) {
   const email = isObj(body) && typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
   if (!sessionId && !email) return json({ valid: false, error: 'session_id or email required' }, 400)
   const onWhop = WHOP_PAYMENT_ID.test(sessionId)
-  if (sessionId && !onWhop && !CHECKOUT_SESSION_ID.test(sessionId)) return json({ valid: false, error: 'Invalid session_id' }, 400)
+  const onTagada = TAGADA_ORDER_ID.test(sessionId)
+  if (sessionId && !onWhop && !onTagada && !CHECKOUT_SESSION_ID.test(sessionId)) return json({ valid: false, error: 'Invalid session_id' }, 400)
   if (!sessionId && !EMAIL.test(email)) return json({ valid: false, error: 'Invalid email' }, 400)
 
   const asked = sessionId ? 'session' : 'email'
   try {
-    const m = onWhop ? await whopPaymentMember(sessionId) : sessionId ? await checkoutMember(sessionId) : await memberByEmail(email)
+    const m = onWhop ? await whopPaymentMember(sessionId) : onTagada ? await tagadaOrderMember(sessionId) : sessionId ? await checkoutMember(sessionId) : await memberByEmail(email)
     if (!m.valid) {
       console.log(`[checkout-verify] ${sessionId || email}: not a member (${m.reason})`)
       void noteStripeStatus('verify', { at: new Date().toISOString(), outcome: 'not_member', asked })
@@ -103,6 +107,12 @@ export async function POST(req: NextRequest) {
       void noteStripeStatus('verify', { at: new Date().toISOString(), outcome: 'unavailable', asked })
       console.error(`[checkout-verify] ${sessionId || email}: Whop couldn't be asked: ${err.message}`)
       await hubAlertThrottled('checkout-verify:whop', 30 * 60_000, `:warning: *The Hub couldn't ask Whop about a sign-up* — ${err.message}. Check the Vault entry "Whop API Key".`)
+      return json({ valid: false, error: 'Verification unavailable' }, 503)
+    }
+    if (err instanceof TagadaUnavailable) {
+      void noteStripeStatus('verify', { at: new Date().toISOString(), outcome: 'unavailable', asked })
+      console.error(`[checkout-verify] ${sessionId || email}: Tagada couldn't be asked: ${err.message}`)
+      await hubAlertThrottled('checkout-verify:tagada', 30 * 60_000, `:warning: *The Hub couldn't ask Tagada about a sign-up* — ${err.message}. Check the Vault entry "Tagada Lead Genisys".`)
       return json({ valid: false, error: 'Verification unavailable' }, 503)
     }
     if (err instanceof StripeUnavailable) {
@@ -120,17 +130,22 @@ export async function POST(req: NextRequest) {
 }
 
 /**
- * An email alone, asked of both: Whop first (new sign-ups are there), then Stripe. A yes from either
- * is a yes; a no needs both, so whichever couldn't be asked is thrown.
+ * An email alone, asked of all three: Whop, Tagada, then Stripe. A yes from any is a yes; a no needs
+ * every answer, so whichever couldn't be asked is thrown.
  */
 async function memberByEmail(email: string) {
-  const whop = await whopEmailMember(email).catch((err: unknown) => {
-    if (err instanceof WhopUnavailable) return err
-    throw err
-  })
-  if (!(whop instanceof WhopUnavailable) && whop.valid) return whop
+  let unanswered: WhopUnavailable | TagadaUnavailable | null = null
+  for (const ask of [whopEmailMember, tagadaEmailMember]) {
+    try {
+      const m = await ask(email)
+      if (m.valid) return m
+    } catch (err) {
+      if (!(err instanceof WhopUnavailable || err instanceof TagadaUnavailable)) throw err
+      unanswered ??= err
+    }
+  }
   const stripe = await emailMember(email)
-  if (!stripe.valid && whop instanceof WhopUnavailable) throw whop
+  if (!stripe.valid && unanswered) throw unanswered
   return stripe
 }
 

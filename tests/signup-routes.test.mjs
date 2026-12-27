@@ -72,10 +72,11 @@ test('signup-start: one address cannot press the button forever', async () => {
 
 class StripeUnavailable extends Error {}
 class WhopUnavailable extends Error {}
+class TagadaUnavailable extends Error {}
 const no = { valid: false, reason: 'no' }
 const yes = (from) => ({ valid: true, email: 'maria@example.com', name: 'Maria Lopez', subscriptionStatus: 'trialing', trialEnd: '2027-01-27T19:00:00.000Z', livemode: true, from })
 
-function verifyRoute({ whopPayment = no, whopEmail = no, stripeCheckout = no, stripeEmail = no } = {}) {
+function verifyRoute({ whopPayment = no, whopEmail = no, tagadaOrder = no, tagadaEmail = no, stripeCheckout = no, stripeEmail = no } = {}) {
   const asked = []
   const answer = (name, a) => async () => {
     asked.push(name)
@@ -86,6 +87,8 @@ function verifyRoute({ whopPayment = no, whopEmail = no, stripeCheckout = no, st
     '@/lib/hub-alerts': { hubAlertThrottled: async () => {} },
     '@/lib/stripe-onboarding': { StripeUnavailable, STRIPE_KEY_ENTRIES: ['s'], VERIFY_KEY_ENTRIES: ['v'], firstSecret: async () => ({ name: 'v', value: 'form-password' }), noteStripeStatus: async () => {}, checkoutMember: answer('stripe checkout', stripeCheckout), emailMember: answer('stripe email', stripeEmail) },
     '@/lib/whop-signup': { WhopUnavailable, whopPaymentMember: answer('whop payment', whopPayment), whopEmailMember: answer('whop email', whopEmail) },
+    '@/lib/tagada': { TagadaUnavailable },
+    '@/lib/tagada-signup': { tagadaOrderMember: answer('tagada order', tagadaOrder), tagadaEmailMember: answer('tagada email', tagadaEmail) },
   })
   const ask = async (body, key = 'form-password') => {
     const res = await route.POST(new NextRequest('https://os.leadgenisys.com/api/public/checkout-verify', { method: 'POST', headers: { 'x-onboarding-key': key, 'content-type': 'application/json' }, body: JSON.stringify(body) }))
@@ -99,6 +102,10 @@ test('checkout-verify: a Whop payment is asked of Whop, a Stripe checkout of Str
   const out = await whop.ask({ session_id: 'pay_abcDEF123' })
   assert.deepEqual(out, { status: 200, body: { valid: true, email: 'maria@example.com', name: 'Maria Lopez', subscription_status: 'trialing', trial_end: '2027-01-27T19:00:00.000Z', livemode: true } })
   assert.deepEqual(whop.asked, ['whop payment'])
+  const tagada = verifyRoute({ tagadaOrder: yes() })
+  assert.equal((await tagada.ask({ session_id: 'order_abc12345' })).status, 200)
+  assert.deepEqual(tagada.asked, ['tagada order'])
+  assert.equal((await verifyRoute({ tagadaOrder: new TagadaUnavailable('down') }).ask({ session_id: 'order_abc12345' })).status, 503)
   const stripe = verifyRoute({ stripeCheckout: yes() })
   assert.equal((await stripe.ask({ session_id: 'cs_live_abc123' })).status, 200)
   assert.deepEqual(stripe.asked, ['stripe checkout'])
@@ -115,4 +122,6 @@ test('checkout-verify: an email is a member on either; a no needs both to have a
   assert.equal((await ask({})).status, 403)
   assert.equal((await ask({ whopEmail: new WhopUnavailable('down') })).status, 503)
   assert.equal((await ask({ stripeEmail: new StripeUnavailable('closed') })).status, 503)
+  assert.equal((await ask({ tagadaEmail: yes(), whopEmail: new WhopUnavailable('down'), stripeEmail: new StripeUnavailable('closed') })).status, 200)
+  assert.equal((await ask({ tagadaEmail: new TagadaUnavailable('down') })).status, 503)
 })

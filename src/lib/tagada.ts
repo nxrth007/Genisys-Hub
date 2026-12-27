@@ -2,8 +2,8 @@
  * Tagada's Commerce API, read-only: orders and subscriptions on our store ("Lead Genisys"), which
  * takes the cards since 2026-12-27.
  *
- * The key is a Vault entry (role Support in Tagada, which can only read), sent as a Bearer token.
- * It never appears in an error or a log. Docs: https://docs.tagada.io/developers/commerce-api
+ * The key is a Vault entry, sent as a Bearer token. Its role in Tagada is Admin, so it could also
+ * refund and cancel: keep this file to reads. It never appears in an error or a log. Docs: https://docs.tagada.io/developers/commerce-api
  */
 import { firstSecret } from '@/lib/stripe-onboarding'
 

@@ -13,6 +13,7 @@
 import { prisma } from '@/lib/prisma'
 import { getWhopCompanyId, getWhopMembershipRaw, getWhopPaymentRaw, listWhopMembershipsRaw, listWhopPaymentsRaw, whopConfigured, WhopError } from '@/lib/whop'
 import { emailMember } from '@/lib/stripe-onboarding'
+import { tagadaMembers } from '@/lib/tagada-signup'
 import {
   ALREADY_A_MEMBER,
   fromSignupPage,
@@ -111,12 +112,12 @@ const within = <T>(ms: number, p: Promise<T>): Promise<T | null> =>
   Promise.race([p.catch(() => null), new Promise<null>((resolve) => setTimeout(() => resolve(null), ms))])
 
 /**
- * Why this email can't start (its words are shown on the page), or null. Asks Whop, and Stripe for
- * people from before the switch; one that can't answer in time doesn't stop anyone.
+ * Why this email can't start (its words are shown on the page), or null. Asks Whop, Tagada, and Stripe
+ * for people from before the switch; one that can't answer in time doesn't stop anyone.
  */
 export async function startRefused(email: string): Promise<string | null> {
-  const [whop, stripe] = await Promise.all([within(5000, whopMemberships()), within(5000, emailMember(email))])
-  const refusal = whop ? startRefusal(whop, email) : null
+  const [whop, tagada, stripe] = await Promise.all([within(5000, whopMemberships()), within(5000, tagadaMembers()), within(5000, emailMember(email))])
+  const refusal = startRefusal([...(whop ?? []), ...(tagada ?? [])], email)
   if (refusal) return refusal
   if (!stripe) return null
   if (stripe.valid || /^subscription (past_due|unpaid|paused)$/.test(stripe.reason)) return ALREADY_A_MEMBER
@@ -139,6 +140,14 @@ export async function findStart(email: string): Promise<SignupStart | null> {
 export async function listStarts(): Promise<SignupStart[]> {
   const rows = await prisma.appSetting.findMany({ where: { key: { startsWith: START_PREFIX } }, select: { value: true } })
   return rows.map((r) => parseStart(r.value)).filter((s): s is SignupStart => !!s).sort((a, b) => b.at.localeCompare(a.at))
+}
+
+/**
+ * Everyone who pays or has paid, on Whop and on Tagada, for "did they finish?": a no needs both to
+ * have answered. Throws WhopUnavailable or TagadaUnavailable.
+ */
+export async function everyMember(): Promise<WhopTrialMembership[]> {
+  return (await Promise.all([whopMemberships({ fresh: true }), tagadaMembers({ fresh: true })])).flat()
 }
 
 // --- A new membership --------------------------------------------------------
