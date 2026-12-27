@@ -33,7 +33,7 @@ export const NUDGE_MAX_AGE_MS = 24 * 60 * 60_000
  */
 export function signupNudgeText(name: string | null | undefined, offer: SignupOffer = SIGNUP_OFFER): string {
   const first = firstName(name)
-  const price = offer === 'whop' ? "It's $1 for your first 30 days, then $297/mo, cancel anytime:" : "It's $0 today, free for 30 days, cancel anytime:"
+  const price = offer !== 'stripe' ? "It's $1 for your first 30 days, then $297/mo, cancel anytime:" : "It's $0 today, free for 30 days, cancel anytime:"
   return [
     `Hey ${first || 'there'}, it's Ethan from Lead Genisys. Saw you didn't finish signing up. Let's get you booking more jobs! ${price}`,
     FINISH_SIGNUP_URL,
@@ -61,7 +61,7 @@ export function signupFollowUpText(step: number, name: string | null | undefined
   const hey = `Hey ${firstName(name) || 'there'}, `
   if (step === 0) {
     return [
-      `${hey}Ethan again from Lead Genisys. ${offer === 'whop' ? 'Your trial is still open: $1 for your first 30 days, then $297/mo, cancel anytime.' : 'Your free month is still open: 30 days free, $0 today, cancel anytime.'} Finish signing up here:`,
+      `${hey}Ethan again from Lead Genisys. ${offer !== 'stripe' ? 'Your trial is still open: $1 for your first 30 days, then $297/mo, cancel anytime.' : 'Your free month is still open: 30 days free, $0 today, cancel anytime.'} Finish signing up here:`,
       FINISH_SIGNUP_URL,
       '',
       'Rather see how it works first? Grab a quick call with me:',
@@ -71,7 +71,7 @@ export function signupFollowUpText(step: number, name: string | null | undefined
     ].join('\n')
   }
   return [
-    `${hey}last one from me (Ethan at Lead Genisys). If booking more jobs is on your list this month, ${offer === 'whop' ? 'your first 30 days are still $1' : 'your free 30 days is still here'}:`,
+    `${hey}last one from me (Ethan at Lead Genisys). If booking more jobs is on your list this month, ${offer !== 'stripe' ? 'your first 30 days are still $1' : 'your free 30 days is still here'}:`,
     FINISH_SIGNUP_URL,
     '',
     "Or book a quick call and I'll walk you through it:",

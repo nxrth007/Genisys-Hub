@@ -48,6 +48,7 @@ test('the welcome email signs them in from their checkout and lists what to have
 test('a strange session id is never put in the link', () => {
   assert.equal(plan.onboardingLink('cs_live_abc"><script>'), 'https://clientonboarding.leadgenisys.com/')
   assert.equal(plan.onboardingLink(null), 'https://clientonboarding.leadgenisys.com/')
+  assert.match(plan.onboardingLink('order_eeb71cbe959d'), /\?session_id=order_eeb71cbe959d$/)
 })
 
 test('a reminder offers a longer trial only a week or more after they signed up', () => {

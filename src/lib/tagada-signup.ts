@@ -35,7 +35,7 @@ const WAIT_MS = 1500
 export async function tagadaOrderMember(orderId: string, waitMs = WAIT_MS): Promise<WhopMember | NotWhopMember> {
   if (!TAGADA_ORDER_ID.test(orderId)) return { valid: false, reason: 'not an order id' }
   for (let tries = 1; ; tries++) {
-    const out = judgeTagadaOrder(await getTagadaOrderRaw(orderId))
+    const out = judgeTagadaOrder(await getTagadaOrderRaw(orderId), Date.now(), tries >= 3)
     if (out.valid || !out.retry || tries >= 3) return out
     await new Promise((resolve) => setTimeout(resolve, waitMs))
   }

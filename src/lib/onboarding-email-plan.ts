@@ -38,9 +38,9 @@ export function emailHoursOk(now: number = Date.now()): boolean {
   return hour >= 9 && hour < 18
 }
 
-/** The form, signed straight in when we have their checkout: Stripe's (cs_…) or their Whop payment (pay_…). The signup page sends them the same link. */
+/** The form, signed straight in when we have their checkout: Stripe's (cs_…), their Whop payment (pay_…) or their Tagada order (order_…). The signup page sends them the same link. */
 export function onboardingLink(sessionId: string | null | undefined): string {
-  return sessionId && /^(cs_(live|test)_[A-Za-z0-9]+|pay_[A-Za-z0-9]{6,64})$/.test(sessionId) ? `${ONBOARDING_FORM_URL}?session_id=${sessionId}` : ONBOARDING_FORM_URL
+  return sessionId && /^(cs_(live|test)_[A-Za-z0-9]+|(pay|order)_[A-Za-z0-9]{6,64})$/.test(sessionId) ? `${ONBOARDING_FORM_URL}?session_id=${sessionId}` : ONBOARDING_FORM_URL
 }
 
 /** "December 18": a date as people say it, Eastern. */

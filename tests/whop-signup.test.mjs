@@ -304,6 +304,41 @@ test('a Tagada order opens the onboarding form only when it is paid, real and ru
   assert.equal((await setup().tagada.tagadaOrderMember('order_../x', 1)).valid, false)
 })
 
+test('someone who paid is let into the form even when Tagada shows no subscription, but only for the website', async () => {
+  const order = (variantId, over = {}) => ({ id: 'order_abc12345', status: 'paid', customer: { email: 'Maria@example.com', firstName: 'Maria', lastName: 'Lopez' }, items: [{ variantId }], subscriptions: [], ...over })
+  const ask = (o) => {
+    const ctx = setup()
+    ctx.state.order = o
+    return ctx.tagada.tagadaOrderMember('order_abc12345', 1)
+  }
+  const yes = await ask(order('variant_ef61d7173d59'))
+  assert.deepEqual([yes.valid, yes.email, yes.name, yes.subscriptionStatus], [true, 'maria@example.com', 'Maria Lopez', 'trialing'])
+  assert.equal((await ask(order('variant_f69f1679fba5'))).valid, true)
+  for (const no of [order('variant_8d233848d32a'), order('variant_ef61d7173d59', { draft: true }), order('variant_ef61d7173d59', { status: 'open' }), order('variant_ef61d7173d59', { customer: null })]) assert.equal((await ask(no)).valid, false)
+})
+
+test('the team is told when a new sign-up would not be charged $297 in 30 days', async () => {
+  const text = async (over) => {
+    const ctx = setup({ tagada: [tagadaSub(over)] })
+    await ctx.tagadaAlerts.maybeAlertTagadaPayments(NOW)
+    return ctx.team[0]
+  }
+  assert.doesNotMatch(await text({}), /Check their next charge/)
+  assert.match(await text({ amount: 1 }), /Check their next charge in Tagada, it should be \$297 in 30 days: it says \$0\.01 a month\./)
+  const now = await text({ metadata: { signup_id: 's1' }, trialEnd: null, nextBillingDate: iso(NOW) })
+  assert.match(now, /Check their next charge/)
+  assert.doesNotMatch(now, /the \$297 charge is/)
+  assert.match(await text({ metadata: { signup_id: 's1' }, trialEnd: null }), /no date for the next charge/)
+})
+
+test('the end of the first 30 days is read under any name Tagada gives it', () => {
+  const { tagadaPlan } = setup()
+  for (const over of [{ trialEnd: null, trialEndAt: '2027-01-27T19:00:00.000Z' }, { trialEnd: undefined, trial_ends_at: '2027-01-27T19:00:00.000Z' }, { trialEnd: null, trial: { endsAt: '2027-01-27T19:00:00.000Z' } }]) {
+    const m = tagadaPlan.readTagadaSubscription(tagadaSub(over), undefined, NOW)
+    assert.deepEqual([m.status, m.periodEnd], ['trialing', '2027-01-27T19:00:00.000Z'], JSON.stringify(over))
+  }
+})
+
 test('the exact email counts, though Tagada searches by part of it', async () => {
   const ctx = setup({ tagada: [tagadaSub({ customer: { email: 'anna.maria@example.com' } })] })
   assert.equal((await ctx.tagada.tagadaEmailMember('maria@example.com')).valid, false)
