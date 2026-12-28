@@ -22,6 +22,7 @@ import {
   Hash,
   Key,
   Headphones,
+  BookOpen,
   Wallet,
   TrendingUp,
   CheckCircle2,
@@ -97,6 +98,7 @@ const SIMPLIFIED_NAV: NavItem[] = [
   // no path-level admin gate on /documents, so just exposing the
   // nav link makes it reachable.
   { href: '/documents', label: 'Documents', icon: FolderOpen },
+  { href: '/knowledge', label: 'Knowledge Base', icon: BookOpen },
 ]
 
 // Full nav Alex sees. /home is the landing page (the root `/`
@@ -117,6 +119,7 @@ const FULL_NAV: NavItem[] = [
   { href: '/notion', label: 'Notion', icon: CheckSquare },
   { href: '/drive', label: 'Drive', icon: HardDrive },
   { href: '/documents', label: 'Documents', icon: FolderOpen },
+  { href: '/knowledge', label: 'Knowledge Base', icon: BookOpen },
   { href: '/slack', label: 'Slack', icon: Hash },
   { href: '/vault', label: 'Vault', icon: Key },
   { href: '/agents', label: 'Agents', icon: Headphones },

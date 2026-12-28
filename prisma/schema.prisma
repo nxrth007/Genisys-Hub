@@ -4050,3 +4050,25 @@ model RenewalInvoice {
   @@index([dueOn])
   @@index([clientId])
 }
+
+/// The staff Knowledge Base (/knowledge, src/lib/knowledge-plan.ts): one thing we built or decided, in plain
+/// English. Never a password, key, card number or a client's private details.
+model KnowledgeEntry {
+  id        String   @id @default(cuid())
+  /// "2026-12-28": when it was built or decided.
+  day       String
+  title     String
+  /// The title in lower-case letters and digits: one entry per thing, so a change updates it instead of adding a second.
+  titleKey  String   @unique
+  what      String   @db.Text
+  /// Where it is, in the screen's own words: "Payments → Renewals".
+  place     String?
+  /// The Hub page it opens: "/payments".
+  href      String?
+  /// Blank when nobody wrote the reason down.
+  why       String?  @db.Text
+  createdBy String?
+  updatedBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}

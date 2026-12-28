@@ -39,6 +39,7 @@ const PAGES: SearchResult[] = [
   { type: 'Page', label: 'Calendar', href: '/calendar' },
   { type: 'Page', label: 'Drive', href: '/drive' },
   { type: 'Page', label: 'Documents', href: '/documents' },
+  { type: 'Page', label: 'Knowledge Base', href: '/knowledge', hint: 'What we built, where it is and why' },
   { type: 'Page', label: 'Slack', href: '/slack' },
   { type: 'Page', label: 'Vault', href: '/vault' },
   { type: 'Page', label: 'Agents', href: '/agents' },
