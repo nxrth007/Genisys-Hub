@@ -72,6 +72,14 @@ test('second thoughts are noticed; everyday talk is not', () => {
   for (const s of ['Looks great, thank you!', 'I will continue and may update my card', 'What does it charge monthly?', 'Can we add my logo', null, '']) assert.equal(plan.secondThoughts(s), null, String(s))
 })
 
+test('our own email quoted in a reply is not their words, on one line or many', () => {
+  const said = (s) => plan.secondThoughts(plan.ownWords(s))
+  assert.equal(said('Yes that works On Thu, Nov 27, 2026 at 9:02 AM Alex <a@x.com> wrote: cancel anytime'), null)
+  assert.equal(said('Sounds good. Contractor Appointments On Auto Pilot +1 603 If you no longer wish to receive these emails you may unsubscribe'), null)
+  assert.ok(said('Please cancel. On Thu, Nov 27, 2026 Alex <a@x.com> wrote: hello'))
+  assert.ok(said('On Monday I will cancel this'))
+})
+
 test('only searches about their own work and towns are shown', () => {
   const pairs = [
     ['fence repair casa grande', '/services/fence-repair', 1, 20, 6],

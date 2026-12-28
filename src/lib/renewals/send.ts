@@ -20,7 +20,7 @@ import { dayOf } from '../keep/plan'
 import { isOptOut } from '../winback/plan'
 import { broken, invoiceEmail } from './email'
 import { catchRenewalPayments } from './paid'
-import { invoiceText, secondThoughts, type Invoice, type Report } from './plan'
+import { invoiceText, ownWords, secondThoughts, type Invoice, type Report } from './plan'
 import { buildReport } from './report'
 import { payingElsewhere, renewalsOn, ROW, standing, syncRenewals, type Elsewhere, type Row } from './store'
 
@@ -57,7 +57,7 @@ async function theirTexts(phone: string, since: number): Promise<{ body: string;
     const got = (await getConversationMessages(c.id, GHL, 100)) as unknown
     const nested = isObj(got) ? got.messages : null
     const list = Array.isArray(nested) ? nested : isObj(nested) && Array.isArray(nested.messages) ? nested.messages : []
-    for (const m of list) if (isObj(m) && m.direction === 'inbound' && typeof m.body === 'string' && time(m.dateAdded) >= since) out.push({ body: m.body, at: time(m.dateAdded) })
+    for (const m of list) if (isObj(m) && m.direction === 'inbound' && typeof m.body === 'string' && time(m.dateAdded) >= since) out.push({ body: ownWords(m.body), at: time(m.dateAdded) })
   }
   return out.sort((a, b) => b.at - a.at)
 }
@@ -79,9 +79,6 @@ async function readThem(r: Row, now: number): Promise<Row> {
   const reopened = r.decision === 'send' && r.decidedAt && wrote > r.decidedAt.getTime() ? { decision: null, decidedAt: null } : {}
   return prisma.renewalInvoice.update({ where: { id: r.id }, data: { flag, checkedAt: new Date(now), ...reopened }, include: ROW })
 }
-
-/** Their reply without our email quoted under it (which says "cancel anytime"). */
-const ownWords = (s: string) => s.split(/\n\s*(?:On .{0,200}wrote:|-{2,}\s*Original Message|From: )/)[0].split('\n').filter((l) => !l.trim().startsWith('>')).join('\n')
 
 // --- One invoice -------------------------------------------------------------------------------
 
