@@ -159,6 +159,8 @@ export type WhopSignupDetails = {
   name: string | null
   phone: string | null
   payment: WhopTrialPayment | null
+  /** The Whop plan they joined. */
+  planId: string | null
   trialEnd: string | null
   startedAt: string | null
 }
@@ -187,6 +189,7 @@ export async function whopSignupDetails(membershipId: string, email: string | nu
     name: payment?.name ?? membership?.name ?? start?.name ?? null,
     phone: payment?.phone ?? membership?.phone ?? start?.phone ?? null,
     payment,
+    planId: membership?.planId ?? payment?.planId ?? null,
     trialEnd: membership?.status === 'trialing' ? membership.periodEnd : null,
     startedAt: membership?.startedAt ?? payment?.paidAt ?? null,
   }

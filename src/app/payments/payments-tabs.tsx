@@ -3,11 +3,12 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'next/navigation'
-import { CreditCard, Landmark, ArrowDownLeft, ArrowUpRight, ShoppingBag, ShieldAlert } from 'lucide-react'
+import { CreditCard, Landmark, ArrowDownLeft, ArrowUpRight, ShoppingBag, ShieldAlert, ReceiptText } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { StripeTab } from './stripe-tab'
 import { WhopTab } from './whop-tab'
 import { DisputesTab } from './disputes-tab'
+import { RenewalsTab } from './renewals-tab'
 import { ErrorBlock, fromIso, LoadingBlock, money, StatCard, StatusPill } from './ui'
 
 /* -------------------------------------------------------------------------- */
@@ -168,11 +169,12 @@ const TABS = [
   { key: 'disputes', label: 'Disputes', icon: ShieldAlert },
   { key: 'mercury', label: 'Mercury', icon: Landmark },
   { key: 'whop', label: 'Whop', icon: ShoppingBag },
+  { key: 'renewals', label: 'Renewals', icon: ReceiptText },
 ] as const
 
 export function PaymentsTabs() {
   const initial = useSearchParams().get('tab')
-  const [tab, setTab] = useState<(typeof TABS)[number]['key']>(initial === 'disputes' || initial === 'mercury' || initial === 'whop' ? initial : 'stripe')
+  const [tab, setTab] = useState<(typeof TABS)[number]['key']>(initial === 'disputes' || initial === 'mercury' || initial === 'whop' || initial === 'renewals' ? initial : 'stripe')
 
   return (
     <div className="space-y-5">
@@ -204,6 +206,7 @@ export function PaymentsTabs() {
       {tab === 'disputes' && <DisputesTab />}
       {tab === 'mercury' && <MercuryTab />}
       {tab === 'whop' && <WhopTab />}
+      {tab === 'renewals' && <RenewalsTab />}
     </div>
   )
 }

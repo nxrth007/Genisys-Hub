@@ -77,6 +77,10 @@ const PUBLIC_PATHS = [
   // URL is the access (src/lib/keep/pages.ts).
   '/keep',
   '/api/public/keep',
+  // A client's $297 invoice with what we've done for them, and its Pay button: no Hub account; the secret
+  // token in the URL is the access (src/lib/renewals).
+  '/invoice',
+  '/api/public/invoice',
   // The walkthrough videos and their posters (public/videos, built in videos/): the setup page above plays one to
   // clients with no Hub account, and Genisys OS's Help plays the rest to contractor logins, who reach only /genisys-os.
   // Only files committed there exist; no Hub data.

@@ -5,6 +5,7 @@ import { getCrmProvider, GHL_AGENCY_KEY_VAULT_NAME } from '@/lib/crm/provider'
 import { announceWhopSignup } from '@/lib/whop-signup-alerts'
 import { whopSignupDetails } from '@/lib/whop-signup'
 import { prisma } from '@/lib/prisma'
+import { RENEWAL_PLAN } from '@/lib/renewals/plan'
 import { recordJourney, setJourneyStage } from '@/lib/client-journey'
 import { extractWhopSignup, payloadShape, verifyWhopSignature, type WhopSignup } from '@/lib/whop-webhook'
 
@@ -89,7 +90,11 @@ async function handleSignup(event: WhopSignup) {
   const m: WhopSignup = { ...event, email: event.email ?? details?.email ?? null, name: details?.name ?? event.name, phone: event.phone ?? details?.phone ?? null }
   const label = m.name ?? m.email ?? (m.username ? `@${m.username}` : m.membershipId ?? 'someone')
 
-  if (m.email) {
+  // A client paying their monthly invoice isn't a sign-up: no new contact, no sign-up tag.
+  const renewal = details?.planId === RENEWAL_PLAN
+  if (renewal) {
+    console.log(`[whop-webhook] ${m.membershipId}: a renewal invoice was paid`)
+  } else if (m.email) {
     const [firstName, ...rest] = (m.name ?? '').split(/\s+/).filter(Boolean)
     try {
       const res = await getCrmProvider().upsertContactByEmail([GHL_VAULT_ENTRY, GHL_FALLBACK_VAULT_ENTRY], {
@@ -118,7 +123,7 @@ async function handleSignup(event: WhopSignup) {
 
   // Journey: tick sign-up for a client already on file with this email
   // (new sign-ups usually have no Client yet; intake ingest catches those up).
-  if (m.email) {
+  if (m.email && !renewal) {
     const email = m.email
     await recordJourney(`signup ${m.membershipId}`, async () => {
       const client = await prisma.client.findFirst({ where: { contactEmail: { equals: email, mode: 'insensitive' } }, select: { id: true } })

@@ -232,6 +232,17 @@ export async function storedSiteNumbers(siteId: string): Promise<{ search: { che
   }
 }
 
+/** One site's stored Google numbers with its searches, for a client's own report (src/lib/renewals/report.ts). */
+export async function storedSiteDetail(siteId: string): Promise<{ search: Pick<StoredSearch, 'checkedAt' | 'range' | 'totals' | 'prior' | 'pairs'> | null; index: { checkedAt: string; total: number; indexed: number } | null }> {
+  const [search, index] = await Promise.all([readValue(SEARCH_KEY(siteId)), readValue(INDEX_KEY(siteId))])
+  const s = parse<StoredSearch>(search)
+  const i = parse<StoredIndex>(index)
+  return {
+    search: s && !s.error ? { checkedAt: s.checkedAt, range: s.range, totals: s.totals, prior: s.prior, pairs: s.pairs ?? [] } : null,
+    index: i && !i.error && i.pages.length ? { checkedAt: i.checkedAt, total: i.pages.length, indexed: i.pages.filter((p) => p.verdict === 'PASS').length } : null,
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Sweeps
 // ---------------------------------------------------------------------------

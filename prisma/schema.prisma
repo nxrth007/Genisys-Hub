@@ -800,6 +800,7 @@ model Client {
   /// Website changes the client asked for, on Sites → Changes Board (src/lib/site-changes).
   siteChangeTickets       SiteChangeTicket[]
   keepPage                KeepPage?
+  renewalInvoices         RenewalInvoice[]
 }
 
 // -----------------------------------------------------------------------------
@@ -3995,4 +3996,57 @@ model KeepPage {
   answerShown     Json?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
+}
+
+/// The $297 invoice a client gets the day their Stripe trial ends or their month renews, paid on Whop
+/// (src/lib/renewals). One row per Stripe subscription, kept in step with Stripe while it answers, so the
+/// dates survive if Stripe stops answering.
+model RenewalInvoice {
+  id               String    @id @default(cuid())
+  subscriptionId   String    @unique
+  customerId       String?
+  clientId         String?
+  client           Client?   @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  /// The secret in the client's link (/invoice/<token>).
+  token            String    @unique
+  name             String?
+  email            String?
+  phone            String?
+  /// What Stripe billed them a month, or null when it isn't a plain monthly price.
+  amountCents      Int?
+  /// "2027-01-04", Eastern: the day it goes out.
+  dueOn            String
+  /// trial: their 30 days end. renewal: a month they paid for ends.
+  kind             String    @default("trial")
+  stripeStatus     String
+  stripePaused     Boolean   @default(false)
+  stripeEnding     Boolean   @default(false)
+  syncedAt         DateTime  @default(now())
+  /// send | skip: a person's word, over what the rules say.
+  decision         String?
+  decisionNote     String?   @db.Text
+  decidedBy        String?
+  decidedAt        DateTime?
+  /// Something they wrote lately that a person should read before they're billed.
+  flag             String?   @db.Text
+  checkedAt        DateTime?
+  /// What the page and the email show, as sent.
+  report           Json?
+  /// Set before anything goes out, so a crash can lose one but never send one twice.
+  sendingAt        DateTime?
+  emailSentAt      DateTime?
+  emailTo          String?
+  emailError       String?
+  smsSentAt        DateTime?
+  smsTo            String?
+  smsError         String?
+  opens            Int       @default(0)
+  lastOpenedAt     DateTime?
+  paidAt           DateTime?
+  whopMembershipId String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([dueOn])
+  @@index([clientId])
 }

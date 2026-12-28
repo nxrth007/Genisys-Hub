@@ -113,7 +113,7 @@ export function KeepView({ token, page, preview }: { token: string; page: Public
   )
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+export function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="mt-12">
       <h2 className="mb-3 text-[17px] font-semibold">{title}</h2>
@@ -122,7 +122,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function Ticks({ items }: { items: readonly string[] }) {
+export function Ticks({ items }: { items: readonly string[] }) {
   return (
     <ul className="grid gap-2.5">
       {items.map((t) => (
@@ -140,7 +140,7 @@ const DRAWN = 1280
 const SHAPE = 0.62
 
 /** Their real site, live and shrunk to fit. Only a picture to look at: the link opens it. */
-function SitePreview({ site }: { site: { href: string; host: string } }) {
+export function SitePreview({ site }: { site: { href: string; host: string } }) {
   const box = useRef<HTMLDivElement>(null)
   const [scale, setScale] = useState(0)
   const [seen, setSeen] = useState(false)

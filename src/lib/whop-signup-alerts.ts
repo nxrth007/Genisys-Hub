@@ -11,6 +11,8 @@ import { whopSignupDetails, WhopUnavailable, type WhopSignupDetails } from '@/li
 import { followUpStarts, nudgeUnfinishedStarts } from '@/lib/whop-signup-texts'
 import { claimSignup, isUniqueViolation, type ClaimSource, type ClaimStore } from '@/lib/whop-signup-claim'
 import { trialSignupText } from '@/lib/whop-signup-plan'
+import { renewalPaid } from '@/lib/renewals/paid'
+import { RENEWAL_PLAN } from '@/lib/renewals/plan'
 
 /**
  * Text Alex and Ethan when someone signs up on Whop, and welcome the person.
@@ -128,6 +130,8 @@ export async function announceWhopSignup(n: WhopNews, source: ClaimSource, given
   const d = given ?? (await whopSignupDetails(n.membershipId, n.email))
   const email = n.email ?? d.email
   const name = d.name ?? (typeof n.name === 'function' ? await n.name() : n.name)
+  // A client paying their monthly invoice (src/lib/renewals), not someone new.
+  if (d.planId === RENEWAL_PLAN) return renewalPaid({ membershipId: n.membershipId, email, name })
   let text = whopSignupText({ name, email, username: n.username, product: n.product, price: n.price, link: hubLink('/payments') })
   if (d.fromPage) {
     // So the "didn't finish" follow-ups stop, whichever email or phone they finished with.

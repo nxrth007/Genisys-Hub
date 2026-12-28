@@ -88,6 +88,7 @@ import { checkPendingEmail } from './hl/email'
 import { maybeRefreshDomains } from './hl/domains'
 import { maybeRunWinback } from './winback/dispatch'
 import { maybeSendCardUpdateTexts } from './card-update-texts'
+import { maybeSendRenewalInvoices } from './renewals/send'
 
 let initialized = false
 
@@ -628,6 +629,12 @@ export function initScheduler() {
         if (n) console.log(`[scheduler] card texts: ${n} sent`)
       })
       .catch((err) => console.error('[scheduler] card texts failed:', err))
+    // The $297 invoices on the day a client's trial or month ends, paid on Whop (every 5 min; sends 11 AM–8 PM ET, only once switched on).
+    void maybeSendRenewalInvoices()
+      .then((r) => {
+        if (r?.sent) console.log(`[scheduler] renewal invoices: ${r.sent} sent, ${r.held} held`)
+      })
+      .catch((err) => console.error('[scheduler] renewal invoices failed:', err instanceof Error ? err.message : String(err)))
     // Render monitor: failed deploys, error logs, health check → text Ethan (every 5 min, RENDER_MONITOR_ENABLED=1).
     void maybeRunRenderMonitor()
       .then((r) => {
