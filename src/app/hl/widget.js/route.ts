@@ -6,7 +6,9 @@
  * A round button in the business's colour pops in at the corner; a few
  * seconds later a greeting with the business logo slides out beside it, as
  * GHL's does (with a "1" on the button), until the visitor closes it. On a
- * phone only the "1" shows, so nothing covers the page. The button opens the chat panel
+ * phone only the "1" shows, so nothing covers the page. On a wider screen the
+ * greeting never sits on the site's own quote form: it waits until the form is
+ * scrolled clear of the corner, and steps aside if it comes back. The button opens the chat panel
  * (served by the Hub at /hl/c/FORM_ID): a card that rises into place, full
  * screen on a phone. The panel is loaded as soon as the visitor shows interest
  * (the greeting, or a hover), so it opens instantly.
@@ -118,16 +120,20 @@ const SCRIPT = `(function () {
     }
 
     var bubble = null;
-    function hideGreeting(forGood) {
+    var greetingDone = false;
+    function dropBubble() {
+      if (!bubble) return;
+      var b = bubble;
+      bubble = null;
+      b.style.opacity = '0';
+      b.style.transform = 'translateY(6px) scale(.98)';
+      setTimeout(function () { b.parentNode && b.parentNode.removeChild(b); }, still ? 0 : 220);
+    }
+    function hideGreeting() {
+      greetingDone = true;
       badge.style.transform = 'scale(0)';
-      if (bubble) {
-        var b = bubble;
-        bubble = null;
-        b.style.opacity = '0';
-        b.style.transform = 'translateY(6px) scale(.98)';
-        setTimeout(function () { b.parentNode && b.parentNode.removeChild(b); }, still ? 0 : 220);
-      }
-      if (forGood) store.set(seenKey, '1');
+      dropBubble();
+      store.set(seenKey, '1');
     }
     var closing = null;
     function setOpen(v) {
@@ -135,7 +141,7 @@ const SCRIPT = `(function () {
       clearTimeout(closing);
       if (open) {
         preload();
-        hideGreeting(true);
+        hideGreeting();
         place();
         panel.style.opacity = '0';
         panel.style.transform = 'translateY(16px) scale(.97)';
@@ -168,46 +174,73 @@ const SCRIPT = `(function () {
     document.body.appendChild(btn);
     setTimeout(function () { btn.style.opacity = '1'; btn.style.transform = 'none'; }, 350);
 
+    // Is one of the site's Genisys OS forms under the corner the greeting opens in? (98px up, 20px in, up to 304px wide.)
+    function overForm() {
+      var W = window.innerWidth, H = window.innerHeight;
+      var x1 = side === 'left' ? 20 : W - 324, x2 = side === 'left' ? 324 : W - 20, y1 = H - 200, y2 = H - 90;
+      var forms = document.querySelectorAll('iframe[src*="/hl/f/"]');
+      for (var i = 0; i < forms.length; i++) {
+        var r = forms[i].getBoundingClientRect();
+        if (r.width && r.height && r.left < x2 && r.right > x1 && r.top < y2 && r.bottom > y1) return true;
+      }
+      return false;
+    }
+
     // The greeting: the logo and a line, with a tail pointing at the button.
+    function greet() {
+      preload();
+      bubble = el('div', 'position:fixed;bottom:98px;' + side + ':20px;width:max-content;max-width:min(304px,calc(100vw - 40px));display:flex;align-items:center;gap:11px;padding:13px 38px 13px 13px;background:#fff;color:#1D2939;border-radius:16px;border:1px solid rgba(16,24,40,.06);box-shadow:0 16px 40px -10px rgba(16,24,40,.30),0 3px 10px rgba(16,24,40,.08);font:400 14.5px/1.45 ' + font + ';cursor:pointer;z-index:2147483646;opacity:0;transform:translateY(8px) scale(.98);transform-origin:' + (side === 'left' ? '0' : '100%') + ' 100%;transition:' + (still ? 'none' : 'opacity .25s ease,transform .35s ' + ease));
+      bubble.setAttribute('role', 'dialog');
+      bubble.setAttribute('aria-label', 'Message from ' + (cfg.business || 'us'));
+      var tail = el('span', 'position:absolute;bottom:-7px;' + side + ':24px;width:14px;height:14px;background:#fff;transform:rotate(45deg);border-right:1px solid rgba(16,24,40,.06);border-bottom:1px solid rgba(16,24,40,.06);border-bottom-right-radius:3px');
+      bubble.appendChild(tail);
+      if (cfg.logo) {
+        var img = el('img', 'width:40px;height:40px;border-radius:50%;object-fit:contain;background:#fff;flex:none;padding:2px;box-sizing:border-box;box-shadow:0 0 0 1px rgba(16,24,40,.08)');
+        img.onerror = function () { img.style.display = 'none'; };
+        img.src = cfg.logo;
+        img.alt = '';
+        bubble.appendChild(img);
+      }
+      var text = el('span', 'position:relative;display:flex;flex-direction:column;gap:1px;min-width:0');
+      if (cfg.business) {
+        var who = el('span', 'font:600 13px/1.35 ' + font + ';color:#101828');
+        who.textContent = cfg.business;
+        text.appendChild(who);
+      }
+      var line = el('span', 'color:#475467');
+      line.textContent = cfg.greeting;
+      text.appendChild(line);
+      bubble.appendChild(text);
+      var x = el('button', 'position:absolute;top:6px;right:6px;width:24px;height:24px;border:0;border-radius:50%;background:transparent;color:#98A2B3;font:400 18px/24px ' + font + ';cursor:pointer;padding:0');
+      x.type = 'button';
+      x.setAttribute('aria-label', 'Close');
+      x.innerHTML = '&times;';
+      x.addEventListener('mouseenter', function () { x.style.background = '#F2F4F7'; x.style.color = '#475467'; });
+      x.addEventListener('mouseleave', function () { x.style.background = 'transparent'; x.style.color = '#98A2B3'; });
+      x.addEventListener('click', function (e) { e.stopPropagation(); hideGreeting(); });
+      bubble.appendChild(x);
+      bubble.addEventListener('click', function () { setOpen(true); });
+      document.body.appendChild(bubble);
+      requestAnimationFrame(function () { requestAnimationFrame(function () { if (bubble) { bubble.style.opacity = '1'; bubble.style.transform = 'none'; badge.style.transform = 'scale(1)'; } }); });
+    }
     if (cfg.greeting && !store.get(seenKey)) {
       setTimeout(function () {
-        if (open || bubble) return;
+        if (open || greetingDone) return;
+        badge.style.transform = 'scale(1)';
         // On a phone the bubble would sit over the page's own buttons (a hero's Call button), so only the "1" shows.
-        if (phone()) { badge.style.transform = 'scale(1)'; return; }
-        preload();
-        bubble = el('div', 'position:fixed;bottom:98px;' + side + ':20px;width:max-content;max-width:min(304px,calc(100vw - 40px));display:flex;align-items:center;gap:11px;padding:13px 38px 13px 13px;background:#fff;color:#1D2939;border-radius:16px;border:1px solid rgba(16,24,40,.06);box-shadow:0 16px 40px -10px rgba(16,24,40,.30),0 3px 10px rgba(16,24,40,.08);font:400 14.5px/1.45 ' + font + ';cursor:pointer;z-index:2147483646;opacity:0;transform:translateY(8px) scale(.98);transform-origin:' + (side === 'left' ? '0' : '100%') + ' 100%;transition:' + (still ? 'none' : 'opacity .25s ease,transform .35s ' + ease));
-        bubble.setAttribute('role', 'dialog');
-        bubble.setAttribute('aria-label', 'Message from ' + (cfg.business || 'us'));
-        var tail = el('span', 'position:absolute;bottom:-7px;' + side + ':24px;width:14px;height:14px;background:#fff;transform:rotate(45deg);border-right:1px solid rgba(16,24,40,.06);border-bottom:1px solid rgba(16,24,40,.06);border-bottom-right-radius:3px');
-        bubble.appendChild(tail);
-        if (cfg.logo) {
-          var img = el('img', 'width:40px;height:40px;border-radius:50%;object-fit:contain;background:#fff;flex:none;padding:2px;box-sizing:border-box;box-shadow:0 0 0 1px rgba(16,24,40,.08)');
-          img.onerror = function () { img.style.display = 'none'; };
-          img.src = cfg.logo;
-          img.alt = '';
-          bubble.appendChild(img);
-        }
-        var text = el('span', 'position:relative;display:flex;flex-direction:column;gap:1px;min-width:0');
-        if (cfg.business) {
-          var who = el('span', 'font:600 13px/1.35 ' + font + ';color:#101828');
-          who.textContent = cfg.business;
-          text.appendChild(who);
-        }
-        var line = el('span', 'color:#475467');
-        line.textContent = cfg.greeting;
-        text.appendChild(line);
-        bubble.appendChild(text);
-        var x = el('button', 'position:absolute;top:6px;right:6px;width:24px;height:24px;border:0;border-radius:50%;background:transparent;color:#98A2B3;font:400 18px/24px ' + font + ';cursor:pointer;padding:0');
-        x.type = 'button';
-        x.setAttribute('aria-label', 'Close');
-        x.innerHTML = '&times;';
-        x.addEventListener('mouseenter', function () { x.style.background = '#F2F4F7'; x.style.color = '#475467'; });
-        x.addEventListener('mouseleave', function () { x.style.background = 'transparent'; x.style.color = '#98A2B3'; });
-        x.addEventListener('click', function (e) { e.stopPropagation(); hideGreeting(true); });
-        bubble.appendChild(x);
-        bubble.addEventListener('click', function () { setOpen(true); });
-        document.body.appendChild(bubble);
-        requestAnimationFrame(function () { requestAnimationFrame(function () { if (bubble) { bubble.style.opacity = '1'; bubble.style.transform = 'none'; badge.style.transform = 'scale(1)'; } }); });
+        if (phone()) return;
+        var shown = false, queued = false;
+        var check = function () {
+          queued = false;
+          if (greetingDone || (shown && !bubble)) { window.removeEventListener('scroll', onScroll); return; }
+          var over = overForm();
+          if (!shown && !over && !phone()) { shown = true; greet(); }
+          // The form came under it: the greeting goes, the "1" stays.
+          else if (shown && over) dropBubble();
+        };
+        var onScroll = function () { if (!queued) { queued = true; requestAnimationFrame(check); } };
+        window.addEventListener('scroll', onScroll, { passive: true });
+        check();
       }, 3500);
     }
   }
