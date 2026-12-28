@@ -194,7 +194,7 @@ export async function maybeSendRenewalInvoices(now: number = Date.now()): Promis
     const rows = await prisma.renewalInvoice.findMany({ where: { sendingAt: null, paidAt: null }, include: ROW, orderBy: [{ dueOn: 'asc' }, { createdAt: 'asc' }] })
     const today = dayOf(new Date(now))
     const soon = dayOf(new Date(now + CHECK_AHEAD_DAYS * DAY))
-    const stale = rows.filter((r) => r.dueOn <= soon && (!r.checkedAt || now - r.checkedAt.getTime() > DAY) && ['ready', 'check'].includes(standing(r, rows, elsewhere).state)).slice(0, CHECKS_PER_TICK)
+    const stale = rows.filter((r) => r.dueOn <= soon && (!r.checkedAt || now - r.checkedAt.getTime() > (r.flag ? HOUR : DAY)) && ['ready', 'check'].includes(standing(r, rows, elsewhere).state)).slice(0, CHECKS_PER_TICK)
     for (const r of stale) await readThem(r, now).catch((err) => console.warn(`[renewals] ${r.id}: couldn't read their messages: ${say(err)}`))
 
     const out = { sent: 0, held: 0 }

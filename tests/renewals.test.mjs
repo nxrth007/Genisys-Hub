@@ -68,8 +68,8 @@ test('a person decides about paused, cancelled, declined and unhappy clients', (
 })
 
 test('second thoughts are noticed; everyday talk is not', () => {
-  for (const s of ['Please cancel my subscription', "I don't want to be charged", 'I want a refund', 'Stop texting me', 'I’m not interested', 'this is a scam', 'dont charge my card']) assert.ok(plan.secondThoughts(s), s)
-  for (const s of ['Looks great, thank you!', 'I will continue and may update my card', 'What does it charge monthly?', 'Can we add my logo', null, '']) assert.equal(plan.secondThoughts(s), null, String(s))
+  for (const s of ['Please cancel my subscription', "I don't want to be charged", 'I want a refund', 'Stop texting me', 'I’m not interested', 'this is a scam', 'dont charge my card', 'I dont want this anymore', 'We don’t need a website', 'I don’t want to continue']) assert.ok(plan.secondThoughts(s), s)
+  for (const s of ['Looks great, thank you!', 'I will continue and may update my card', 'What does it charge monthly?', 'Can we add my logo', 'I dont want people to think we focus on one city', "I don't want that to be the main service", null, '']) assert.equal(plan.secondThoughts(s), null, String(s))
 })
 
 test('our own email quoted in a reply is not their words, on one line or many', () => {

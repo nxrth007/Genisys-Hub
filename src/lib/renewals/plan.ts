@@ -101,7 +101,7 @@ function whyCheck(f: RenewalFacts): string | null {
 }
 
 /** Words in a client's own message that mean a person should read it before billing them. */
-const SECOND_THOUGHTS = /\b(cancel\w*|refund\w*|unsubscribe|not interested|(?:do not|don['’]?t|dont) (?:want|charge|bill|need|contact)|stop (?:charging|billing|texting|calling|contacting)|scam\w*|lawyer|attorney|charge ?back|dispute|remove me|no longer|not (?:going to|gonna) (?:pay|continue)|report(?:ing)? you)\b/i
+const SECOND_THOUGHTS = /\b(cancel\w*|refund\w*|unsubscribe|not interested|(?:do not|don['’]?t|dont) (?:charge|bill|contact|(?:want|need) (?:it|this|your|any|(?:the|a) (?:service|website|site|subscription|plan)|to (?:pay|continue|keep|do this|be (?:charged|billed))))|stop (?:charging|billing|texting|calling|contacting)|scam\w*|lawyer|attorney|charge ?back|dispute|remove me|no longer|not (?:going to|gonna) (?:pay|continue)|report(?:ing)? you)\b/i
 
 /** Their reply without our own email under it, whose footer says "unsubscribe" and "cancel anytime". */
 export const ownWords = (s: string): string =>
