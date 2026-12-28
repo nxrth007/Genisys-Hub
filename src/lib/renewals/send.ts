@@ -48,7 +48,7 @@ const time = (v: unknown) => (typeof v === 'number' ? (v > 1e10 ? v : v * 1000) 
 
 /** Their texts to us, newest first, and whether one was STOP. */
 async function theirTexts(phone: string, since: number): Promise<{ body: string; at: number }[]> {
-  const contact = await findContactByPhone(GHL, phone)
+  const contact = await findContactByPhone(GHL, phone, { orThrow: true })
   if (!contact) return []
   const res = (await getConversations(GHL, { contactId: contact.id })) as { conversations?: { id?: unknown }[] }
   const out: { body: string; at: number }[] = []

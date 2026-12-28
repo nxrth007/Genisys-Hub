@@ -191,7 +191,7 @@ function hub(over = {}) {
     '@/lib/prisma': { prisma },
     '@/lib/hub-alerts': { hubLink: (p) => `https://os.example${p}` },
     '@/lib/gmail': { sendEmail: async (m) => { if (world.mailFails) throw new Error('Gmail said no'); out.mail.push(m); return { id: 'm1' } } },
-    '@/lib/ghl': { findContactByPhone: async () => ({ id: 'k' }), getConversations: async () => ({ conversations: [{ id: 'v' }] }), getConversationMessages: async () => ({ messages: { messages: world.texts.map(([body, at]) => ({ direction: 'inbound', body, dateAdded: at })) } }) },
+    '@/lib/ghl': { findContactByPhone: async (_v, _p, o) => { if (world.ghlDown && o?.orThrow) throw new Error('GHL 503'); return world.ghlDown ? null : { id: 'k' } }, getConversations: async () => ({ conversations: [{ id: 'v' }] }), getConversationMessages: async () => ({ messages: { messages: world.texts.map(([body, at]) => ({ direction: 'inbound', body, dateAdded: at })) } }) },
     '@/lib/stripe-signup-alerts': { textFromTeamLine: async (m) => (world.smsFails ? { sent: false, why: 'GHL refused it' } : (out.sms.push(m), { sent: true, contactId: 'k' })) },
     '@/lib/team-sms': { textTeam: async (m) => (out.team.push(m), []), textTeamThrottled: async (_k, _e, m) => (out.team.push(m), []) },
     '@/lib/disputes/ledger': { writeLedger: async (rows) => (out.ledger.push(...rows), rows.length) },
@@ -258,6 +258,15 @@ test('a “cancel” they wrote holds it until a person says send, and a newer o
 test('our own words quoted under a reply don’t count as theirs', async () => {
   const h = hub({ mails: [{ subject: 'Re', bodyText: 'Thanks, looks good!\n\nOn Mon, Dec 21, Alex wrote:\n> cancel anytime', snippet: '', date: new Date('2026-12-21T15:00:00Z') }] })
   assert.equal((await h.send.sendInvoice('r1', await h.store.payingElsewhere(), NOW)).ok, true)
+})
+
+test('when their messages can’t be read, it waits', async () => {
+  const h = hub()
+  h.world.ghlDown = true
+  const r = await h.send.sendInvoice('r1', await h.store.payingElsewhere(), NOW)
+  assert.equal(r.ok, false)
+  assert.equal(r.wait, true)
+  assert.equal(h.mail.length + h.sms.length, 0)
 })
 
 test('STOP means no text; the email still waits for a person', async () => {

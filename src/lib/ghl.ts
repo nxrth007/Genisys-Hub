@@ -775,6 +775,8 @@ function normalizePhone(raw: string): string {
 export async function findContactByPhone(
   vaultEntryName: string,
   phone: string,
+  /** Throw when GHL can't be asked, for callers that must not read "no answer" as "no contact". */
+  opts: { orThrow?: boolean } = {},
 ): Promise<{ id: string } | null> {
   try {
     const { locationId } = await resolveToken(vaultEntryName)
@@ -801,6 +803,7 @@ export async function findContactByPhone(
     })
     return confirmed ? { id: confirmed.id } : null
   } catch (err) {
+    if (opts.orThrow) throw err
     console.warn(
       '[ghl] findContactByPhone error (treating as no existing contact):',
       err,
