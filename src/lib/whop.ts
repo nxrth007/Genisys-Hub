@@ -8,7 +8,7 @@ import { getSecretByName } from './vault-service'
  *
  * The key lives in the Vault rather than an env var so it can be rotated
  * from /vault without a redeploy, matching how the GHL tokens work. It is
- * read-only usage: this integration never creates or refunds anything.
+ * used to read, and to make a renewal plan (createWhopMonthlyPlan): never to charge or refund.
  */
 
 const BASE = 'https://api.whop.com/api/v1'
@@ -475,6 +475,44 @@ async function whopList(
     after = info.end_cursor
   }
   return { rows: rows.slice(0, max), truncated: rows.length >= max }
+}
+
+/** The version whose docs these fields come from (docs.whop.com/api-reference/variants/create-variant). */
+const PLANS_VERSION = '2026-12-23'
+
+/**
+ * A hidden monthly plan on the same product as another plan; returns its id. `startsAt`: checkout saves the card
+ * without charging it, and Whop makes the first charge then. The one thing this file writes to Whop: it moves no money.
+ */
+export async function createWhopMonthlyPlan(o: { likePlanId: string; cents: number; startsAt: string | null; note: string; idempotencyKey: string }): Promise<string> {
+  const like = await whopGet(`/variants/${encodeURIComponent(o.likePlanId)}`, PLANS_VERSION)
+  const productId = str(obj(like.product).id) ?? str(like.product_id)
+  if (!productId) throw new Error(`Whop didn’t name the product of ${o.likePlanId}.`)
+  const res = await fetch(`${BASE}/variants`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${await readKey()}`, Accept: 'application/json', 'Content-Type': 'application/json', 'Api-Version-Date': PLANS_VERSION, 'Idempotency-Key': o.idempotencyKey },
+    body: JSON.stringify({
+      product_id: productId,
+      billing_type: 'renewal',
+      billing_period: 30,
+      currency: 'usd',
+      initial_price: 0,
+      renewal_price: o.cents / 100,
+      unlimited_stock: true,
+      visibility: 'hidden',
+      internal_notes: o.note,
+      ...(o.startsAt ? { metadata: { subscription_starts_at: o.startsAt } } : {}),
+    }),
+    cache: 'no-store',
+    signal: AbortSignal.timeout(20_000),
+  })
+  if (!res.ok) throw new WhopError(whopMessage(await res.text().catch(() => '')) ?? `Whop returned ${res.status}.`, res.status)
+  const made = (await res.json()) as Raw
+  const id = str(made.id)
+  // A plan that came back at another price, or without its start date, would charge someone wrongly.
+  if (!id || amt(made.renewal_price) !== o.cents / 100 || (amt(made.initial_price) ?? 0) !== 0) throw new Error('Whop made the plan at a different price than asked.')
+  if (o.startsAt && Date.parse(String(obj(made.metadata).subscription_starts_at)) !== Date.parse(o.startsAt)) throw new Error('Whop didn’t keep the plan’s start date.')
+  return id
 }
 
 /** One payment as Whop sends it (metadata and all), or null when Whop doesn't know the id. */

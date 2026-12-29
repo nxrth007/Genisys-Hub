@@ -5,7 +5,7 @@ import { getCrmProvider, GHL_AGENCY_KEY_VAULT_NAME } from '@/lib/crm/provider'
 import { announceWhopSignup } from '@/lib/whop-signup-alerts'
 import { whopSignupDetails } from '@/lib/whop-signup'
 import { prisma } from '@/lib/prisma'
-import { RENEWAL_PLAN } from '@/lib/renewals/plan'
+import { renewalPlanIds } from '@/lib/renewals/checkout'
 import { recordJourney, setJourneyStage } from '@/lib/client-journey'
 import { extractWhopSignup, payloadShape, verifyWhopSignature, type WhopSignup } from '@/lib/whop-webhook'
 
@@ -91,7 +91,7 @@ async function handleSignup(event: WhopSignup) {
   const label = m.name ?? m.email ?? (m.username ? `@${m.username}` : m.membershipId ?? 'someone')
 
   // A client paying their monthly invoice isn't a sign-up: no new contact, no sign-up tag.
-  const renewal = details?.planId === RENEWAL_PLAN
+  const renewal = !!details?.planId && (await renewalPlanIds()).has(details.planId)
   if (renewal) {
     console.log(`[whop-webhook] ${m.membershipId}: a renewal invoice was paid`)
   } else if (m.email) {

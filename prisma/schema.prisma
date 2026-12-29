@@ -4016,7 +4016,7 @@ model RenewalInvoice {
   amountCents      Int?
   /// "2027-01-04", Eastern: the day it goes out.
   dueOn            String
-  /// trial: their 30 days end. renewal: a month they paid for ends.
+  /// trial: their 30 days end. renewal: a month they paid for ends. lapsed: their last payment on Whop failed.
   kind             String    @default("trial")
   stripeStatus     String
   stripePaused     Boolean   @default(false)
@@ -4044,6 +4044,10 @@ model RenewalInvoice {
   lastOpenedAt     DateTime?
   paidAt           DateTime?
   whopMembershipId String?
+  /// What this one was sent for, a month. Null on the ones sent before the $200 offer: $297.
+  offerCents       Int?
+  /// They saved a card on Whop before their 30 days ended; the first charge is still ahead.
+  cardSavedAt      DateTime?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 

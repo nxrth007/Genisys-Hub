@@ -12,9 +12,10 @@ import { tagadaMembers } from '@/lib/tagada-signup'
 import { textTeamThrottled } from '@/lib/team-sms'
 import { whopMemberships } from '@/lib/whop-signup'
 import { dayOf } from '../keep/plan'
-import { dueOf, judge, type Judged } from './plan'
+import { chargeCents, dueOf, judge, PAYING, RENEWAL_CENTS, type Judged } from './plan'
 
 const SWITCH_KEY = 'renewals.on'
+const EARLY_KEY = 'renewals.early'
 const SYNCED_KEY = 'renewals.syncedAt'
 
 /** When the invoices were switched on, or null while they're off. */
@@ -26,6 +27,36 @@ export async function renewalsOn(): Promise<string | null> {
 export async function switchRenewals(on: boolean): Promise<void> {
   const value = on ? new Date().toISOString() : 'off'
   await prisma.appSetting.upsert({ where: { key: SWITCH_KEY }, create: { key: SWITCH_KEY, value }, update: { value } })
+}
+
+/** Whether they also go to people whose 30 days haven't ended: a saved card now, the first charge that day. */
+export const renewalsEarly = async (): Promise<boolean> => (await prisma.appSetting.findUnique({ where: { key: EARLY_KEY } }))?.value === 'on'
+
+export async function switchEarly(on: boolean): Promise<void> {
+  const value = on ? 'on' : 'off'
+  await prisma.appSetting.upsert({ where: { key: EARLY_KEY }, create: { key: EARLY_KEY, value }, update: { value } })
+}
+
+/**
+ * Clients whose last payment on Whop failed and who pay nowhere now get a row of their own, once, unless an invoice
+ * already has them. Ones who left stay out. Returns how many were added.
+ */
+export async function addLapsed(now: number = Date.now()): Promise<number> {
+  const [members, clients, rows] = await Promise.all([whopMemberships({ fresh: true }), clientsForBilling(), prisma.renewalInvoice.findMany({ select: { clientId: true, subscriptionId: true } })])
+  const taken = new Set(rows.map((r) => r.clientId))
+  let added = 0
+  for (const c of clients) {
+    if (c.archived || ['churned', 'denied'].includes(c.lifecycle) || taken.has(c.id)) continue
+    const emails = new Set(c.emails.map((e) => e?.trim().toLowerCase()).filter(Boolean))
+    const theirs = members.filter((m) => m.email && emails.has(m.email.toLowerCase()))
+    const owed = theirs.find((m) => ['past_due', 'unresolved'].includes(m.status))
+    if (!owed || theirs.some((m) => PAYING.has(m.status))) continue
+    await prisma.renewalInvoice.create({
+      data: { subscriptionId: `whop:${owed.id}`, clientId: c.id, name: owed.name ?? c.people?.find((p) => p?.trim()) ?? null, email: owed.email!.toLowerCase(), phone: owed.phone, amountCents: RENEWAL_CENTS, dueOn: dayOf(new Date(now)), kind: 'lapsed', stripeStatus: 'whop_past_due', token: randomBytes(18).toString('base64url') },
+    })
+    added++
+  }
+  return added
 }
 
 /**
@@ -92,8 +123,10 @@ export const emailsOf = (r: Pick<Row, 'email' | 'clientId'>, e: Elsewhere): stri
 export function standing(r: Row, all: readonly Pick<Row, 'id' | 'clientId' | 'sendingAt' | 'paidAt'>[], e: Elsewhere): Judged {
   const emails = emailsOf(r, e)
   return judge({
+    kind: r.kind,
     decision: r.decision,
     paid: !!r.paidAt,
+    saved: !!r.cardSavedAt,
     sent: !!r.sendingAt,
     stripeStatus: r.stripeStatus,
     stripePaused: r.stripePaused,
@@ -117,6 +150,9 @@ export type RenewalRow = {
   clientId: string | null
   email: string | null
   dueOn: string
+  kind: string
+  /** What theirs charges a month. */
+  cents: number
   state: Judged['state']
   why: string | null
   note: string | null
@@ -125,15 +161,17 @@ export type RenewalRow = {
   sentAt: string | null
   opens: number
   paidAt: string | null
+  cardSavedAt: string | null
   link: string
 }
-export type RenewalList = { on: string | null; today: string; syncedAt: string | null; stripeError: string | null; elsewhereError: string | null; rows: RenewalRow[] }
+export type RenewalList = { on: string | null; early: boolean; today: string; syncedAt: string | null; stripeError: string | null; elsewhereError: string | null; rows: RenewalRow[] }
 
 export async function renewalList(): Promise<RenewalList> {
   const stripeError = await syncRenewals().catch((err) => (err instanceof Error ? err.message : String(err)))
   let elsewhereError: string | null = null
-  const [on, synced, rows, elsewhere] = await Promise.all([
+  const [on, early, synced, rows, elsewhere] = await Promise.all([
     renewalsOn(),
+    renewalsEarly(),
     prisma.appSetting.findUnique({ where: { key: SYNCED_KEY } }),
     prisma.renewalInvoice.findMany({ include: ROW, orderBy: [{ dueOn: 'asc' }, { name: 'asc' }] }),
     payingElsewhere().catch((err): Elsewhere => {
@@ -143,6 +181,7 @@ export async function renewalList(): Promise<RenewalList> {
   ])
   return {
     on,
+    early,
     today: dayOf(new Date()),
     syncedAt: synced?.value ?? null,
     stripeError,
@@ -153,12 +192,15 @@ export async function renewalList(): Promise<RenewalList> {
       clientId: r.clientId,
       email: r.email,
       dueOn: r.dueOn,
+      kind: r.kind,
+      cents: chargeCents(r),
       ...standing(r, rows, elsewhere),
       note: r.decisionNote,
       problem: r.sendingAt && !r.paidAt ? [r.emailError && `Email: ${r.emailError}`, r.smsError && `Text: ${r.smsError}`].filter(Boolean).join('. ') || null : null,
       sentAt: (r.emailSentAt ?? r.smsSentAt ?? r.sendingAt)?.toISOString() ?? null,
       opens: r.opens,
       paidAt: r.paidAt?.toISOString() ?? null,
+      cardSavedAt: r.cardSavedAt?.toISOString() ?? null,
       link: hubLink(`/invoice/${r.token}`),
     })),
   }

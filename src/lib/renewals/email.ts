@@ -2,8 +2,8 @@
  * The invoice email, drawn for mail apps: one 600-wide column, tables and inline styles, no scripts, nothing that
  * needs an image to make sense. Every value that came from a client or their site is escaped. Pure.
  */
-import { KEEP_INCLUDES, longDay } from '../keep/plan'
-import { CANCEL_LINE, figures, periodLine, shortDay, spot, subjectOf, WHY_PAY_HERE, type Invoice } from './plan'
+import { KEEP_INCLUDES, longDay, price } from '../keep/plan'
+import { cancelLine, dealLine, figures, invoiceLines, osLines, payLabel, periodLine, RENEWAL_CENTS, shortDay, spot, subjectOf, WHY_KEEP_GOING, whyPayHere, type Invoice } from './plan'
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 const FONT = "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
@@ -25,11 +25,13 @@ const ARTICLES = 6
 export function invoiceEmail(o: Invoice): { subject: string; body: string } {
   const r = o.report
   const parts: string[] = []
-  const pay = button(o.payUrl, 'Pay $297 and keep it going')
+  const pay = button(o.payUrl, payLabel(o))
+  const deal = o.cents < RENEWAL_CENTS
+  const lines = invoiceLines(o)
 
   parts.push(row(`<span style="font-size:15px;font-weight:700;letter-spacing:.02em">Lead Genisys</span>`, '30px 32px 0'))
   parts.push(row(`<h1 style="margin:0;${FONT};font-size:27px;line-height:1.25;font-weight:800;color:${INK}">Here’s what we’ve done for ${esc(r.business)}</h1>`, '20px 32px 14px'))
-  parts.push(row(`Hi ${esc(r.firstName || 'there')},<br><br>It’s Alex with Lead Genisys. ${esc(periodLine(o))}, so here’s where everything stands, what we’re doing next, and your invoice for the month ahead.`))
+  parts.push(row(`Hi ${esc(r.firstName || 'there')},<br><br>It’s Alex with Lead Genisys. ${esc(periodLine(o))}, ${deal ? 'so here’s what we’ve done so far, what’s next, and a better price to keep it going' : 'so here’s where everything stands, what we’re doing next, and your invoice for the month ahead'}.${deal ? `<br><br><b>${esc(dealLine(o.cents))}</b>` : ''}`))
 
   // The invoice
   const cell = (a: string, b: string, strong = false) =>
@@ -39,12 +41,12 @@ export function invoiceEmail(o: Invoice): { subject: string; body: string } {
       `<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border:1px solid ${LINE};border-radius:12px"><tr><td style="padding:20px 22px 22px">
 ${table(`<tr><td style="${FONT};font-size:17px;font-weight:700;color:${INK};padding-bottom:6px">Your invoice</td><td align="right" style="${FONT};font-size:14px;color:${GREY};padding-bottom:6px">${esc(longDay(o.dueOn))}</td></tr>
 ${cell('For', esc(r.business))}
-${cell('Website, SEO and Genisys OS', '1 month')}
+${lines.slice(0, -1).map(([a, b]) => cell(esc(a), esc(b))).join('\n')}
 <tr><td colspan="2" style="border-top:1px solid ${LINE};font-size:0;line-height:0;height:1px">&nbsp;</td></tr>
-${cell('Total', '$297.00', true)}`)}
+${cell(esc(lines[lines.length - 1][0]), esc(lines[lines.length - 1][1]), true)}`)}
 <div style="height:14px;line-height:14px">&nbsp;</div>
 ${pay}
-<p style="margin:14px 0 0;${FONT};font-size:14px;line-height:1.5;color:${GREY}">${esc(WHY_PAY_HERE)}</p>
+<p style="margin:14px 0 0;${FONT};font-size:14px;line-height:1.5;color:${GREY}">${esc(whyPayHere(o))}</p>
 </td></tr></table>`,
       '24px 32px 0',
     ),
@@ -95,19 +97,30 @@ ${pay}
     }
   }
 
+  const app = deal ? osLines(r.os) : []
+  if (app.length) {
+    parts.push(h2('What your Genisys OS app does for you'))
+    parts.push(row(app.map((x) => `<p style="margin:0 0 7px;${FONT};font-size:15px">&#10003;&nbsp; ${esc(x)}</p>`).join('\n')))
+  }
+
+  if (deal) {
+    parts.push(h2('Why it pays to keep going'))
+    parts.push(row(WHY_KEEP_GOING.map((x) => `<p style="margin:0 0 13px"><b>${esc(x.title)}.</b> ${esc(x.text)}</p>`).join('\n')))
+  }
+
   parts.push(h2('Our plan for the next month'))
   parts.push(row(r.next.map((x, i) => `<p style="margin:0 0 13px"><b>${i + 1}. ${esc(x.title)}.</b> ${esc(x.text)}</p>`).join('\n')))
 
-  parts.push(h2('What your $297 covers'))
+  parts.push(h2(`What your ${price(o.cents)} covers`))
   parts.push(row(KEEP_INCLUDES.map((x) => `<p style="margin:0 0 7px;${FONT};font-size:15px">&#10003;&nbsp; ${esc(x)}</p>`).join('\n')))
 
   parts.push(row(pay, '26px 32px 0'))
   parts.push(row(`<p style="margin:0;text-align:center;font-size:15px">${link(o.pageUrl, 'See the full breakdown')}</p>`, '16px 32px 0'))
-  parts.push(row(`${esc(CANCEL_LINE)} If you have any questions, reply to this email and it comes straight to me.<br><br>Alex<br>Lead Genisys`, '26px 32px 0'))
+  parts.push(row(`${esc(cancelLine(o.cents))} If you have any questions, reply to this email and it comes straight to me.<br><br>Alex<br>Lead Genisys`, '26px 32px 0'))
   parts.push(row(`<p style="margin:0;font-size:12.5px;line-height:1.5;color:${GREY}">Whop is the company that handles our payments, so you’ll see its name at checkout.<br>Lead Genisys LLC</p>`, '26px 32px 34px'))
 
   const body = `<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${esc(subjectOf(r))}</title></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${esc(subjectOf(o))}</title></head>
 <body style="margin:0;padding:0;background:#f3f3f3">
 <div style="display:none;max-height:0;overflow:hidden">${esc(`${periodLine(o)}. Your site, your Google numbers, and what we’re doing next.`)}</div>
 <table role="presentation" cellpadding="0" cellspacing="0" width="100%" bgcolor="#f3f3f3"><tr><td align="center" style="padding:20px 10px">
@@ -116,7 +129,7 @@ ${parts.join('\n').replace(/(?=<(?:table|tr|td|p|h1|h2)\b)/g, '\n')}
 </table>
 </td></tr></table>
 </body></html>`
-  return { subject: subjectOf(r), body }
+  return { subject: subjectOf(o), body }
 }
 
 /** Something in the words that must never reach a client: an unfilled value. */

@@ -2,15 +2,18 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { canAccessPayments } from '@/lib/payments-access'
 import { renewalPaid } from '@/lib/renewals/paid'
-import { previewInvoice, retryInvoice, sendInvoice } from '@/lib/renewals/send'
-import { decide, matchClient, payingElsewhere, renewalList, switchRenewals } from '@/lib/renewals/store'
+import { checkoutPreview, previewInvoice, retryInvoice, sendInvoice } from '@/lib/renewals/send'
+import { addLapsed, decide, matchClient, payingElsewhere, renewalList, switchEarly, switchRenewals } from '@/lib/renewals/store'
 
 /**
- * The $297 invoices (src/lib/renewals), for Payments → Renewals. Alex and Ethan only.
+ * The monthly invoices (src/lib/renewals), for Payments → Renewals. Alex and Ethan only.
  *
  * GET                                       the list: who's due when, who's held and why, who paid
  * GET ?preview=<id>                         the email, text and page one would get right now; sends nothing
  * POST { action: 'on' | 'off' }             the switch
+ * POST { action: 'early' | 'notEarly' }     whether it also reaches people whose 30 days haven't ended
+ * POST { action: 'lapsed' }                 adds clients whose last Whop payment failed
+ * POST { action: 'checkout', id }           their Whop checkout link, to look at; contacts nobody
  * POST { action: 'skip' | 'approve' | 'reset', id, note? }   a person's word on one
  * POST { action: 'match', id, clientId }    which client a Stripe customer is
  * POST { action: 'sendNow' | 'retry' | 'markPaid', id }
@@ -39,7 +42,22 @@ export async function POST(req: Request) {
     await switchRenewals(b.action === 'on')
     return NextResponse.json(await renewalList())
   }
+  if (b.action === 'early' || b.action === 'notEarly') {
+    await switchEarly(b.action === 'early')
+    return NextResponse.json(await renewalList())
+  }
+  if (b.action === 'lapsed') {
+    await addLapsed()
+    return NextResponse.json(await renewalList())
+  }
   if (typeof b.id !== 'string') return bad('Which invoice?')
+  if (b.action === 'checkout') {
+    try {
+      return NextResponse.json({ url: await checkoutPreview(b.id) })
+    } catch (err) {
+      return bad(err instanceof Error ? err.message : 'Whop didn’t answer.', 502)
+    }
+  }
   const note = typeof b.note === 'string' ? b.note.trim().slice(0, 300) || null : null
   let error: string | null = null
   if (b.action === 'skip') error = await decide(b.id, 'skip', note, by)

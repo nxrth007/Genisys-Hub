@@ -8,11 +8,13 @@ import { storedSiteDetail } from '@/lib/seo/portfolio'
 import { personName, siteHost, siteHref } from '@/lib/site-status'
 import { firstName } from '../gbp-plan'
 import { readProfile } from '../hl/accounts'
+import { clientReportView } from '../hl/client-report'
 import { leadFirstName } from '../hl/lead-plan'
+import { prettyPhone } from '../hl/number-plan'
 import { onlyLeads, whoReachedOut } from '../hl/real-leads'
 import { howTheyCame } from '../keep/plan'
 import { workFromLog } from '../winback/plan'
-import { articleLinks, businessName, gamePlan, googleNumbers, goodSearches, headline, topSearches, workLines, type LogRow, type Report } from './plan'
+import { articleLinks, businessName, gamePlan, googleNumbers, goodSearches, headline, topSearches, workLines, type LogRow, type OsFacts, type Report } from './plan'
 
 const DAY = 86_400_000
 /** Google's numbers older than this aren't "the last 4 weeks" any more. */
@@ -41,6 +43,23 @@ async function liveArticles(links: { url: string; on: string }[], host: string):
   return out
 }
 
+/** The parts of their Genisys OS that really work today, or null when they have none (or it can't be read). */
+async function osFacts(clientId: string): Promise<OsFacts | null> {
+  const a = await prisma.hlAccount.findFirst({ where: { clientId, archivedAt: null }, select: { numbers: { where: { status: 'active', kind: 'toll_free' }, orderBy: { createdAt: 'asc' }, take: 1, select: { number: true, forwardTo: true, verificationStatus: true } }, workflows: { where: { deletedAt: null, status: 'published' }, select: { template: true } } } })
+  if (!a) return null
+  const view = await clientReportView(clientId).catch(() => null)
+  const line = a.numbers[0]
+  const texting = line?.verificationStatus === 'approved'
+  const on = (t: string) => a.workflows.some((w) => w.template === t)
+  return {
+    number: line?.forwardTo ? prettyPhone(line.number) : null,
+    missed: texting && !!line.forwardTo && on('missed_call'),
+    replies: texting && on('quote_form') && on('chat_widget') && !!view?.items.find((i) => i.key === 'form')?.done,
+    waiting: !!line && ['pending', 'in_review'].includes(line.verificationStatus),
+    login: !!view?.logins.length,
+  }
+}
+
 /** The report, or why there can't be one. */
 export async function buildReport(clientId: string, now: number = Date.now()): Promise<{ ok: true; report: Report; siteId: string | null; googleAt: string | null } | { ok: false; why: string }> {
   const c = await prisma.client.findUnique({
@@ -62,6 +81,7 @@ export async function buildReport(clientId: string, now: number = Date.now()): P
   const search = stored.search && now - Date.parse(stored.search.range.end) < SEARCH_FRESH ? stored.search : null
   const index = stored.index && now - Date.parse(stored.index.checkedAt) < INDEX_FRESH ? stored.index : null
   const facts = workFromLog(rows)
+  const os = await osFacts(clientId).catch(() => null)
   const all = goodSearches(search?.pairs ?? [])
   const profile = readProfile(c.hlAccount?.profile)
   const on = new Intl.DateTimeFormat('en-US', { timeZone: c.hlAccount?.timezone || 'America/New_York', month: 'short', day: 'numeric' })
@@ -86,6 +106,7 @@ export async function buildReport(clientId: string, now: number = Date.now()): P
       work: workLines(log),
       customers: { count: people.length, latest: people.slice(0, LATEST).map((p) => ({ name: leadFirstName(p), how: howTheyCame(p.source), on: on.format(p.createdAt) })) },
       next: gamePlan(base, all),
+      os,
     },
   }
 }

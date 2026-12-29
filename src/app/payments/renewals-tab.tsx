@@ -8,7 +8,7 @@ import type { RenewalList, RenewalRow } from '@/lib/renewals/store'
 import { ErrorBlock, LoadingBlock } from './ui'
 
 /**
- * Payments → Renewals: the $297 invoice each client gets when their trial or month ends, paid on Whop. Who's next,
+ * Payments → Renewals: the monthly invoice each client gets when their trial or month ends, paid on Whop. Who's next,
  * who's waiting on a person, and who has paid. The rules are in src/lib/renewals/plan.ts.
  */
 
@@ -17,7 +17,7 @@ const VIEWS: { key: View; label: string; has: (r: RenewalRow) => boolean }[] = [
   { key: 'due', label: 'Scheduled', has: (r) => r.state === 'ready' },
   { key: 'check', label: 'Your call', has: (r) => r.state === 'check' },
   { key: 'sent', label: 'Sent', has: (r) => r.state === 'sent' },
-  { key: 'paid', label: 'Paid', has: (r) => r.state === 'paid' },
+  { key: 'paid', label: 'Paid', has: (r) => r.state === 'paid' || r.state === 'saved' },
   { key: 'no', label: 'Not sending', has: (r) => r.state === 'no' || r.state === 'skipped' },
 ]
 
@@ -49,15 +49,15 @@ export function RenewalsTab() {
   const rows = useMemo(() => q.data?.rows ?? [], [q.data])
   if (q.isLoading) return <LoadingBlock />
   if (!q.data) return <ErrorBlock message={q.error instanceof Error ? q.error.message : 'Couldn’t load the invoices.'} />
-  const { on, today } = q.data
-  const waiting = rows.filter((r) => r.state === 'ready' && r.dueOn <= today).length
+  const { on, early, today } = q.data
+  const waiting = rows.filter((r) => r.state === 'ready' && (early || r.dueOn <= today)).length
   const shown = rows.filter(VIEWS.find((v) => v.key === view)!.has)
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <p className="min-w-0 flex-1 text-sm text-muted-foreground">
-          {on ? 'On. Each client gets their $297 invoice by email and text the day their trial or month ends, between 11 AM and 8 PM Eastern.' : `Off. Nothing goes out.${waiting ? ` Turning it on sends the ${waiting} already due first.` : ''}`}
+          {on ? `On. ${early ? 'Everyone here gets theirs now, even before their trial ends: they save a card and pay on that day.' : 'Each client gets theirs the day their trial or month ends.'} By email and text, between 11 AM and 8 PM Eastern.` : `Off. Nothing goes out.${waiting ? ` Turning it on sends the ${waiting} already due first.` : ''}`}
         </p>
         <button
           type="button"
@@ -97,14 +97,15 @@ export function RenewalsTab() {
                     {r.email && <span className="block text-muted-foreground">{r.email}</span>}
                   </td>
                   <td className="max-w-[340px] py-2.5 pr-3 text-muted-foreground">
-                    {r.state === 'paid' ? `Paid ${moment(r.paidAt!)}` : r.state === 'sent' ? `Sent ${moment(r.sentAt!)}${r.opens ? `, opened ${r.opens} time${r.opens === 1 ? '' : 's'}` : ', not opened yet'}` : r.state === 'skipped' ? 'Skipped' : (r.why ?? (r.dueOn <= today ? 'Due now' : ''))}
+                    {r.state === 'paid' ? `Paid ${moment(r.paidAt!)}` : r.state === 'saved' ? `Card saved ${moment(r.cardSavedAt!)}, first charge ${day(r.dueOn)}` : r.state === 'sent' ? `Sent ${moment(r.sentAt!)}${r.opens ? `, opened ${r.opens} time${r.opens === 1 ? '' : 's'}` : ', not opened yet'}` : r.state === 'skipped' ? 'Skipped' : (r.why ?? (r.dueOn <= today ? 'Due now' : ''))}
+                    <span className="block">${(r.cents / 100).toLocaleString('en-US')} a month{r.kind === 'lapsed' ? ', last Whop payment failed' : ''}</span>
                     {r.note && <span className="block">{r.note}</span>}
                     {r.problem && <span className="block text-destructive">{r.problem}</span>}
                   </td>
                   <td className="whitespace-nowrap py-2 text-right">
                     {r.clientId && r.state !== 'no' && <Act icon={Eye} label="See it" onClick={() => setLooking(r)} />}
                     {r.state === 'check' && <Act icon={Check} label="Send it anyway" disabled={act.isPending} onClick={() => act.mutate({ action: 'approve', id: r.id })} />}
-                    {r.state === 'ready' && r.dueOn <= today && <Act icon={Send} label="Send now" disabled={act.isPending} onClick={() => window.confirm(`Email and text ${r.name} their $297 invoice now?`) && act.mutate({ action: 'sendNow', id: r.id })} />}
+                    {r.state === 'ready' && (early || r.dueOn <= today) && <Act icon={Send} label="Send now" disabled={act.isPending} onClick={() => window.confirm(`Email and text ${r.name} their $${r.cents / 100} invoice now?`) && act.mutate({ action: 'sendNow', id: r.id })} />}
                     {(r.state === 'ready' || r.state === 'check') && <Act icon={X} label="Skip" disabled={act.isPending} onClick={() => skip(r)} />}
                     {r.state === 'skipped' && <Act icon={RotateCcw} label="Undo" disabled={act.isPending} onClick={() => act.mutate({ action: 'reset', id: r.id })} />}
                     {r.state === 'sent' && <Act icon={Check} label="Mark paid" disabled={act.isPending} onClick={() => window.confirm(`Mark ${r.name} as paid?`) && act.mutate({ action: 'markPaid', id: r.id })} />}

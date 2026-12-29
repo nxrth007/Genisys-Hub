@@ -16,13 +16,14 @@ import { nudgeHoursOk } from '@/lib/signup-nudge-plan'
 import { textFromTeamLine } from '@/lib/stripe-signup-alerts'
 import { textTeamThrottled } from '@/lib/team-sms'
 import { digits10 } from '../gbp-plan'
-import { dayOf } from '../keep/plan'
+import { dayOf, price } from '../keep/plan'
 import { isOptOut } from '../winback/plan'
+import { checkoutFor } from './checkout'
 import { broken, invoiceEmail } from './email'
 import { catchRenewalPayments } from './paid'
-import { invoiceText, ownWords, secondThoughts, type Invoice, type Report } from './plan'
+import { chargeCents, invoiceText, ownWords, secondThoughts, type Invoice, type Report } from './plan'
 import { buildReport } from './report'
-import { payingElsewhere, renewalsOn, ROW, standing, syncRenewals, type Elsewhere, type Row } from './store'
+import { addLapsed, payingElsewhere, renewalsEarly, renewalsOn, ROW, standing, syncRenewals, type Elsewhere, type Row } from './store'
 
 const GHL = 'GHL Genisys Token'
 const FROM = { accountEmail: 'alex@leadgenisys.com', fromName: 'Alex at Lead Genisys' }
@@ -36,7 +37,9 @@ const LOOK_BACK = 45 * DAY
 const GOOGLE_FRESH = 30 * HOUR
 const SENDS_PER_TICK = 3
 const CHECKS_PER_TICK = 6
-const CHECK_AHEAD_DAYS = 21
+/** Building one reads their texts and their whole site, so a turn only tries this many. */
+const TRIES_PER_TICK = 6
+const CHECK_AHEAD_DAYS = 45
 
 const say = (err: unknown) => (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').slice(0, 200)
 
@@ -85,9 +88,9 @@ async function readThem(r: Row, now: number): Promise<Row> {
 /** Sites whose numbers were asked for lately, so a site Google won't answer for doesn't hold its invoice all day. */
 const asked = new Map<string, number>()
 
-export function invoiceOf(r: Pick<Row, 'dueOn' | 'kind' | 'token'>, report: Report, now: number): Invoice {
+export function invoiceOf(r: Pick<Row, 'dueOn' | 'kind' | 'token' | 'offerCents' | 'sendingAt'>, report: Report, now: number): Invoice {
   const pageUrl = hubLink(`/invoice/${r.token}`)
-  return { report, dueOn: r.dueOn, kind: r.kind, today: dayOf(new Date(now)), pageUrl, payUrl: `${pageUrl}/pay` }
+  return { report, dueOn: r.dueOn, kind: r.kind, today: dayOf(new Date(now)), cents: chargeCents(r), pageUrl, payUrl: `${pageUrl}/pay` }
 }
 
 export type SendResult = { ok: true; email: boolean; text: boolean } | { ok: false; wait: boolean; why: string }
@@ -120,11 +123,17 @@ export async function sendInvoice(id: string, elsewhere: Elsewhere, now: number 
   const mail = invoiceEmail(invoice)
   const text = invoiceText(invoice)
   if ([mail.subject, mail.body, text].some(broken)) return no('Something in the message didn’t fill in')
+  // The button has to lead somewhere before anyone is sent to it.
+  try {
+    await checkoutFor(r, now)
+  } catch (err) {
+    return no(`Whop wouldn’t make their checkout (${say(err)})`, true)
+  }
 
   const ten = digits10(r.phone ?? r.client?.contactPhone)
   const to = ten ? `+1${ten}` : null
   const optedOut = to ? !!(await prisma.appSetting.findUnique({ where: { key: `winback.optout:${to}` } })) || /^Texted .*“(?:stop|unsubscribe)/i.test(r.flag ?? '') : false
-  const claimed = await prisma.renewalInvoice.updateMany({ where: { id, sendingAt: null, paidAt: null, OR: [{ decision: null }, { decision: 'send' }] }, data: { sendingAt: new Date(now), report: built.report, emailError: null, smsError: null } })
+  const claimed = await prisma.renewalInvoice.updateMany({ where: { id, sendingAt: null, paidAt: null, OR: [{ decision: null }, { decision: 'send' }] }, data: { sendingAt: new Date(now), offerCents: invoice.cents, report: built.report, emailError: null, smsError: null } })
   if (!claimed.count) return no('Already sent.')
 
   let email = false
@@ -141,12 +150,12 @@ export async function sendInvoice(id: string, elsewhere: Elsewhere, now: number 
   const at = new Date()
   await prisma.renewalInvoice.update({ where: { id }, data: { emailSentAt: email ? at : null, emailTo: r.email, emailError, smsSentAt: sms.sent ? at : null, smsTo: to, smsError: sms.sent ? null : sms.why } })
   if (email || sms.sent) {
-    await writeLedger([{ clientId: r.clientId!, kind: 'invoice', title: 'Sent the $297 invoice with a report of the work so far', detail: [email && `Email to ${r.email}: ${mail.subject}`, sms.sent && `Text to ${to}`, invoice.pageUrl].filter(Boolean).join(' · '), occurredAt: at, source: 'renewal_invoice', sourceId: id }]).catch((err) => console.error('[renewals] ledger:', err))
+    await writeLedger([{ clientId: r.clientId!, kind: 'invoice', title: `Sent the ${price(invoice.cents)} invoice with a report of the work so far`, detail: [email && `Email to ${r.email}: ${mail.subject}`, sms.sent && `Text to ${to}`, invoice.pageUrl].filter(Boolean).join(' · '), occurredAt: at, source: 'renewal_invoice', sourceId: id }]).catch((err) => console.error('[renewals] ledger:', err))
   }
   console.log(`[renewals] ${id}: email ${email ? 'sent' : `not sent (${emailError})`}; text ${sms.sent ? 'sent' : `not sent (${sms.why})`}`)
   if (!email || !sms.sent) {
     const what = !email && !sms.sent ? 'neither the email nor the text went out' : !email ? 'the email didn’t go out, the text did' : 'the text didn’t go out, the email did'
-    await textTeamThrottled(`renewal-${id}`, DAY, `${built.report.business}’s $297 invoice: ${what}. ${hubLink('/payments?tab=renewals')}`, 'Renewal invoices').catch(() => null)
+    await textTeamThrottled(`renewal-${id}`, DAY, `${built.report.business}’s ${price(invoice.cents)} invoice: ${what}. ${hubLink('/payments?tab=renewals')}`, 'Renewal invoices').catch(() => null)
   }
   return { ok: true, email, text: sms.sent }
 }
@@ -170,11 +179,19 @@ export async function previewInvoice(id: string, now: number = Date.now()): Prom
   return { ok: true, subject: mail.subject, email: mail.body, text: invoiceText(invoice), page: invoice.pageUrl }
 }
 
+/** The Whop checkout a client's button opens, made if it isn't there yet. Contacts nobody. */
+export async function checkoutPreview(id: string): Promise<string | null> {
+  const r = await prisma.renewalInvoice.findUnique({ where: { id } })
+  return r ? checkoutFor(r) : null
+}
+
 // --- The scheduler's turn -------------------------------------------------------------------------
 
 let last = 0
 let lastSync = 0
 let running = false
+/** When each was last tried, so ones that must wait don't stand in front of the rest. */
+const tried = new Map<string, number>()
 
 export async function maybeSendRenewalInvoices(now: number = Date.now()): Promise<{ sent: number; held: number } | null> {
   // The scheduler also runs under `next dev`; only the live Hub contacts anyone.
@@ -187,6 +204,7 @@ export async function maybeSendRenewalInvoices(now: number = Date.now()): Promis
       lastSync = now
       const why = await syncRenewals({ refresh: true })
       if (why) console.warn(`[renewals] Stripe: ${why}`)
+      await addLapsed(now).catch((err) => console.warn(`[renewals] Whop's unpaid members: ${say(err)}`))
     }
     // Throws when Whop or Tagada can't be asked: nothing is checked or sent this turn.
     const elsewhere = await payingElsewhere()
@@ -199,8 +217,11 @@ export async function maybeSendRenewalInvoices(now: number = Date.now()): Promis
 
     const out = { sent: 0, held: 0 }
     if (!(await renewalsOn()) || !nudgeHoursOk(now)) return out
-    for (const r of rows) {
-      if (r.dueOn > today || out.sent >= SENDS_PER_TICK) break
+    const early = await renewalsEarly()
+    const go = rows.filter((r) => (early || r.dueOn <= today) && standing(r, rows, elsewhere).state === 'ready').sort((a, b) => (tried.get(a.id) ?? 0) - (tried.get(b.id) ?? 0))
+    for (const r of go.slice(0, TRIES_PER_TICK)) {
+      if (out.sent >= SENDS_PER_TICK) break
+      tried.set(r.id, now)
       const res = await sendInvoice(r.id, elsewhere, now).catch((err) => no(say(err), true))
       if (res.ok) out.sent++
       else out.held++
