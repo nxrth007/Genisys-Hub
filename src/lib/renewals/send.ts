@@ -33,6 +33,8 @@ const EVERY_MS = 5 * 60_000
 const SYNC_EVERY_MS = 30 * 60_000
 /** What they wrote this far back counts. */
 const LOOK_BACK = 45 * DAY
+/** Someone whose Whop payment failed may have asked to stop long before. */
+const LOOK_BACK_LAPSED = 120 * DAY
 /** Google's numbers are asked for again when older than this. */
 const GOOGLE_FRESH = 30 * HOUR
 const SENDS_PER_TICK = 3
@@ -67,7 +69,7 @@ async function theirTexts(phone: string, since: number): Promise<{ body: string;
 
 /** Reads their recent texts and emails for second thoughts, and keeps the answer on the row. Throws when they can't be read. */
 async function readThem(r: Row, now: number): Promise<Row> {
-  const since = now - LOOK_BACK
+  const since = now - (r.kind === 'lapsed' ? LOOK_BACK_LAPSED : LOOK_BACK)
   const ten = digits10(r.phone ?? r.client?.contactPhone)
   const day = (t: number) => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })
   const [texts, emails] = await Promise.all([
