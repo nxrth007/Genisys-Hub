@@ -11,8 +11,8 @@ import { BILLING_LABEL, SERVICING, type BillingStatus } from '@/lib/client-messa
  *
  * "Client Messages": one row per client, with their threads on the Genisys
  * GHL sub-account (every thread, not just the newest 100) and their Whop
- * billing status. Defaults to the clients still being served; the filter
- * shows the rest. Clients with no thread are listed in their own section so
+ * billing status. Defaults to everyone not canceled; the filters narrow it
+ * to paying, not on Whop, or canceled. Clients with no thread are listed in their own section so
  * nobody silently disappears. Reminder threads are excluded server-side.
  *
  * Per Alex: "I want to easily see what my clients are saying without having
@@ -56,9 +56,15 @@ type ApiResponse = {
   }
 }
 
-type Filter = 'servicing' | 'none' | 'canceled' | 'all'
+type Filter = 'current' | 'servicing' | 'none' | 'canceled' | 'all'
 
+/*
+ * Default: everyone not canceled. On 2026-12-29 only 25 of 124 clients had a
+ * Whop membership (most came in on Stripe and haven't paid on Whop yet), so a
+ * paying-only default would have hidden most clients, open issues included.
+ */
 const FILTERS: Array<{ key: Filter; label: string; test: (s: BillingStatus | null) => boolean }> = [
+  { key: 'current', label: 'Not canceled', test: (s) => s !== 'canceled' },
   { key: 'servicing', label: 'Paying & servicing', test: (s) => !!s && SERVICING.includes(s) },
   { key: 'none', label: 'Not on Whop', test: (s) => s === 'none' || s === null },
   { key: 'canceled', label: 'Canceled', test: (s) => s === 'canceled' },
@@ -75,7 +81,7 @@ const MATCHED_ON: Record<Thread['matchedOn'], string> = {
 }
 
 export default function ClientMessagesPage() {
-  const [filter, setFilter] = useState<Filter>('servicing')
+  const [filter, setFilter] = useState<Filter>('current')
   const qc = useQueryClient()
 
   const { data, isLoading, isFetching, error, refetch } = useQuery<ApiResponse>({
