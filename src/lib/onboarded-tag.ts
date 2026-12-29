@@ -6,12 +6,12 @@
  * Off until switched on (POST /api/admin/onboarded-tag { action: 'on' }); then the scheduler tags each new
  * onboarding within minutes. State: AppSetting ghl.onboardedTag.on, and ghl.onboardedTag:<clientId>.
  */
-import { addContactTags, getLocationTags, getLocationWorkflows, searchContacts } from '@/lib/ghl'
+import { addContactTags, getContact, getLocationTags, getLocationWorkflows, searchContacts } from '@/lib/ghl'
 import { readProfile } from '@/lib/hl/accounts'
 import { emailList, phoneList } from '@/lib/hl/phone'
 import { prisma } from '@/lib/prisma'
 import { TEAM_ALERT_PHONES } from '@/lib/team-sms'
-import { isTagged, ONBOARDED_TAG, readTagRecord, tagDue, theirContacts, wantedContacts, type FoundContact, type TagRecord, type Wanted } from './onboarded-tag-plan'
+import { atTheirDomain, isTagged, ONBOARDED_TAG, readTagRecord, tagDue, theirContacts, wantedContacts, type FoundContact, type TagRecord, type Wanted } from './onboarded-tag-plan'
 
 /** Lead Genisys's GHL sub-account, where the team talks to clients. */
 const VAULT_ENTRY = 'GHL Genisys Token'
@@ -54,6 +54,7 @@ async function onboardedClients(): Promise<Onboarded[]> {
       name: true,
       contactPhone: true,
       contactEmail: true,
+      website: true,
       intakes: { select: { customerPhone: true, businessContact: true, leadEmail: true } },
       hlAccount: { select: { profile: true, numbers: { select: { number: true } } } },
     },
@@ -67,6 +68,7 @@ async function onboardedClients(): Promise<Onboarded[]> {
         phones: [c.contactPhone, ...c.intakes.flatMap((i) => [i.customerPhone, i.businessContact]), ...phoneList(p.notifyPhone)],
         emails: [c.contactEmail, ...c.intakes.map((i) => i.leadEmail), ...emailList(p.notifyEmail)],
         notTheirs: [...TEAM_ALERT_PHONES.map((t) => t.phone), ...(c.hlAccount?.numbers.map((n) => n.number) ?? [])],
+        website: c.website,
       }),
     }
   })
@@ -76,7 +78,10 @@ async function onboardedClients(): Promise<Onboarded[]> {
 async function findTheirs(want: Wanted): Promise<FoundContact[]> {
   const found: FoundContact[] = []
   for (const q of [...want.phones.map((p) => `+1${p}`), ...want.emails]) found.push(...(await slowly(() => searchContacts(VAULT_ENTRY, q))))
-  return theirContacts(found, want)
+  const exact = theirContacts(found, want)
+  if (exact.length || !want.domain) return exact
+  const domain = want.domain
+  return atTheirDomain(await slowly(() => searchContacts(VAULT_ENTRY, domain)), domain)
 }
 
 async function records(): Promise<Map<string, TagRecord>> {
@@ -99,6 +104,8 @@ export const setOnboardedTagging = (on: boolean) => save(ON_KEY, String(on))
 /** Tag one client's contacts and keep what was done. */
 async function tagClient(c: Onboarded, before: TagRecord | null): Promise<{ tagged: number; already: number }> {
   const theirs = await findTheirs(c.want)
+  // One linked by hand (linkContact) isn't lost because the search still can't find it.
+  if (!theirs.length && before?.contacts.length) return { tagged: 0, already: before.contacts.length }
   let tagged = 0
   for (const contact of theirs) {
     if (isTagged(contact)) continue
@@ -108,6 +115,19 @@ async function tagClient(c: Onboarded, before: TagRecord | null): Promise<{ tagg
   const rec: TagRecord = { at: new Date().toISOString(), contacts: theirs.map((t) => t.id), tries: theirs.length ? 0 : (before?.tries ?? 0) + 1 }
   await save(PREFIX + c.id, JSON.stringify(rec))
   return { tagged, already: theirs.length - tagged }
+}
+
+/** Tag a contact a person picked for this client: one in GHL under a name and number the Hub doesn't have. */
+export async function linkContact(clientId: string, contactId: string): Promise<{ client: string; contact: string; tagged: boolean }> {
+  const client = (await onboardedClients()).find((c) => c.id === clientId)
+  if (!client) throw new Error('That isn’t a current client with an onboarding form.')
+  const { contact } = (await slowly(() => getContact(contactId, VAULT_ENTRY))) as { contact?: { id: string; firstName?: string | null; lastName?: string | null; tags?: string[] | null } }
+  if (!contact?.id) throw new Error('GHL has no contact with that id.')
+  const already = isTagged({ tags: contact.tags ?? [] })
+  if (!already) await slowly(() => addContactTags(VAULT_ENTRY, contact.id, [ONBOARDED_TAG]))
+  const rec: TagRecord = { at: new Date().toISOString(), contacts: [contact.id], tries: 0 }
+  await save(PREFIX + client.id, JSON.stringify(rec))
+  return { client: client.name, contact: [contact.firstName, contact.lastName].filter(Boolean).join(' ').trim(), tagged: !already }
 }
 
 /** Run `work` over the list, a few at a time (`slowly` sets the pace). */

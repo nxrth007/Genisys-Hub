@@ -53,6 +53,7 @@ function hub(o = {}) {
         calls.added.push({ vault, id, tags })
         contacts.get(id).tags.push(...tags)
       },
+      getContact: async (id) => ({ contact: contacts.get(id) }),
       getLocationTags: async () => ['whop-signup', 'Onboarding sent'],
       getLocationWorkflows: async () => {
         if (o.noWorkflows) throw new Error('GHL API error 401: not authorized for this scope')
@@ -81,7 +82,7 @@ test('only their own numbers and emails are looked up, and only an exact match i
     emails: [' Chris@Example.com ', 'alex@leadgenisys.com', 'none', undefined],
     notTheirs: ['+16035550199', '+17195550100'],
   })
-  assert.deepEqual(w, { phones: ['7199744712'], emails: ['chris@example.com'] })
+  assert.deepEqual(w, { phones: ['7199744712'], emails: ['chris@example.com'], domain: null })
   const found = [
     person('text', { phone: '+17199744712' }),
     person('mail', { email: 'CHRIS@example.com' }),
@@ -93,6 +94,35 @@ test('only their own numbers and emails are looked up, and only an exact match i
   assert.deepEqual(plan.theirContacts([person('blank')], { phones: [], emails: [] }), [], 'nothing known about them matches nobody')
 })
 
+test('no exact match: a contact at the business’s own web address is theirs, and a mailbox provider’s never is', async () => {
+  const domain = (website) => plan.wantedContacts({ phones: [], emails: [], notTheirs: [], website }).domain
+  assert.equal(domain('www.builtbykj.com'), 'builtbykj.com')
+  for (const no of ['gmail.com', 'Comcast.net', 'leadgenisys.com', 'none', '', null]) assert.equal(domain(no), null, String(no))
+  const at = (n) => Array.from({ length: n }, (_, i) => person(`p${i}`, { email: `p${i}@acme.com` }))
+  assert.equal(plan.atTheirDomain([...at(2), person('no', { email: 'x@notacme.com' })], 'acme.com').length, 2)
+  assert.equal(plan.atTheirDomain(at(4), 'acme.com').length, 0)
+
+  const kj = client('kj', { contactPhone: '4705550107', contactEmail: 'info@builtbykj.com', website: 'www.builtbykj.com' })
+  const h = hub({ clients: [kj], contacts: [person('c1', { phone: '+14045550174', email: 'kevin@builtbykj.com' })] })
+  assert.equal((await h.tagOnboarded(null)).tagged, 1)
+  // Found by their number: nobody else at the address is looked for.
+  const known = hub({ clients: [kj], contacts: [person('c1', { phone: '+14705550107' }), person('c2', { email: 'office@builtbykj.com' })] })
+  assert.equal((await known.tagOnboarded(null)).tagged, 1)
+  assert.deepEqual(known.calls.added.map((x) => x.id), ['c1'])
+})
+
+test('a contact linked by hand is tagged, and a later run keeps it', async () => {
+  const h = hub({ clients: [client('fl', { contactPhone: '8775550173' })], contacts: [person('zz', { phone: '+17545550132' })] })
+  assert.deepEqual((await h.tagOnboarded(null)).notFound, ['fl Roofing'])
+  assert.equal((await h.linkContact('fl', 'zz')).tagged, true)
+  assert.equal((await h.linkContact('fl', 'zz')).tagged, false)
+  const again = await h.tagOnboarded(null)
+  assert.deepEqual([again.already, again.notFound], [1, []])
+  assert.deepEqual(h.calls.added.map((x) => x.id), ['zz'])
+  await assert.rejects(h.linkContact('someone-else', 'zz'), /isn’t a current client/)
+  await assert.rejects(h.linkContact('fl', 'nobody'), /no contact/)
+})
+
 test('a new client is tried until their contact is in GHL, then never again', () => {
   const now = Date.parse('2026-12-29T20:00:00Z')
   const rec = (o) => ({ at: '2026-12-29T19:30:00Z', contacts: [], tries: 1, ...o })
@@ -101,7 +131,7 @@ test('a new client is tried until their contact is in GHL, then never again', ()
   assert.equal(plan.tagDue(rec(), now), false)
   assert.equal(plan.tagDue(rec({ at: '2026-12-29T18:59:00Z' }), now), true)
   assert.equal(plan.tagDue(rec({ tries: 24, at: '2026-12-29T18:59:00Z' }), now), false, 'daily after the first day')
-  assert.equal(plan.tagDue(rec({ tries: 54, at: '2026-01-01T00:00:00Z' }), now), false, 'and not forever')
+  assert.equal(plan.tagDue(rec({ tries: 400, at: '2026-12-28T19:59:00Z' }), now), true, 'and for as long as they’re a client')
   assert.equal(plan.readTagRecord('nope'), null)
 })
 
