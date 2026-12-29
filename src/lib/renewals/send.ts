@@ -26,7 +26,7 @@ import { buildReport } from './report'
 import { addLapsed, payingElsewhere, renewalsEarly, renewalsOn, renewalsThrough, ROW, standing, syncRenewals, type Elsewhere, type Row } from './store'
 
 const GHL = 'GHL Genisys Token'
-const FROM = { accountEmail: 'alex@leadgenisys.com', fromName: 'Alex at Lead Genisys' }
+export const FROM = { accountEmail: 'alex@leadgenisys.com', fromName: 'Alex at Lead Genisys' }
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
 const EVERY_MS = 5 * 60_000
@@ -52,7 +52,7 @@ const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.i
 const time = (v: unknown) => (typeof v === 'number' ? (v > 1e10 ? v : v * 1000) : typeof v === 'string' ? Date.parse(v) : NaN)
 
 /** Their texts to us, newest first, and whether one was STOP. */
-async function theirTexts(phone: string, since: number): Promise<{ body: string; at: number }[]> {
+export async function theirTexts(phone: string, since: number): Promise<{ body: string; at: number }[]> {
   const contact = await findContactByPhone(GHL, phone, { orThrow: true })
   if (!contact) return []
   const res = (await getConversations(GHL, { contactId: contact.id })) as { conversations?: { id?: unknown }[] }

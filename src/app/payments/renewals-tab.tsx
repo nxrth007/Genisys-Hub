@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, Eye, Loader2, RotateCcw, Send, X } from 'lucide-react'
+import { Check, Eye, Loader2, Pause, RotateCcw, Send, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { RenewalList, RenewalRow } from '@/lib/renewals/store'
 import { ErrorBlock, LoadingBlock } from './ui'
@@ -75,6 +75,20 @@ export function RenewalsTab() {
       {q.data.elsewhereError && <p className="text-sm text-warning">Couldn’t check who already pays elsewhere ({q.data.elsewhereError}), so nothing sends until that works.</p>}
       {act.error && <p className="text-sm text-destructive">{act.error.message}</p>}
 
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border pt-3">
+        <p className="min-w-0 flex-1 text-sm text-muted-foreground">
+          {q.data.chase ? 'Follow-ups are on. Unpaid invoices get a text and an email the next day, then a last notice the day after with 3 days to pay. Any reply holds the rest.' : 'Follow-ups are off. Nobody is reminded about an unpaid invoice.'}
+        </p>
+        <button
+          type="button"
+          disabled={act.isPending}
+          onClick={() => (q.data.chase || window.confirm('Turn follow-ups on? Unpaid clients will be texted and emailed, and the last notice says their account will be cancelled.')) && act.mutate({ action: q.data.chase ? 'noChase' : 'chase' })}
+          className="inline-flex h-9 items-center rounded-lg border border-border px-4 text-sm font-medium text-foreground hover:bg-muted"
+        >
+          {q.data.chase ? 'Turn follow-ups off' : 'Turn follow-ups on'}
+        </button>
+      </div>
+
       <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
         {VIEWS.map((v) => (
           <button key={v.key} type="button" onClick={() => setView(v.key)} className={cn('shrink-0 rounded-full border px-3 py-1 text-[13px]', view === v.key ? 'border-foreground/30 bg-muted text-foreground' : 'border-border text-muted-foreground hover:text-foreground')}>
@@ -99,6 +113,7 @@ export function RenewalsTab() {
                   <td className="max-w-[340px] py-2.5 pr-3 text-muted-foreground">
                     {r.state === 'paid' ? `Paid ${moment(r.paidAt!)}` : r.state === 'saved' ? `Card saved ${moment(r.cardSavedAt!)}, first charge ${day(r.dueOn)}` : r.state === 'sent' ? `Sent ${moment(r.sentAt!)}${r.opens ? `, opened ${r.opens} time${r.opens === 1 ? '' : 's'}` : ', not opened yet'}` : r.state === 'skipped' ? 'Skipped' : (r.why ?? (r.dueOn <= today ? 'Due now' : ''))}
                     <span className="block">${(r.cents / 100).toLocaleString('en-US')}{r.special ? ' for 3 months, then monthly' : ' a month'}{r.kind === 'lapsed' ? ', last Whop payment failed' : ''}</span>
+                    {r.state === 'sent' && r.chase && <span className={cn('block', r.chaseHeld && 'text-warning')}>{r.chase}</span>}
                     {r.note && <span className="block">{r.note}</span>}
                     {r.problem && <span className="block text-destructive">{r.problem}</span>}
                   </td>
@@ -108,6 +123,7 @@ export function RenewalsTab() {
                     {r.state === 'ready' && (early || r.dueOn <= today) && <Act icon={Send} label="Send now" disabled={act.isPending} onClick={() => window.confirm(`Email and text ${r.name} their $${r.cents / 100} invoice now?`) && act.mutate({ action: 'sendNow', id: r.id })} />}
                     {(r.state === 'ready' || r.state === 'check') && <Act icon={X} label="Skip" disabled={act.isPending} onClick={() => skip(r)} />}
                     {r.state === 'skipped' && <Act icon={RotateCcw} label="Undo" disabled={act.isPending} onClick={() => act.mutate({ action: 'reset', id: r.id })} />}
+                    {r.state === 'sent' && (r.chaseHeld ? <Act icon={RotateCcw} label="Carry on" disabled={act.isPending} onClick={() => act.mutate({ action: 'carryOn', id: r.id })} /> : <Act icon={Pause} label="Hold" disabled={act.isPending} onClick={() => act.mutate({ action: 'hold', id: r.id })} />)}
                     {r.state === 'sent' && <Act icon={Check} label="Mark paid" disabled={act.isPending} onClick={() => window.confirm(`Mark ${r.name} as paid?`) && act.mutate({ action: 'markPaid', id: r.id })} />}
                     {r.state === 'sent' && r.problem?.includes('Email:') && r.problem.includes('Text:') && <Act icon={RotateCcw} label="Try again" disabled={act.isPending} onClick={() => act.mutate({ action: 'retry', id: r.id })} />}
                   </td>

@@ -179,7 +179,7 @@ test('Pay opens the $297 plan with their email in it', () => {
 const NOW = Date.parse('2026-12-28T18:00:00Z') // 1 PM Eastern
 function hub(over = {}) {
   const out = { mail: [], sms: [], team: [], ledger: [], sweeps: 0 }
-  const row = { id: 'r1', subscriptionId: 'sub_1', clientId: 'c1', client: { id: 'c1', name: 'Eddie Do LLC', siteUrl: 'https://x.com', lifecycle: 'onboarding', archivedAt: null, contactPhone: null, contactName: 'Edward' }, token: 't'.repeat(24), name: 'Edward', email: 'ed@x.com', phone: '(512) 555-0123', amountCents: 29700, dueOn: '2026-12-27', kind: 'trial', stripeStatus: 'active', stripePaused: false, stripeEnding: false, decision: null, decidedAt: null, flag: null, checkedAt: null, report: null, sendingAt: null, paidAt: null, whopMembershipId: null, emailSentAt: null, smsSentAt: null, offerCents: null, cardSavedAt: null, ...over.row }
+  const row = { id: 'r1', subscriptionId: 'sub_1', clientId: 'c1', client: { id: 'c1', name: 'Eddie Do LLC', siteUrl: 'https://x.com', lifecycle: 'onboarding', archivedAt: null, contactPhone: null, contactName: 'Edward' }, token: 't'.repeat(24), name: 'Edward', email: 'ed@x.com', phone: '(512) 555-0123', amountCents: 29700, dueOn: '2026-12-27', kind: 'trial', stripeStatus: 'active', stripePaused: false, stripeEnding: false, decision: null, decidedAt: null, flag: null, checkedAt: null, report: null, sendingAt: null, paidAt: null, whopMembershipId: null, emailSentAt: null, smsSentAt: null, offerCents: null, cardSavedAt: null, chaseStep: 0, chaseAt: null, payBy: null, chaseHold: null, chaseClearedAt: null, chaseError: null, ...over.row }
   const world = { row, settings: new Map(Object.entries(over.settings ?? {})), whop: over.whop ?? [], texts: over.texts ?? [], mails: over.mails ?? [], googleAt: over.googleAt ?? new Date(NOW - 3600e3).toISOString(), mailFails: false, smsFails: false, whopDown: false, stripe: over.stripe ?? null }
   const matches = (w) => Object.entries(w).every(([k, v]) => (k === 'OR' ? v.some(matches) : k === 'client' ? false : k === 'whopMembershipId' && !v ? !world.row[k] : v && typeof v === 'object' && 'not' in v ? world.row[k] !== v.not : v && typeof v === 'object' && 'equals' in v ? world.row[k]?.toLowerCase() === v.equals.toLowerCase() : v && typeof v === 'object' && !(v instanceof Date) ? true : world.row[k] === v))
   const prisma = {
@@ -211,7 +211,7 @@ function hub(over = {}) {
     './report': { buildReport: async () => ({ ok: true, report: report(), siteId: 's1', googleAt: world.googleAt }) },
   }
   const cache = new Map()
-  return { ...out, out, world, send: loadTs('src/lib/renewals/send.ts', stubs, cache), store: loadTs('src/lib/renewals/store.ts', stubs, cache), page: loadTs('src/lib/renewals/page.ts', stubs, cache), paid: loadTs('src/lib/renewals/paid.ts', stubs, cache) }
+  return { ...out, out, world, send: loadTs('src/lib/renewals/send.ts', stubs, cache), store: loadTs('src/lib/renewals/store.ts', stubs, cache), page: loadTs('src/lib/renewals/page.ts', stubs, cache), paid: loadTs('src/lib/renewals/paid.ts', stubs, cache), chase: loadTs('src/lib/renewals/chase.ts', stubs, cache) }
 }
 const live = async (fn) => {
   const was = process.env.NODE_ENV
@@ -448,4 +448,104 @@ test('a client whose Whop payment failed is added once; one who pays, left, or i
   assert.deepEqual([h.world.created.clientId, h.world.created.kind, h.world.created.subscriptionId], ['c2', 'lapsed', 'whop:mem_c2'])
   assert.equal(state({ kind: 'lapsed', whop: ['past_due'] }), 'ready')
   assert.equal(state({ kind: 'lapsed', whop: ['past_due', 'scheduled'] }), 'no')
+})
+
+// --- Follow-ups on an unpaid invoice (Ethan, 2026-12-29) ------------------------------------------------
+
+const chase = loadTs('src/lib/renewals/chase-plan.ts')
+const at = (s) => Date.parse(s)
+const SENT = { sendingAt: new Date('2026-12-29T16:09:00Z'), emailSentAt: new Date('2026-12-29T16:09:00Z'), smsSentAt: new Date('2026-12-29T16:09:00Z'), offerCents: 29_700, report: report() }
+const CHASE = { 'renewals.chase': 'on' }
+const DAY2 = at('2026-12-30T16:05:00Z') // 11:05 AM Eastern
+const turn = (h, now) => live(() => h.chase.maybeChaseInvoices(now))
+
+test('two the next day, the last notice the day after, then the team hears and nobody is written to again', async () => {
+  const h = hub({ settings: CHASE, row: SENT })
+  await turn(h, at('2026-12-30T01:00:00Z'))
+  await turn(h, at('2026-12-30T15:55:00Z'))
+  assert.equal(h.sms.length + h.mail.length, 0, 'not the same night, not before 11 AM')
+  await turn(h, DAY2)
+  assert.deepEqual([h.sms.length, h.mail.length], [1, 0])
+  await turn(h, at('2026-12-30T20:50:00Z'))
+  assert.equal(h.mail.length, 0, 'not before 4 PM')
+  await turn(h, at('2026-12-30T21:05:00Z'))
+  assert.deepEqual([h.sms.length, h.mail.length], [1, 1])
+  await turn(h, at('2026-12-31T00:30:00Z'))
+  await turn(h, at('2026-12-31T16:05:00Z'))
+  assert.deepEqual([h.sms.length, h.mail.length], [2, 2])
+  assert.equal(h.world.row.payBy, '2027-01-03')
+  assert.match(h.sms[1].message, /paid by Sunday, January 3, we'll cancel your account/)
+  assert.match(h.mail[1].subject, /cancelled after January 3/)
+  await turn(h, at('2027-01-03T18:00:00Z'))
+  assert.equal(h.team.length, 0, 'they have all of the 3rd')
+  await turn(h, at('2027-01-04T16:05:00Z'))
+  await turn(h, at('2027-01-05T16:05:00Z'))
+  assert.equal(h.team.length, 1)
+  assert.match(h.team[0], /Eddie Do LLC.*Nothing is cancelled yet/)
+  assert.deepEqual([h.sms.length, h.mail.length], [2, 2])
+})
+
+test('switched on late, they still come in order with a gap, never bunched', () => {
+  const sentAt = new Date('2026-12-29T16:09:00Z')
+  assert.equal(chase.chaseDue({ sentAt, step: 0, lastAt: null }, at('2027-01-02T23:30:00Z')), 1)
+  const lastAt = new Date('2027-01-02T23:30:00Z')
+  assert.equal(chase.chaseDue({ sentAt, step: 1, lastAt }, at('2027-01-02T23:40:00Z')), null)
+  assert.equal(chase.chaseDue({ sentAt, step: 1, lastAt }, at('2027-01-03T16:05:00Z')), 2)
+  assert.equal(chase.chaseDue({ sentAt, step: 2, lastAt: new Date('2027-01-03T16:05:00Z') }, at('2027-01-03T23:00:00Z')), null)
+  assert.equal(chase.chaseDue({ sentAt, step: 2, lastAt: new Date('2027-01-03T16:05:00Z') }, at('2027-01-04T16:05:00Z')), 3)
+})
+
+test('off, paid, card saved, paying elsewhere, left, the plain price or a trial still running: no follow-up', async () => {
+  for (const [over, settings] of [[{}, {}], [{ paidAt: new Date(NOW) }], [{ cardSavedAt: new Date(NOW) }], [{ offerCents: null }], [{ dueOn: '2027-01-14' }], [{ emailSentAt: null, smsSentAt: null }], [{ client: { id: 'c1', name: 'x', siteUrl: 'https://x.com', lifecycle: 'churned', archivedAt: null, contactPhone: null } }]]) {
+    const h = hub({ settings: settings ?? CHASE, row: { ...SENT, ...over } })
+    await turn(h, DAY2)
+    assert.equal(h.sms.length + h.mail.length, 0, JSON.stringify(over))
+  }
+  const elsewhere = hub({ settings: CHASE, row: SENT, whop: [{ id: 'm', email: 'office@x.com', status: 'active', planId: 'plan_other' }] })
+  await turn(elsewhere, DAY2)
+  assert.equal(elsewhere.sms.length, 0)
+})
+
+test('any reply holds the rest and tells the team once; carry on starts again from there', async () => {
+  const h = hub({ settings: CHASE, row: SENT, texts: [['That one customer was my friend.', '2026-12-29T16:11:00Z'], ['Thanks', '2026-12-20T16:00:00Z']] })
+  await turn(h, DAY2)
+  await turn(h, DAY2 + 6 * 60_000)
+  assert.equal(h.sms.length, 0)
+  assert.equal(h.team.length, 1)
+  assert.match(h.world.row.chaseHold, /was my friend/)
+  assert.match(h.chase.chaseLine(h.world.row, true), /on hold/)
+  assert.equal(await h.chase.holdChase('r1', false, null), null)
+  h.world.row.chaseClearedAt = new Date(DAY2)
+  await turn(h, DAY2 + 12 * 60_000)
+  assert.equal(h.sms.length, 1)
+  const old = hub({ settings: CHASE, row: SENT, texts: [['Thanks', '2026-12-20T16:00:00Z']] })
+  await turn(old, DAY2)
+  assert.equal(old.sms.length, 1, 'what they wrote before the invoice is not a reply to it')
+})
+
+test('when their messages or Whop can’t be read, it waits', async () => {
+  for (const down of ['ghlDown', 'whopDown']) {
+    const h = hub({ settings: CHASE, row: SENT })
+    h.world[down] = true
+    await turn(h, DAY2).catch(() => null)
+    assert.equal(h.sms.length, 0)
+    assert.equal(h.world.row.chaseStep, 0)
+  }
+})
+
+test('the follow-ups say the price and what comes after, make no promise and count no leads', () => {
+  const o = { report: report(), dueOn: '2026-12-16', kind: 'trial', today: '2026-12-31', payBy: '2027-01-03', pageUrl: 'https://os.example/invoice/t' }
+  for (const over of [{}, { report: report({ google: null }) }, { kind: 'lapsed' }, { report: report({ google: null, firstName: '', pages: { total: 0, indexed: null } }) }])
+    for (const step of [1, 2, 3]) {
+      const m = chase.chaseMessage(step, { ...o, ...over })
+      for (const s of [m.text, m.email].filter(Boolean)) {
+        assert.match(s, /\$297 a month until you cancel/)
+        assert.ok(s.includes(o.pageUrl))
+        assert.doesNotMatch(s, /guarantee|\bfree\b|Stripe|reached out|undefined|null/i)
+      }
+      if (m.text) {
+        assert.doesNotMatch(m.text, /[^\x20-\x7E\n]/)
+        assert.match(m.text, /Reply STOP/)
+      }
+    }
 })

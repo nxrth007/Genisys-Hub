@@ -18,6 +18,7 @@ const SWITCH_KEY = 'renewals.on'
 const EARLY_KEY = 'renewals.early'
 const THROUGH_KEY = 'renewals.through'
 const SYNCED_KEY = 'renewals.syncedAt'
+const CHASE_KEY = 'renewals.chase'
 
 /** When the invoices were switched on, or null while they're off. */
 export async function renewalsOn(): Promise<string | null> {
@@ -28,6 +29,14 @@ export async function renewalsOn(): Promise<string | null> {
 export async function switchRenewals(on: boolean): Promise<void> {
   const value = on ? new Date().toISOString() : 'off'
   await prisma.appSetting.upsert({ where: { key: SWITCH_KEY }, create: { key: SWITCH_KEY, value }, update: { value } })
+}
+
+/** Whether unpaid ones are followed up (./chase.ts). Its own switch, off until someone turns it on. */
+export const chaseOn = async (): Promise<boolean> => (await prisma.appSetting.findUnique({ where: { key: CHASE_KEY } }))?.value === 'on'
+
+export async function switchChase(on: boolean): Promise<void> {
+  const value = on ? 'on' : 'off'
+  await prisma.appSetting.upsert({ where: { key: CHASE_KEY }, create: { key: CHASE_KEY, value }, update: { value } })
 }
 
 /** Whether they also go to people whose 30 days haven't ended: a saved card now, the first charge that day. */
@@ -171,19 +180,24 @@ export type RenewalRow = {
   problem: string | null
   sentAt: string | null
   opens: number
+  /** Where their follow-ups stand, once the invoice is out. */
+  chase: string | null
+  chaseHeld: boolean
   paidAt: string | null
   cardSavedAt: string | null
   link: string
 }
-export type RenewalList = { on: string | null; early: boolean; through: string | null; today: string; syncedAt: string | null; stripeError: string | null; elsewhereError: string | null; rows: RenewalRow[] }
+export type RenewalList = { on: string | null; early: boolean; through: string | null; chase: boolean; today: string; syncedAt: string | null; stripeError: string | null; elsewhereError: string | null; rows: RenewalRow[] }
 
-export async function renewalList(): Promise<RenewalList> {
+/** `line`: ./chase.ts's words for a row, handed in so the two files don't load each other. */
+export async function renewalList(line?: (r: Row, on: boolean) => string | null): Promise<RenewalList> {
   const stripeError = await syncRenewals().catch((err) => (err instanceof Error ? err.message : String(err)))
   let elsewhereError: string | null = null
-  const [on, early, through, synced, rows, elsewhere] = await Promise.all([
+  const [on, early, through, chase, synced, rows, elsewhere] = await Promise.all([
     renewalsOn(),
     renewalsEarly(),
     renewalsThrough(),
+    chaseOn(),
     prisma.appSetting.findUnique({ where: { key: SYNCED_KEY } }),
     prisma.renewalInvoice.findMany({ include: ROW, orderBy: [{ dueOn: 'asc' }, { name: 'asc' }] }),
     payingElsewhere().catch((err): Elsewhere => {
@@ -195,6 +209,7 @@ export async function renewalList(): Promise<RenewalList> {
     on,
     early,
     through,
+    chase,
     today: dayOf(new Date()),
     syncedAt: synced?.value ?? null,
     stripeError,
@@ -213,6 +228,8 @@ export async function renewalList(): Promise<RenewalList> {
       problem: r.sendingAt && !r.paidAt ? [r.emailError && `Email: ${r.emailError}`, r.smsError && `Text: ${r.smsError}`].filter(Boolean).join('. ') || null : null,
       sentAt: (r.emailSentAt ?? r.smsSentAt ?? r.sendingAt)?.toISOString() ?? null,
       opens: r.opens,
+      chase: line?.(r, chase) ?? null,
+      chaseHeld: !!r.chaseHold,
       paidAt: r.paidAt?.toISOString() ?? null,
       cardSavedAt: r.cardSavedAt?.toISOString() ?? null,
       link: hubLink(`/invoice/${r.token}`),

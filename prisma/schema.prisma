@@ -4071,6 +4071,16 @@ model RenewalInvoice {
   offerCents       Int?
   /// They saved a card on Whop before their 30 days ended; the first charge is still ahead.
   cardSavedAt      DateTime?
+  /// Follow-ups sent on it while unpaid (src/lib/renewals/chase-plan.ts): 1 to 3, then 4 once the team heard the date passed.
+  chaseStep        Int       @default(0)
+  chaseAt          DateTime?
+  /// "2027-01-03": the day the last notice gave them.
+  payBy            String?
+  /// Why no more follow-ups go: what they wrote back, or who held it.
+  chaseHold        String?   @db.Text
+  /// A person answered them and said carry on; only what they write after this holds it again.
+  chaseClearedAt   DateTime?
+  chaseError       String?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 

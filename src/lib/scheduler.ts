@@ -88,6 +88,7 @@ import { checkPendingEmail } from './hl/email'
 import { maybeRefreshDomains } from './hl/domains'
 import { maybeRunWinback } from './winback/dispatch'
 import { maybeSendCardUpdateTexts } from './card-update-texts'
+import { maybeChaseInvoices } from './renewals/chase'
 import { maybeSendRenewalInvoices } from './renewals/send'
 
 let initialized = false
@@ -636,6 +637,12 @@ export function initScheduler() {
         if (r?.sent) console.log(`[scheduler] renewal invoices: ${r.sent} sent, ${r.held} held`)
       })
       .catch((err) => console.error('[scheduler] renewal invoices failed:', err instanceof Error ? err.message : String(err)))
+    // Follow-ups on the unpaid ones: two the next day, a last notice the day after (every 5 min, 11 AM–8 PM ET, its own switch).
+    void maybeChaseInvoices()
+      .then((n) => {
+        if (n) console.log(`[scheduler] renewal follow-ups: ${n} sent`)
+      })
+      .catch((err) => console.error('[scheduler] renewal follow-ups failed:', err instanceof Error ? err.message : String(err)))
     // Render monitor: failed deploys, error logs, health check → text Ethan (every 5 min, RENDER_MONITOR_ENABLED=1).
     void maybeRunRenderMonitor()
       .then((r) => {

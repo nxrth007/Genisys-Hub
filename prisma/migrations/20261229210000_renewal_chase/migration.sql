@@ -1,0 +1,7 @@
+-- AlterTable
+ALTER TABLE "RenewalInvoice" ADD COLUMN "chaseStep" INTEGER NOT NULL DEFAULT 0,
+ADD COLUMN "chaseAt" TIMESTAMP(3),
+ADD COLUMN "payBy" TEXT,
+ADD COLUMN "chaseHold" TEXT,
+ADD COLUMN "chaseClearedAt" TIMESTAMP(3),
+ADD COLUMN "chaseError" TEXT;
