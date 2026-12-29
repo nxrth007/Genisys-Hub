@@ -1228,6 +1228,44 @@ export async function createContactNote(
   })
 }
 
+/** Contacts GHL finds for a phone or an email. Its search matches parts of any field: the caller checks the exact one. */
+export async function searchContacts(
+  vaultEntryName: string,
+  query: string,
+): Promise<{ id: string; name: string; phone: string | null; email: string | null; tags: string[] }[]> {
+  const { locationId } = await resolveToken(vaultEntryName)
+  const q = new URLSearchParams({ locationId, query, limit: '20' })
+  const res = (await ghlFetch(`/contacts/?${q}`, vaultEntryName, { method: 'GET' })) as {
+    contacts?: { id: string; contactName?: string | null; firstName?: string | null; lastName?: string | null; phone?: string | null; email?: string | null; tags?: string[] | null }[]
+  }
+  return (res.contacts ?? []).map((c) => ({
+    id: c.id,
+    name: c.contactName?.trim() || [c.firstName, c.lastName].filter(Boolean).join(' '),
+    phone: c.phone ?? null,
+    email: c.email ?? null,
+    tags: c.tags ?? [],
+  }))
+}
+
+/** Add tags to a contact, keeping the ones it has (setContactTags replaces them all). */
+export async function addContactTags(vaultEntryName: string, contactId: string, tags: string[]): Promise<void> {
+  await ghlFetch(`/contacts/${contactId}/tags`, vaultEntryName, { method: 'POST', body: JSON.stringify({ tags }) })
+}
+
+/** The names of the tags a sub-account has. */
+export async function getLocationTags(vaultEntryName: string): Promise<string[]> {
+  const { locationId } = await resolveToken(vaultEntryName)
+  const res = (await ghlFetch(`/locations/${locationId}/tags`, vaultEntryName, { method: 'GET' })) as { tags?: { name?: string }[] }
+  return (res.tags ?? []).map((t) => t.name ?? '').filter(Boolean)
+}
+
+/** A sub-account's workflows, by name (GHL's API doesn't say what triggers them). */
+export async function getLocationWorkflows(vaultEntryName: string): Promise<{ name: string; status: string }[]> {
+  const { locationId } = await resolveToken(vaultEntryName)
+  const res = (await ghlFetch(`/workflows/?locationId=${encodeURIComponent(locationId)}`, vaultEntryName, { method: 'GET' })) as { workflows?: { name?: string; status?: string }[] }
+  return (res.workflows ?? []).map((w) => ({ name: w.name ?? '', status: w.status ?? '' }))
+}
+
 /**
  * Add or replace a contact's tags.
  *

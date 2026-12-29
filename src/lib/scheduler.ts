@@ -51,6 +51,7 @@ import { maybeAlertWhopSignups } from './whop-signup-alerts'
 import { maybeAlertTagadaPayments } from './tagada-signup-alerts'
 import { maybePollStripeSignups } from './stripe-signup-alerts'
 import { maybeSendOnboardingReminders } from './onboarding-emails'
+import { maybeTagOnboarded } from './onboarded-tag'
 import { maybeCheckStripeOnboarding } from './stripe-onboarding'
 import { maybeReconcileDisputes } from './disputes/run'
 import { redactSecrets } from './disputes/plan'
@@ -616,6 +617,12 @@ export function initScheduler() {
         if (n) console.log(`[scheduler] onboarding: ${n} reminder email(s) sent`)
       })
       .catch((err) => console.error('[scheduler] onboarding reminder emails failed:', err))
+    // Clients who've filled out onboarding: their contact in Lead Genisys's GHL gets the "onboarded" tag (every 5 min, off until switched on).
+    void maybeTagOnboarded()
+      .then((n) => {
+        if (n) console.log(`[scheduler] onboarded tag: ${n} GHL contact(s) tagged`)
+      })
+      .catch((err) => console.error('[scheduler] onboarded tag failed:', err))
     // Stripe sign-up gate: can the Hub ask Stripe, are the Vault entries there (every 6 h; says so in Slack once it works, and when it breaks).
     void maybeCheckStripeOnboarding().catch((err) => console.error('[stripe-onboarding] self-check:', err))
     // Win-back: messages due on failed trial-end conversions, behind every gate
