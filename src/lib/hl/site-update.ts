@@ -9,19 +9,23 @@
  * made and kept first (src/lib/delivery-packet/packet.ts), and nothing goes out if it can't be.
  * Since 2026-12-14 the same message can go by email too (Alex: "Yes, add email"), from Alex's inbox;
  * the text still decides whether the send counts, and a failed email is reported, not retried.
+ * Since 2026-12-29 it can carry the Google step (Alex: "why don't we add to that site update text telling
+ * them what to do"): set up or claim their Google profile on their setup page, or put the site on the one
+ * they have. The Google Profiles board (src/lib/gbp-setup.ts) says which, and records that it went.
  */
 import { makePacket } from '@/lib/delivery-packet/packet'
 import { prisma } from '@/lib/prisma'
 import { sendSmsToPhone } from '@/lib/ghl'
 import { sendEmail } from '@/lib/gmail'
 import { EMAIL_RE, digits10 } from '@/lib/gbp-plan'
+import { publicSetupLink, recordGoogleStepSent, siteUpdateGoogleStep } from '@/lib/gbp-setup'
 import { TEAM_ALERT_PHONES } from '@/lib/team-sms'
 import { siteHref } from '@/lib/site-status'
 import { readProfile } from './accounts'
 import { HlInputError } from './http'
 import { inviteLogin, ownerStaffId } from './logins'
 import { publicBase } from './twilio'
-import { checkBody, checkEmailTo, ownerContact, prettyPhone, readSentLog, SITE_UPDATE_EMAIL_FROM, SITE_UPDATE_EMAIL_FROM_NAME, SITE_UPDATE_LOG_KEY, siteUpdateBody, siteUpdateEmailSubject, siteUpdateReady, siteUpdateText, type SiteUpdateEmailed, type SiteUpdateLogin, type SiteUpdateSent, type SiteUpdateView } from './site-update-plan'
+import { checkBody, checkEmailTo, googleStepLines, ownerContact, prettyPhone, readSentLog, SITE_UPDATE_EMAIL_FROM, SITE_UPDATE_EMAIL_FROM_NAME, SITE_UPDATE_LOG_KEY, siteUpdateBody, siteUpdateEmailSubject, siteUpdateReady, siteUpdateText, type GoogleStep, type GoogleStepKind, type SiteUpdateEmailed, type SiteUpdateLogin, type SiteUpdateSent, type SiteUpdateView } from './site-update-plan'
 
 /** Lead Genisys's GHL sub-account, where the team's own texts to clients go out from. */
 const SMS_VAULT_ENTRY = 'GHL Genisys Token'
@@ -78,12 +82,20 @@ async function sentLog(clientId: string): Promise<SiteUpdateSent[]> {
   return readSentLog(row?.value)
 }
 
+/** An earlier site update that went out carried the Google step. */
+const toldGoogle = (log: SiteUpdateSent[]) => log.some((s) => s.ok && !!s.google)
+
 export async function siteUpdateView(clientId: string): Promise<SiteUpdateView | null> {
   const c = await gather(clientId)
   if (!c) return null
   const { a, owner, business } = facts(c)
   const r = siteUpdateReady(c)
   const log = await sentLog(clientId)
+  // The board's trouble mustn't take the button away: the text can go without the step.
+  const google = await siteUpdateGoogleStep(clientId, { sentBefore: toldGoogle(log) }).catch((err): GoogleStep => {
+    console.error(`[site-update] ${business}'s Google step:`, err)
+    return { kind: null, on: false, why: 'The Hub couldn’t read where their Google profile stands.' }
+  })
   return {
     ready: r.ready,
     why: r.why,
@@ -95,6 +107,7 @@ export async function siteUpdateView(clientId: string): Promise<SiteUpdateView |
     canLogin: !!a,
     logins: a?.members.map((m) => m.user.email) ?? [],
     signInUrl: `${publicBase()}/login`,
+    google,
     last: log[log.length - 1] ?? null,
   }
 }
@@ -124,16 +137,18 @@ async function textClient(to: string, text: string, o: { firstName: string; busi
 }
 
 /** `emailed`: the email copy's address when it went; `emailError`: why it didn't, when it was asked for. */
-export type SendSiteUpdateResult = { ok: true; to: string; login: string | null; packet: boolean; emailed: string | null; emailError: string | null } | { ok: false; reason: string }
+export type SendSiteUpdateResult = { ok: true; to: string; login: string | null; packet: boolean; google: GoogleStepKind | null; emailed: string | null; emailError: string | null } | { ok: false; reason: string }
 
 /**
  * The press: checked again, then texted once and kept in the log. `to` is the owner's number as typed;
  * `message` is the message as the person sending it wrote it (the usual one when left out). The Delivery
- * Packet's link and their login, when they go, are always added after it.
+ * Packet's link and their login, when they go, are always added after it. `includeGoogle` left out (a send
+ * that isn't from the dialog): the usual message carries the Google step when it's on for them, a message
+ * someone wrote doesn't.
  */
 export async function sendSiteUpdate(
   clientId: string,
-  o: { to: string; email: string | null; includeLogin: boolean; includePacket?: boolean; emailToo?: boolean; by: string; message?: string | null },
+  o: { to: string; email: string | null; includeLogin: boolean; includePacket?: boolean; includeGoogle?: boolean; emailToo?: boolean; by: string; message?: string | null },
   at = new Date(),
 ): Promise<SendSiteUpdateResult> {
   const c = await gather(clientId)
@@ -151,7 +166,7 @@ export async function sendSiteUpdate(
   const usual = siteUpdateBody({ firstName: owner.firstName, siteUrl: siteHref(c.siteUrl!.trim()) })
   let body = usual
   if (typeof o.message === 'string') {
-    const checked = checkBody(o.message)
+    const checked = checkBody(o.message, o.includeGoogle === true)
     if ('error' in checked) return { ok: false, reason: checked.error }
     body = checked.body
   }
@@ -165,6 +180,17 @@ export async function sendSiteUpdate(
   if (o.includeLogin) {
     if (!a) return { ok: false, reason: 'They have no Genisys OS sub-account yet, so there’s no login to send. Untick the login, or set the sub-account up first.' }
     if (!EMAIL_RE.test((o.email ?? '').trim().toLowerCase())) return { ok: false, reason: 'Add the owner’s email: it’s what they sign in with.' }
+  }
+  // The Google step: which one is settled on a recent look at Maps, and there may be none left to send.
+  let google: { kind: GoogleStepKind; lines: string } | null = null
+  if (o.includeGoogle ?? body === usual) {
+    try {
+      const step = await siteUpdateGoogleStep(clientId, { sentBefore: toldGoogle(await sentLog(clientId)), fresh: true })
+      if (step.kind && (o.includeGoogle || step.on)) google = { kind: step.kind, lines: googleStepLines(step.kind, { link: step.kind === 'link' ? '' : await publicSetupLink(clientId), siteUrl: siteHref(c.siteUrl!.trim()) }) }
+    } catch (err) {
+      console.error(`[site-update] ${business}'s Google step failed:`, err)
+      return { ok: false, reason: `The Google step couldn’t be made (${message(err)}), so nothing was sent. Try again, or untick it to send the text without it.` }
+    }
   }
   // The packet next, before any login is made: if it can't be made, nothing goes out.
   let packet: string | null = null
@@ -187,7 +213,7 @@ export async function sendSiteUpdate(
       throw err
     }
   }
-  const text = siteUpdateText({ firstName: owner.firstName, siteUrl: siteHref(c.siteUrl!.trim()), login, body, packet })
+  const text = siteUpdateText({ firstName: owner.firstName, siteUrl: siteHref(c.siteUrl!.trim()), login, body, google: google?.lines, packet })
   let ok = true
   let detail: string | null = null
   try {
@@ -207,11 +233,13 @@ export async function sendSiteUpdate(
     }
   }
   // A changed message is kept as written (what was said to them); the login link never is.
-  const entry: SiteUpdateSent = { at: at.toISOString(), to: `+1${to}`, by: o.by, login: login?.email ?? null, ok, detail, ...(body !== usual ? { message: body } : {}), ...(packet ? { packet: true } : {}), ...(emailed ? { email: emailed } : {}) }
+  const entry: SiteUpdateSent = { at: at.toISOString(), to: `+1${to}`, by: o.by, login: login?.email ?? null, ok, detail, ...(body !== usual ? { message: body } : {}), ...(packet ? { packet: true } : {}), ...(google ? { google: google.kind } : {}), ...(emailed ? { email: emailed } : {}) }
   const key = SITE_UPDATE_LOG_KEY + clientId
   const log = JSON.stringify([...(await sentLog(clientId)), entry].slice(-20))
   await prisma.appSetting.upsert({ where: { key }, create: { key, value: log }, update: { value: log } })
-  console.log(`[site-update] ${o.by} texted ${business}'s site update to +1${to}: ${ok ? 'sent' : `failed (${detail})`}${packet ? ' (with the Delivery Packet)' : ''}${login ? ` (with a login for ${login.email})` : ''}${emailed ? `; email to ${emailed.to}: ${emailed.ok ? 'sent' : `failed (${emailed.detail})`}` : ''}`)
+  // Their Google Profiles board keeps it too, so nobody sends the same page again. The text is out either way.
+  if (google && (ok || emailed?.ok)) await recordGoogleStepSent(clientId, { kind: google.kind, to: `+1${to}`, ok, by: o.by }).catch((err) => console.error(`[site-update] recording ${business}'s Google step:`, err))
+  console.log(`[site-update] ${o.by} texted ${business}'s site update to +1${to}: ${ok ? 'sent' : `failed (${detail})`}${google ? ` (with the Google step: ${google.kind})` : ''}${packet ? ' (with the Delivery Packet)' : ''}${login ? ` (with a login for ${login.email})` : ''}${emailed ? `; email to ${emailed.to}: ${emailed.ok ? 'sent' : `failed (${emailed.detail})`}` : ''}`)
   if (!ok) return { ok: false, reason: `The text didn’t go out: ${detail}${emailed?.ok ? ` The email did go to ${emailed.to}.` : ''}` }
-  return { ok: true, to: prettyPhone(to), login: login?.email ?? null, packet: !!packet, emailed: emailed?.ok ? emailed.to : null, emailError: emailed && !emailed.ok ? emailed.detail : null }
+  return { ok: true, to: prettyPhone(to), login: login?.email ?? null, packet: !!packet, google: google?.kind ?? null, emailed: emailed?.ok ? emailed.to : null, emailError: emailed && !emailed.ok ? emailed.detail : null }
 }

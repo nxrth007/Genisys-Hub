@@ -743,3 +743,42 @@ test('our own numbers and toll-free lines are never taken for the owner’s cell
   assert.equal(row.owner.phone, '(603) 555-0177')
   assert.equal(row.owner.email, 'owner@acme.com')
 })
+
+test('a site update that carried their page: the board and the Office stop offering it, with no reminders after it', async () => {
+  const h = hub(db)
+  addClient(db, 'a')
+  db.settings.set('gbp.send.a', JSON.stringify({ status: 'ask', at: '2026-12-01T15:00:00Z', by: null, detail: null }))
+  assert.equal((await h.gbpOfficeItems(DAY)).length, 1)
+  assert.deepEqual([(await h.siteUpdateGoogleStep('a', { sentBefore: false })).kind, h.searches.length], ['setup', 0])
+  await h.recordGoogleStepSent('a', { kind: 'setup', to: '+16035550142', ok: true, by: 'Alex' })
+  const s = state(db, 'a')
+  assert.equal(s.status, 'verifying')
+  assert.ok(s.sentAt)
+  assert.equal(s.remind, false)
+  assert.match(s.history.at(-1).what, /^Site update: setup page/)
+  assert.equal((await h.gbpOfficeItems(DAY)).length, 0)
+  assert.match((await h.queueSetupSends(['a'], 'alex@x')).left[0].why, /already went out/)
+
+  // Asked to put the site on the profile they have: only noted, their status is untouched.
+  addClient(db, 'has', { status: null, answer: 'Yes' })
+  assert.equal((await h.siteUpdateGoogleStep('has', { sentBefore: false })).kind, 'link')
+  await h.recordGoogleStepSent('has', { kind: 'link', to: '+16035550142', ok: true, by: 'Alex' })
+  assert.equal(state(db, 'has').status, null)
+  assert.equal(state(db, 'has').sentAt, undefined)
+  assert.match(state(db, 'has').history.at(-1).what, /put the new site on their Google profile/)
+
+  // Finished: nothing left to ask, and recording never undoes it.
+  addClient(db, 'done', { status: 'created', state: { clientDoneAt: '2026-12-10T15:00:00Z' } })
+  assert.equal((await h.siteUpdateGoogleStep('done', { sentBefore: false })).kind, null)
+  await h.recordGoogleStepSent('done', { kind: 'setup', to: '+16035550142', ok: true, by: 'Alex' })
+  assert.equal(state(db, 'done').status, 'created')
+})
+
+test('the Google step is settled on a recent look at Maps, only when it’s about to go', async () => {
+  const h = hub(db, { places: [] })
+  addClient(db, 'old', { lookup: { ...checked, at: '2026-10-01T00:00:00Z' } })
+  await h.siteUpdateGoogleStep('old', { sentBefore: false })
+  assert.equal(h.searches.length, 0, 'opening the folder searches nothing')
+  await h.siteUpdateGoogleStep('old', { sentBefore: false, fresh: true })
+  assert.ok(h.searches.length > 0)
+})

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Loader2, MessageSquareShare, X } from 'lucide-react'
 import { packetLines } from '@/lib/delivery-packet/plan'
-import { checkBody, checkEmailTo, prettyPhone, SITE_UPDATE_BODY_MAX, SITE_UPDATE_EMAIL_FROM, siteUpdateBody, siteUpdateLoginLines, type SiteUpdateSent, type SiteUpdateView } from '@/lib/hl/site-update-plan'
+import { checkBody, checkEmailTo, googleStepLines, prettyPhone, SITE_UPDATE_EMAIL_FROM, siteUpdateBody, siteUpdateBodyMax, siteUpdateLoginLines, type GoogleStepKind, type SiteUpdateSent, type SiteUpdateView } from '@/lib/hl/site-update-plan'
 import { postAction } from './confirm-dialog'
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
@@ -12,17 +12,24 @@ const when = (iso: string) => new Date(iso).toLocaleString('en-US', { month: 'sh
 /** " and owner@example.com" when the email copy went; a note when it was asked for and didn't. */
 const emailNote = (e: SiteUpdateSent['email']) => (!e ? '' : e.ok ? ` and ${e.to}` : ` (the email to ${e.to} didn’t go: ${e.detail ?? 'failed'})`)
 
-/** ", with the packet and a login" for a send's line; blank when neither went. */
-const extras = (packet: boolean, login: string | null, o: { named?: boolean } = {}) => {
-  const parts = [packet && (o.named ? 'the Delivery Packet' : 'the packet'), login && (o.named ? `a login for ${login}` : 'a login')].filter(Boolean)
-  return parts.length ? `, with ${parts.join(' and ')}` : ''
+/** ", with the Google step, the packet and a login" for a send's line; blank when none went. */
+const extras = (google: boolean, packet: boolean, login: string | null, o: { named?: boolean } = {}) => {
+  const parts = [google && 'the Google step', packet && (o.named ? 'the Delivery Packet' : 'the packet'), login && (o.named ? `a login for ${login}` : 'a login')].filter(Boolean)
+  return parts.length ? `, with ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0]}` : ''
+}
+
+/** What ticking the Google step sends. */
+const GOOGLE_STEP: Record<GoogleStepKind, string> = {
+  setup: 'Their setup page: every answer written, the video, and how to verify.',
+  claim: 'Their setup page: how to claim the listing, every answer written, and the video.',
+  link: 'The steps, in the Google Maps app.',
 }
 
 /**
  * "Send Site Update" (Alex, 2026-11-25), at the right end of the folder's Site/Repo/Stripe strip
  * once the site is live on their own domain: a text to the owner from Lead Genisys's GHL
- * sub-account with the first draft's link, their Delivery Packet PDF (2026-12-10) and their
- * Genisys OS login. Nothing is sent without the press in the preview; the last send shows under
+ * sub-account with the first draft's link, what they still have to do on Google (2026-12-29), their
+ * Delivery Packet PDF (2026-12-10) and their Genisys OS login. Nothing is sent without the press in the preview; the last send shows under
  * the button.
  */
 export function SiteUpdateButton({ clientId }: { clientId: string }) {
@@ -54,7 +61,7 @@ export function SiteUpdateButton({ clientId }: { clientId: string }) {
         <p className="text-[11.5px] text-foreground/90">{msg}</p>
       ) : last ? (
         <p className="max-w-[320px] text-right text-[11.5px] text-muted-foreground">
-          {last.ok ? `Sent ${when(last.at)} to ${prettyPhone(last.to)}${emailNote(last.email)} by ${last.by}${extras(!!last.packet, last.login)}` : `Didn’t go out ${when(last.at)}: ${last.detail ?? 'failed'}`}
+          {last.ok ? `Sent ${when(last.at)} to ${prettyPhone(last.to)}${emailNote(last.email)} by ${last.by}${extras(!!last.google, !!last.packet, last.login)}` : `Didn’t go out ${when(last.at)}: ${last.detail ?? 'failed'}`}
         </p>
       ) : null}
       {open && (
@@ -75,7 +82,7 @@ export function SiteUpdateButton({ clientId }: { clientId: string }) {
 
 /**
  * Who to, the message (Alex's words to start with, and his to change: "let me edit that text message",
- * 2026-11-28), and whether the Delivery Packet and their login go after it; then the press. The lines
+ * 2026-11-28), and whether the Google step, the Delivery Packet and their login go after it; then the press. The lines
  * added after the message aren't editable: their links are made only when the text goes.
  */
 function SendDialog({ clientId, view, onClose, onSent }: { clientId: string; view: SiteUpdateView; onClose: () => void; onSent: (msg: string) => void }) {
@@ -83,14 +90,17 @@ function SendDialog({ clientId, view, onClose, onSent }: { clientId: string; vie
   const [email, setEmail] = useState(view.email ?? '')
   const [withLogin, setWithLogin] = useState(view.canLogin && !!view.email)
   const [withPacket, setWithPacket] = useState(true)
+  const [withGoogle, setWithGoogle] = useState(view.google.on)
   const [withEmail, setWithEmail] = useState(!!view.email)
   const usual = siteUpdateBody({ firstName: view.firstName, siteUrl: view.siteUrl ?? '' })
   const [body, setBody] = useState(usual)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const hasLogin = view.logins.includes(email.trim().toLowerCase())
-  const checked = checkBody(body)
-  const tooLong = body.trim().length > SITE_UPDATE_BODY_MAX
+  const step = withGoogle ? view.google.kind : null
+  const max = siteUpdateBodyMax(!!step)
+  const checked = checkBody(body, !!step)
+  const tooLong = body.trim().length > max
   const emailCheck = withEmail ? checkEmailTo(email) : null
   const emailError = emailCheck && 'error' in emailCheck && email.trim() ? emailCheck.error : null
 
@@ -102,6 +112,7 @@ function SendDialog({ clientId, view, onClose, onSent }: { clientId: string; vie
 
   // The links here are stand-ins: the real ones are made only when it's sent.
   const added = [
+    step ? googleStepLines(step, { link: '(the link to their Google setup page)', siteUrl: view.siteUrl ?? '' }) : null,
     withPacket ? packetLines('(the link to their packet)') : null,
     withLogin ? siteUpdateLoginLines({ link: '(their link to choose a password)', email: email.trim() || 'their email', signInUrl: view.signInUrl }) : null,
   ]
@@ -112,11 +123,11 @@ function SendDialog({ clientId, view, onClose, onSent }: { clientId: string; vie
   async function send() {
     setBusy(true)
     setError(null)
-    const r = await postAction(`/api/clients/${clientId}/site-update`, { to, email: email.trim() || null, includeLogin: withLogin, includePacket: withPacket, emailToo: withEmail, message: body })
+    const r = await postAction(`/api/clients/${clientId}/site-update`, { to, email: email.trim() || null, includeLogin: withLogin, includePacket: withPacket, includeGoogle: !!step, emailToo: withEmail, message: body })
     setBusy(false)
     if (!r.ok) return setError(r.reason)
     const emailed = r.data.emailed ? { to: String(r.data.emailed), ok: true, detail: null } : r.data.emailError ? { to: email.trim(), ok: false, detail: String(r.data.emailError) } : undefined
-    onSent(`Sent to ${String(r.data.to ?? to)}${emailNote(emailed)}${extras(r.data.packet === true, r.data.login ? String(r.data.login) : null, { named: true })}.`)
+    onSent(`Sent to ${String(r.data.to ?? to)}${emailNote(emailed)}${extras(!!r.data.google, r.data.packet === true, r.data.login ? String(r.data.login) : null, { named: true })}.`)
   }
 
   return (
@@ -157,6 +168,16 @@ function SendDialog({ clientId, view, onClose, onSent }: { clientId: string; vie
             <input type="checkbox" checked={withEmail} onChange={(e) => setWithEmail(e.target.checked)} className="mt-0.5" />
             <span>Email it to them too (the same message, with the same links)</span>
           </label>
+          <label className="flex items-start gap-2">
+            <input type="checkbox" checked={!!step} disabled={!view.google.kind} onChange={(e) => setWithGoogle(e.target.checked)} className="mt-0.5" />
+            <span>
+              Tell them what to do on Google
+              <span className="block text-[12px] text-muted-foreground">
+                {view.google.why}
+                {view.google.kind && ` ${GOOGLE_STEP[view.google.kind]}`}
+              </span>
+            </span>
+          </label>
           <div className="flex items-start gap-2">
             <input id="site-update-packet" type="checkbox" checked={withPacket} onChange={(e) => setWithPacket(e.target.checked)} className="mt-0.5" />
             <span>
@@ -187,7 +208,7 @@ function SendDialog({ clientId, view, onClose, onSent }: { clientId: string; vie
                   </button>
                 )}
                 <span className={tooLong ? 'text-red-500' : undefined}>
-                  {body.trim().length.toLocaleString('en-US')}/{SITE_UPDATE_BODY_MAX.toLocaleString('en-US')}
+                  {body.trim().length.toLocaleString('en-US')}/{max.toLocaleString('en-US')}
                 </span>
               </span>
             </span>

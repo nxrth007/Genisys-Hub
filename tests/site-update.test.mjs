@@ -120,7 +120,7 @@ test('the send log reads back what it can, and nothing from a bad row', () => {
 // ---- the press, against stand-ins ----
 
 function handler(o = {}) {
-  const calls = { sms: [], invites: [], staff: [], packets: [], emails: [] }
+  const calls = { sms: [], invites: [], staff: [], packets: [], emails: [], google: [], recorded: [] }
   const settings = new Map(o.settings ?? [])
   const client = {
     id: 'cli1',
@@ -158,6 +158,19 @@ function handler(o = {}) {
         calls.emails.push(params)
         if (o.emailFails) throw new Error(o.emailFails)
         return { id: 'e1' }
+      },
+    },
+    '@/lib/gbp-setup': {
+      siteUpdateGoogleStep: async (id, x) => {
+        calls.google.push({ id, ...x })
+        if (o.googleFails) throw new Error(o.googleFails)
+        const s = o.google ?? { kind: null, on: false, why: 'none' }
+        return { ...s, on: s.on && !x.sentBefore }
+      },
+      publicSetupLink: async () => 'https://hub.example/gbp-setup/tokentokentokentoken',
+      recordGoogleStepSent: async (id, x) => {
+        calls.recorded.push({ id, ...x })
+        if (o.recordFails) throw new Error(o.recordFails)
       },
     },
     '@/lib/team-sms': { TEAM_ALERT_PHONES: [{ name: 'Alex', phone: '+16035550199' }] },
@@ -207,7 +220,7 @@ test('the view: ready and who it goes to (no waiting for daytime: Alex, 2026-11-
 test('the press texts the owner from Lead Genisys’s line, with a fresh login link, and keeps the send', async () => {
   const h = handler()
   const r = await h.mod.sendSiteUpdate('cli1', { to: '(719) 974-4712', email: 'Chris@Example.com', includeLogin: true, by: 'Alex' }, DAY)
-  assert.deepEqual(r, { ok: true, to: '(719) 974-4712', login: 'chris@example.com', packet: false, emailed: null, emailError: null })
+  assert.deepEqual(r, { ok: true, to: '(719) 974-4712', login: 'chris@example.com', packet: false, google: null, emailed: null, emailError: null })
   assert.equal(h.calls.sms.length, 1)
   assert.equal(h.calls.sms[0].vault, 'GHL Genisys Token')
   assert.equal(h.calls.sms[0].phone, '+17199744712')
@@ -320,7 +333,7 @@ test('the packet’s link goes after the message and before the login, and the l
 test('the press makes the packet first and texts its link; a packet that can’t be made sends nothing', async () => {
   const h = handler()
   const r = await h.mod.sendSiteUpdate('cli1', { to: '7199744712', email: 'chris@example.com', includeLogin: true, includePacket: true, by: 'Alex' }, DAY)
-  assert.deepEqual(r, { ok: true, to: '(719) 974-4712', login: 'chris@example.com', packet: true, emailed: null, emailError: null })
+  assert.deepEqual(r, { ok: true, to: '(719) 974-4712', login: 'chris@example.com', packet: true, google: null, emailed: null, emailError: null })
   assert.deepEqual(h.calls.packets, [{ clientId: 'cli1', by: 'Alex', loginSending: true, invitesBefore: 0 }], 'made before the login, knowing a login goes with it')
   const sent = h.calls.sms[0].message
   assert.ok(sent.includes("\n\nYour Delivery Packet, a plain-English PDF of everything we've built for you:\nhttps://hub.example/packet/abcdefghijklmnopqrstuv\n\nYour Genisys OS login"))
@@ -395,4 +408,103 @@ test('a bad or Genisys address is refused before anything goes; a failed email l
   const b = await both.mod.sendSiteUpdate('cli1', { to: '7199744712', email: 'chris@example.com', includeLogin: false, emailToo: true, by: 'Alex' }, DAY)
   assert.equal(b.ok, false)
   assert.match(b.reason, /The email did go to chris@example\.com/)
+})
+
+// ---- the Google step (Alex, 2026-12-29: "why don't we add to that site update text telling them what to do") ----
+
+const SITE = 'https://acmeroof.org'
+const PLAIN_SMS = /^[A-Za-z0-9 \n@$!"#%&'()*+,\-./:;<=>?_]*$/
+/** A Maps look, with one listing that's theirs (same phone, same name) when `website` is given (null: it shows none). */
+const maps = (website) => ({ at: '2026-12-28T00:00:00Z', query: 'q', error: null, v: 2, candidates: website === undefined ? [] : [{ placeId: 'p1', name: 'Acme Roofing', address: '', phone: '(603) 555-0142', website, mapsUrl: 'https://maps.google.com/?cid=1', status: 'OPERATIONAL', related: true, matches: ['same phone', 'same name'] }] })
+const facts = (o = {}) => ({ siteUrl: SITE, says: 'no', status: 'needed', finished: false, lookup: maps(), content: null, sentBefore: false, ...o })
+
+test('which Google step: set up, claim, or put the site on the profile they have; none once it’s done', () => {
+  const step = (o) => {
+    const { kind, on } = plan.googleStep(facts(o))
+    return [kind, on]
+  }
+  assert.deepEqual(step(), ['setup', true], 'no profile, nothing on Maps')
+  assert.deepEqual(step({ lookup: null }), ['setup', true], 'Maps not looked at yet: the page asks them')
+  assert.deepEqual(step({ lookup: maps(null) }), ['claim', true], 'Google made one they never claimed')
+  assert.deepEqual(step({ status: 'verifying' }), ['setup', true], 'they had the page and haven’t done it')
+  assert.deepEqual(step({ says: 'yes', status: 'has_profile', lookup: maps(null) }), ['link', true], 'a profile with no website')
+  assert.deepEqual(step({ says: 'yes', status: 'has_profile' }), ['link', true], 'they say they have one; Maps can’t find it')
+  assert.deepEqual(step({ says: 'yes', status: 'has_profile', lookup: maps('https://facebook.com/acme') }), ['link', true], 'a Facebook page isn’t a website')
+  // Their own site is on it: ours to raise, never on by itself, and it says which.
+  assert.deepEqual(step({ says: 'yes', status: 'has_profile', lookup: maps('https://www.acmeroofing.com/') }), ['link', false])
+  assert.match(plan.googleStep(facts({ says: 'yes', status: 'has_profile', lookup: maps('https://www.acmeroofing.com/') })).why, /links to acmeroofing\.com/)
+  assert.deepEqual(step({ says: null, status: null, lookup: maps('https://www.acmeroofing.com/') }), ['link', false], 'the form doesn’t say, but someone runs that profile')
+  // A person's "needs one" on the board outranks the form's Yes.
+  assert.deepEqual(step({ says: 'yes', status: 'needed' }), ['setup', true])
+  // Nothing left to ask.
+  assert.deepEqual(step({ says: 'yes', status: 'has_profile', lookup: maps('https://www.acmeroof.org') }), [null, false], 'it already shows our site')
+  for (const o of [{ finished: true }, { status: 'created' }, { status: 'verified' }]) assert.deepEqual(step(o), [null, false])
+  assert.deepEqual(step({ content: '“No” isn’t a business name. Fix it on their board first.' }), [null, false])
+  // Told once: still there to tick, not on by itself again.
+  assert.deepEqual(step({ sentBefore: true }), ['setup', false])
+})
+
+test('the Google lines: plain characters, right after the message, and the longest text still fits in one', () => {
+  const link = 'https://genisys-hub.onrender.com/gbp-setup/abcdefghijklmnopqrstuvwx'
+  for (const kind of ['setup', 'claim', 'link']) {
+    const lines = plan.googleStepLines(kind, { link, siteUrl: SITE })
+    assert.match(lines, PLAIN_SMS, kind)
+    assert.equal(lines.includes(link), kind !== 'link', kind)
+    assert.equal(lines.includes(SITE), kind === 'link', kind)
+    const login = { link: 'https://genisys-hub.onrender.com/login/password?u=cmj0a1b2c3d4e5f6g7h8i9j0k&t=' + 'T'.repeat(43), email: 'christopher.woodworth.longname@a1mconstruction-and-roofing.example', signInUrl: 'https://genisys-hub.onrender.com/login' }
+    const longSite = plan.googleStepLines(kind, { link, siteUrl: 'https://a-very-long-contractor-business-name-and-sons.org' })
+    const t = plan.siteUpdateText({ firstName: 'Chris', siteUrl: SITE, login, body: 'x'.repeat(plan.siteUpdateBodyMax(true)), google: longSite, packet: 'https://genisys-hub.onrender.com/packet/abcdefghijklmnopqrstuv' })
+    assert.ok(t.length <= 1600, `${kind}: ${t.length} characters`)
+  }
+  assert.ok('body' in plan.checkBody(plan.siteUpdateBody({ firstName: 'Christopher', siteUrl: 'https://a-very-long-contractor-business-name-and-sons.org' }), true), 'the usual message fits beside it')
+  assert.match(plan.checkBody('x'.repeat(701), true).error, /under 700 characters.*untick the Google step/)
+  const t = plan.siteUpdateText({ firstName: 'Chris', siteUrl: SITE, login: null, body: 'Hey Chris.', google: 'GOOGLE', packet: 'PACKET' })
+  assert.ok(t.startsWith('Hey Chris.\n\nGOOGLE\n\nYour Delivery Packet'))
+})
+
+const SETUP = { kind: 'setup', on: true, why: 'x' }
+
+test('the usual message carries the Google step on its own, once; a message someone wrote only when ticked', async () => {
+  const send = (h, o = {}) => h.mod.sendSiteUpdate('cli1', { to: '7199744712', email: null, includeLogin: false, by: 'Alex', ...o }, DAY)
+  const h = handler({ google: SETUP })
+  assert.equal((await h.mod.siteUpdateView('cli1')).google.on, true)
+  assert.equal((await send(h)).google, 'setup')
+  const text = h.calls.sms[0].message
+  assert.ok(text.includes('Thanks!\n\nOne more thing'))
+  assert.ok(text.endsWith('https://hub.example/gbp-setup/tokentokentokentoken'))
+  assert.equal(JSON.parse(h.settings.get('hl.siteUpdate:cli1'))[0].google, 'setup')
+  assert.deepEqual(h.calls.recorded, [{ id: 'cli1', kind: 'setup', to: '+17199744712', ok: true, by: 'Alex' }])
+  // The next one doesn't repeat it, unless someone ticks it.
+  assert.equal((await h.mod.siteUpdateView('cli1')).google.on, false)
+  assert.equal((await send(h)).google, null)
+  assert.ok(!h.calls.sms[1].message.includes('One more thing'))
+  assert.equal((await send(h, { includeGoogle: true })).google, 'setup')
+
+  const mine = handler({ google: SETUP })
+  await send(mine, { message: 'Hey Chris. Quick one about your photos.' })
+  assert.equal(mine.calls.sms[0].message, 'Hey Chris. Quick one about your photos.')
+  assert.equal(mine.calls.recorded.length, 0)
+  const off = handler({ google: SETUP })
+  assert.equal((await send(off, { includeGoogle: false })).google, null, 'unticked')
+  const link = handler({ google: { kind: 'link', on: true, why: 'x' } })
+  await send(link)
+  assert.ok(link.calls.sms[0].message.includes('make https://a1mconstruction.org your website'))
+  assert.ok(!link.calls.sms[0].message.includes('gbp-setup'))
+})
+
+test('a Google step that can’t be made sends nothing; one that failed isn’t recorded as sent, and the button never goes away over it', async () => {
+  const send = (h, o = {}) => h.mod.sendSiteUpdate('cli1', { to: '7199744712', email: 'chris@example.com', includeLogin: true, includePacket: true, by: 'Alex', ...o }, DAY)
+  const broken = handler({ googleFails: 'the database is busy' })
+  const v = await broken.mod.siteUpdateView('cli1')
+  assert.equal(v.ready, true)
+  assert.equal(v.google.kind, null)
+  const r = await send(broken)
+  assert.match(r.reason, /Google step couldn’t be made.*nothing was sent/)
+  assert.equal(broken.calls.sms.length + broken.calls.packets.length + broken.calls.invites.length, 0)
+  assert.equal((await send(broken, { includeGoogle: false })).ok, true, 'and it goes without')
+  const failed = handler({ google: SETUP, smsFails: 'GHL API error 400: no' })
+  await send(failed)
+  assert.equal(failed.calls.recorded.length, 0)
+  // Not recorded on the board: the text still went, and says so.
+  assert.equal((await send(handler({ google: SETUP, recordFails: 'busy' }))).ok, true)
 })

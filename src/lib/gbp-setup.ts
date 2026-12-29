@@ -5,6 +5,7 @@ import { setClientCustomValue } from '@/lib/ghl-automation-values'
 import { bestIntake } from '@/lib/automation-copy'
 import { readProfile, setHlGoogleProfile, setHlReviewLink } from '@/lib/hl/accounts'
 import { emailList, phoneList } from '@/lib/hl/phone'
+import { googleStep, type GoogleStep, type GoogleStepKind } from '@/lib/hl/site-update-plan'
 import { hubAlert, hubLink } from '@/lib/hub-alerts'
 import { PLACES_KEY_ENTRY, placesApiKey } from '@/lib/places-key'
 import { markTeamEdits, readMeta } from '@/lib/seo/client-facts'
@@ -1238,6 +1239,47 @@ export async function sendNowOrQueue(id: string, by: string | null): Promise<{ o
     await moveSend(id, claim, { ...claim.open, status: 'failed', at: now(), detail: `${message(err)} ${MAYBE}` }).catch(() => false)
     throw err
   }
+}
+
+/**
+ * The Google step a client's site update can carry (src/lib/hl/site-update-plan.ts decides). `fresh`: Maps is
+ * searched again first when the last look is old, as it is before a setup page goes out.
+ */
+export async function siteUpdateGoogleStep(id: string, o: { sentBefore: boolean; fresh?: boolean }): Promise<GoogleStep> {
+  let board = await gbpBoard(id)
+  if (!board) throw new Error('client not found')
+  const { lookup } = board.state
+  if (o.fresh && (listingVerdict(lookup).kind === 'unchecked' || Date.now() - Date.parse(lookup!.at) > STALE_LOOKUP_MS)) {
+    await lookupExistingListing(id).catch(() => null)
+    board = (await gbpBoard(id)) ?? board
+  }
+  return googleStep({
+    siteUrl: board.client.siteUrl,
+    says: board.intake.says,
+    status: board.effectiveStatus,
+    finished: !!board.state.clientDoneAt,
+    lookup: board.state.lookup,
+    content: sendView(board).check.content,
+    sentBefore: o.sentBefore,
+  })
+}
+
+/**
+ * A site update carried the Google step. Their setup page counts as sent, so Google Profiles and the Office
+ * stop offering to send it; the reminders that follow a page sent from there aren't turned on, since the
+ * person sending a site update didn't ask for them.
+ */
+export async function recordGoogleStepSent(id: string, o: { kind: GoogleStepKind; to: string; ok: boolean; by: string | null }): Promise<void> {
+  await change(id, (s) => {
+    if (o.kind !== 'link') {
+      s.texts.push({ at: now(), kind: 'checklist', to: o.to, ok: o.ok, detail: 'with their site update' })
+      s.sentAt = now()
+      s.skippedAt = null
+      if (s.status !== 'verified' && !s.clientDoneAt) s.status = 'verifying'
+    }
+    const what = o.kind === 'link' ? 'asked them to put the new site on their Google profile' : `setup page (${o.kind === 'claim' ? 'claim their listing' : 'new profile'})`
+    s.history.push({ at: now(), by: o.by, what: `Site update: ${what}, text to ${o.to}${o.ok ? '' : ' failed, emailed instead'}` })
+  })
 }
 
 export type PublicSetup = {

@@ -9,11 +9,12 @@ import { sendSiteUpdate, siteUpdateView } from '@/lib/hl/site-update'
  * GET — whether the button applies (the site is live on their own domain), who the text would go
  * to, and the last send. Nothing is sent.
  *
- * POST { to, email, includeLogin, includePacket?, emailToo?, message? } — staff: text the owner now from Lead
+ * POST { to, email, includeLogin, includePacket?, includeGoogle?, emailToo?, message? } — staff: text the owner now from Lead
  * Genisys's GHL sub-account: `message` as written in the dialog (the usual one when left out), then
  * the link to their Delivery Packet PDF when includePacket (src/lib/delivery-packet), then a link to
  * choose their Genisys OS password when includeLogin; with emailToo, the same words emailed to `email`
- * from alex@leadgenisys.com (2026-12-14). Checked again first.
+ * from alex@leadgenisys.com (2026-12-14). includeGoogle adds what they still have to do on Google (set up,
+ * claim, or link their profile); left out, it goes with the usual message when it's on for them. Checked again first.
  */
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -31,9 +32,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const denied = await requireStaff()
   if (denied) return denied
   const { id } = await params
-  const body = (await req.json().catch(() => null)) as { to?: unknown; email?: unknown; includeLogin?: unknown; includePacket?: unknown; emailToo?: unknown; message?: unknown } | null
+  const body = (await req.json().catch(() => null)) as { to?: unknown; email?: unknown; includeLogin?: unknown; includePacket?: unknown; includeGoogle?: unknown; emailToo?: unknown; message?: unknown } | null
   if (typeof body?.to !== 'string') {
-    return NextResponse.json({ error: 'send { "to": "(555) 123-4567", "email": "owner@example.com", "includeLogin": true, "includePacket": true, "emailToo": true, "message": "Hey Chris…" }' }, { status: 400 })
+    return NextResponse.json({ error: 'send { "to": "(555) 123-4567", "email": "owner@example.com", "includeLogin": true, "includePacket": true, "includeGoogle": true, "emailToo": true, "message": "Hey Chris…" }' }, { status: 400 })
   }
   const session = await auth()
   try {
@@ -42,6 +43,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       email: typeof body.email === 'string' ? body.email : null,
       includeLogin: body.includeLogin === true,
       includePacket: body.includePacket === true,
+      ...(typeof body.includeGoogle === 'boolean' ? { includeGoogle: body.includeGoogle } : {}),
       emailToo: body.emailToo === true,
       by: session?.user?.name || session?.user?.email || 'staff',
       message: typeof body.message === 'string' ? body.message : null,
