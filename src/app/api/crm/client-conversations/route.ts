@@ -1,211 +1,82 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { prisma } from '@/lib/prisma'
-import { getConversations } from '@/lib/ghl'
+import { loadClientIdentities, syncClientBilling } from '@/lib/client-billing'
+import { allGenisysThreads, knownContactIds, lookUpMissing } from '@/lib/client-conversations'
+import { groupThreads, type BillingStatus } from '@/lib/client-messages-plan'
 
 /**
  * GET /api/crm/client-conversations
  *
- * Powers the /crm/clients page. Pulls conversations from the agency's
- * Genisys GHL sub-account (the same one that sends SMS reminders, the
- * morning brief, and Client Alerts) and matches each one against the
- * registered Client records on (contactPhone, contactEmail, contactName).
+ * Powers /crm/clients: one row per client on the roster (not archived), with
+ * every one of their threads on the Genisys GHL sub-account, newest first,
+ * and their Whop billing status (Client.billingStatus, src/lib/client-billing.ts).
  *
- * What it returns: conversations whose contact corresponds to one of
- * Alex's registered clients, sorted newest-message-first. Reminder
- * threads (customer SMS conversations) are intentionally excluded —
- * those live on /crm/messages and /crm's "Reminder line" filter.
+ * Every thread on the sub-account is read, not just the newest 100
+ * (src/lib/client-conversations.ts), then matched to clients on phone, email,
+ * name, or a GHL contact found by searching the client's phone and email.
+ * Clients with no thread come back too (threads: []), so nobody silently
+ * drops out. Reminder threads (customer SMS) are left out; they live on
+ * /crm/messages.
  *
- * Query: ?limit=50 (raw GHL fetch ceiling — final list is whatever
- * subset matches).
+ * ?refresh=1 rereads every thread from GHL instead of the kept copy.
  */
-const VAULT_ENTRY_NAME = 'GHL Genisys Token'
-
 export async function GET(req: NextRequest) {
   const session = await auth()
   if (!session?.user?.id) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   }
+  const force = req.nextUrl.searchParams.get('refresh') === '1'
 
-  // Default to 100 (GHL's per-page ceiling — anything higher comes
-  // back as a 422 "limit must not be greater than 100"). Was 50,
-  // but Alex flagged Spring Solar's last message lived past the
-  // first 50, so doubling the window gets older-but-still-active
-  // client threads inside the net.
-  const limit = Math.min(
-    100,
-    Math.max(1, Number(req.nextUrl.searchParams.get('limit') || '100')),
-  )
+  const [clients, reminderConvoIds] = await Promise.all([loadClientIdentities(), collectReminderConversationIds()])
 
-  // Pull every active client + the reminder-conversation IDs in
-  // parallel. The reminder set is what we'll exclude — so admin
-  // doesn't see customer-reminder SMS threads in this view (those
-  // are already first-class on /crm/messages).
-  const [clients, reminderConvoIds] = await Promise.all([
-    prisma.client.findMany({
-      where: { active: true },
-      select: {
-        id: true,
-        name: true,
-        state: true,
-        color: true,
-        contactName: true,
-        contactEmail: true,
-        contactPhone: true,
-      },
-    }),
-    collectReminderConversationIds(),
-  ])
-
-  // Build lookup maps so the per-conversation match check is O(1).
-  // Phone is normalized to digit-only (strip + and country code) so
-  // "+1 603-803-4828" / "(603) 803-4828" / "16038034828" all collide
-  // on the same key.
-  const byPhone = new Map<string, Client>()
-  const byEmail = new Map<string, Client>()
-  const byName = new Map<string, Client>()
-  type Client = (typeof clients)[number]
-
-  function digitsOnly(raw: string | null | undefined): string | null {
-    if (!raw) return null
-    const d = String(raw).replace(/\D/g, '')
-    if (d.length < 10) return null
-    // Drop a leading "1" so US country code matches both shapes.
-    return d.length === 11 && d.startsWith('1') ? d.slice(1) : d
-  }
-  for (const c of clients) {
-    const p = digitsOnly(c.contactPhone)
-    if (p) byPhone.set(p, c)
-    const e = c.contactEmail?.trim().toLowerCase()
-    if (e) byEmail.set(e, c)
-    const n = c.contactName?.trim().toLowerCase()
-    if (n) byName.set(n, c)
-  }
-
-  let raw: unknown
+  let scan: Awaited<ReturnType<typeof allGenisysThreads>>
   try {
-    raw = await getConversations(VAULT_ENTRY_NAME, { limit })
+    scan = await allGenisysThreads({ force })
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : 'Failed to fetch GHL conversations'
+    const message = err instanceof Error ? err.message : 'Failed to fetch GHL conversations'
     return NextResponse.json({ error: message }, { status: 502 })
   }
 
-  const conversations =
-    ((raw as { conversations?: Record<string, unknown>[] }).conversations ?? [])
+  const all = [...scan.threads.values()]
+  const threads = all.filter((t) => !reminderConvoIds.has(t.id))
+  const grouped = groupThreads(clients, threads, knownContactIds())
 
-  type Matched = {
-    id: string
-    contactId: string | null
-    contactName: string | null
-    contactPhone: string | null
-    contactEmail: string | null
-    lastMessageBody: string | null
-    lastMessageDate: string | null
-    lastMessageType: string | null
-    unreadCount: number
-    /** Which registered client this conversation matched. */
-    client: {
-      id: string
-      name: string
-      state: string | null
-      color: string
+  // Clients still without a thread: search GHL's contacts for them in the
+  // background, so the next load can match a thread under another name.
+  const missing = clients.filter((c) => !grouped.has(c.id))
+  if (missing.length) void lookUpMissing(missing).catch(() => {})
+
+  const rows = clients.map((c) => {
+    const list = grouped.get(c.id) ?? []
+    return {
+      client: { id: c.id, name: c.name, state: c.state, color: c.color, contactName: c.contactName },
+      billingStatus: (c.billingStatus as BillingStatus | null) ?? null,
+      threads: list.map((t) => ({ ...t, lastMessageDate: t.lastMessageAt ? new Date(t.lastMessageAt).toISOString() : null })),
     }
-    /** Why we matched — useful when admin wonders "why is this
-     *  thread tagged as Brokers Unlimited?" */
-    matchedOn: 'phone' | 'email' | 'name'
-  }
-
-  const matched: Matched[] = []
-  for (const c of conversations) {
-    const id = typeof c.id === 'string' ? c.id : null
-    if (!id) continue
-    // Skip reminder-system threads — they belong on /crm/messages.
-    if (reminderConvoIds.has(id)) continue
-
-    // GHL's conversation list includes both `phone` (raw) and
-    // sometimes a structured `contact` field. Normalize defensively.
-    const rawPhone =
-      (typeof c.phone === 'string' && c.phone) ||
-      (typeof c.contactPhone === 'string' && c.contactPhone) ||
-      null
-    const rawEmail =
-      (typeof c.email === 'string' && c.email) ||
-      (typeof c.contactEmail === 'string' && c.contactEmail) ||
-      null
-    const rawName =
-      (typeof c.fullName === 'string' && c.fullName) ||
-      (typeof c.contactName === 'string' && c.contactName) ||
-      null
-
-    let hit: Client | null = null
-    let matchedOn: Matched['matchedOn'] | null = null
-
-    const pDigits = digitsOnly(rawPhone)
-    if (pDigits && byPhone.has(pDigits)) {
-      hit = byPhone.get(pDigits)!
-      matchedOn = 'phone'
-    }
-    if (!hit && rawEmail) {
-      const e = rawEmail.trim().toLowerCase()
-      if (byEmail.has(e)) {
-        hit = byEmail.get(e)!
-        matchedOn = 'email'
-      }
-    }
-    if (!hit && rawName) {
-      const n = rawName.trim().toLowerCase()
-      if (byName.has(n)) {
-        hit = byName.get(n)!
-        matchedOn = 'name'
-      }
-    }
-    if (!hit || !matchedOn) continue
-
-    matched.push({
-      id,
-      contactId: typeof c.contactId === 'string' ? c.contactId : null,
-      contactName: rawName,
-      contactPhone: rawPhone,
-      contactEmail: rawEmail,
-      lastMessageBody:
-        typeof c.lastMessageBody === 'string' ? c.lastMessageBody : null,
-      lastMessageDate:
-        typeof c.lastMessageDate === 'string' ? c.lastMessageDate : null,
-      lastMessageType:
-        typeof c.lastMessageType === 'string' ? c.lastMessageType : null,
-      unreadCount: typeof c.unreadCount === 'number' ? c.unreadCount : 0,
-      client: {
-        id: hit.id,
-        name: hit.name,
-        state: hit.state,
-        color: hit.color,
-      },
-      matchedOn,
-    })
-  }
-
-  // Newest-first by lastMessageDate. Conversations without a
-  // lastMessageDate sort to the bottom (rare — GHL stamps every
-  // thread the moment it's created).
-  matched.sort((a, b) => {
-    const aT = a.lastMessageDate ? new Date(a.lastMessageDate).getTime() : 0
-    const bT = b.lastMessageDate ? new Date(b.lastMessageDate).getTime() : 0
-    return bT - aT
   })
+  // Newest message first; clients with no thread after, by name.
+  const last = (r: (typeof rows)[number]) => r.threads[0]?.lastMessageDate ?? ''
+  rows.sort((a, b) => last(b).localeCompare(last(a)) || a.client.name.localeCompare(b.client.name))
+
+  const syncedAt = clients.reduce<Date | null>((acc, c) => (c.billingSyncedAt && (!acc || c.billingSyncedAt > acc) ? c.billingSyncedAt : acc), null)
+  // The hourly sync hasn't run yet (fresh deploy) or has stalled: start one; the next load shows it.
+  const billingSyncing = !syncedAt || Date.now() - syncedAt.getTime() > 2 * 60 * 60_000
+  if (billingSyncing) void syncClientBilling().catch((err) => console.warn('[client-conversations] billing sync failed:', err))
 
   return NextResponse.json({
-    conversations: matched,
-    /** Diagnostic counts so admin can sanity-check the filter is
-     *  working (e.g. "200 fetched, 12 matched a registered client,
-     *  rest were probably leads or unrelated threads"). */
+    rows,
     diagnostics: {
-      ghlFetched: conversations.length,
-      remindersExcluded: conversations.filter((c) =>
-        typeof c.id === 'string' ? reminderConvoIds.has(c.id) : false,
-      ).length,
-      matched: matched.length,
-      registeredClients: clients.length,
+      ghlFetched: all.length,
+      ghlPages: scan.pages,
+      ghlTruncated: scan.truncated,
+      scannedAt: new Date(scan.fullAt).toISOString(),
+      remindersExcluded: all.length - threads.length,
+      clients: clients.length,
+      withThread: rows.filter((r) => r.threads.length > 0).length,
+      lookupsPending: missing.length,
+      billingSyncedAt: syncedAt?.toISOString() ?? null,
+      billingSyncing,
     },
   })
 }

@@ -14,6 +14,7 @@
  */
 import cron from 'node-cron'
 import { scanSubaccounts } from './subaccount-autolink'
+import { syncClientBilling } from './client-billing'
 import { installWorkerLifecycle, runGhlSubaccountWorkerTick } from './ghl-subaccount-worker/queue'
 import { prisma } from './prisma'
 import { buildAndSendBrief, buildAndSendSmsBrief } from './morning-brief'
@@ -276,6 +277,18 @@ export function initScheduler() {
       }
     })
   }
+
+  // Hourly: copy each client's Whop billing onto Client.billingStatus
+  // (src/lib/client-billing.ts). Read-only on Whop; one run at a time.
+  cron.schedule('41 * * * *', async () => {
+    try {
+      const r = await syncClientBilling()
+      if (!r.ok) console.warn(`[scheduler] client billing sync skipped: ${r.error}`)
+      else console.log(`[scheduler] client billing sync: ${r.clients} clients, ${r.memberships} memberships, ${r.changed} changed`)
+    } catch (err) {
+      console.error('[scheduler] client billing sync failed:', err)
+    }
+  })
 
   // Tick every minute, check if any user's brief is due.
   cron.schedule('* * * * *', async () => {

@@ -651,6 +651,18 @@ model Client {
   // agents don't see churned clients in their booking picker.
   lifecycle       String   @default("active")
 
+  /// Where their Whop billing stands, copied from Whop by
+  /// src/lib/client-billing.ts (hourly, and "Sync billing" on /crm/clients).
+  /// lifecycle above is not kept in step with billing; this is.
+  /// paying | trialing | past_due | paused | canceling | canceled | none
+  /// (no Whop membership found for them). Null = never synced.
+  billingStatus       String?
+  /// The Whop membership (mem_…) the status was read from.
+  billingMembershipId String?
+  /// How that membership was matched to them, in words.
+  billingMatchedBy    String?
+  billingSyncedAt     DateTime?
+
   // ---- Package / delivery commitment -------------------------------------
   // Which contract tier the client is on. Drives the default appt
   // cap (Growth → 20, Pro → 30) and lets the Clients page show a
