@@ -49,15 +49,15 @@ export function RenewalsTab() {
   const rows = useMemo(() => q.data?.rows ?? [], [q.data])
   if (q.isLoading) return <LoadingBlock />
   if (!q.data) return <ErrorBlock message={q.error instanceof Error ? q.error.message : 'Couldn’t load the invoices.'} />
-  const { on, early, today } = q.data
-  const waiting = rows.filter((r) => r.state === 'ready' && (early || r.dueOn <= today)).length
+  const { on, early, through, today } = q.data
+  const waiting = rows.filter((r) => r.state === 'ready' && (early || r.dueOn <= today) && (!through || r.dueOn <= through)).length
   const shown = rows.filter(VIEWS.find((v) => v.key === view)!.has)
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <p className="min-w-0 flex-1 text-sm text-muted-foreground">
-          {on ? `On. ${early ? 'Everyone here gets theirs now, even before their trial ends: they save a card and pay on that day.' : 'Each client gets theirs the day their trial or month ends.'} By email and text, between 11 AM and 8 PM Eastern.` : `Off. Nothing goes out.${waiting ? ` Turning it on sends the ${waiting} already due first.` : ''}`}
+          {on ? `On. ${through ? `Only clients whose date was ${day(through)} or earlier get theirs.` : early ? 'Everyone here gets theirs now, even before their trial ends: they save a card and pay on that day.' : 'Each client gets theirs the day their trial or month ends.'} By email and text, between 11 AM and 8 PM Eastern.` : `Off. Nothing goes out.${waiting ? ` Turning it on sends the ${waiting} already due first.` : ''}`}
         </p>
         <button
           type="button"

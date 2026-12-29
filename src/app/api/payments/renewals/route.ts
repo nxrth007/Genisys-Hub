@@ -3,7 +3,7 @@ import { auth } from '@/auth'
 import { canAccessPayments } from '@/lib/payments-access'
 import { renewalPaid } from '@/lib/renewals/paid'
 import { checkoutPreview, previewInvoice, retryInvoice, sendInvoice } from '@/lib/renewals/send'
-import { addLapsed, decide, matchClient, payingElsewhere, renewalList, switchEarly, switchRenewals } from '@/lib/renewals/store'
+import { addLapsed, decide, limitRenewals, matchClient, payingElsewhere, renewalList, switchEarly, switchRenewals } from '@/lib/renewals/store'
 
 /**
  * The monthly invoices (src/lib/renewals), for Payments → Renewals. Alex and Ethan only.
@@ -12,6 +12,7 @@ import { addLapsed, decide, matchClient, payingElsewhere, renewalList, switchEar
  * GET ?preview=<id>                         the email, text and page one would get right now; sends nothing
  * POST { action: 'on' | 'off' }             the switch
  * POST { action: 'early' | 'notEarly' }     whether it also reaches people whose 30 days haven't ended
+ * POST { action: 'through', date }         only dates up to this one go out by themselves; null: no limit
  * POST { action: 'lapsed' }                 adds clients whose last Whop payment failed
  * POST { action: 'checkout', id }           their Whop checkout link, to look at; contacts nobody
  * POST { action: 'skip' | 'approve' | 'reset', id, note? }   a person's word on one
@@ -37,13 +38,18 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const by = (await auth())?.user?.email ?? null
   if (!canAccessPayments(by)) return no()
-  const b = (await req.json().catch(() => ({}))) as { action?: unknown; id?: unknown; note?: unknown; clientId?: unknown }
+  const b = (await req.json().catch(() => ({}))) as { action?: unknown; id?: unknown; note?: unknown; clientId?: unknown; date?: unknown }
   if (b.action === 'on' || b.action === 'off') {
     await switchRenewals(b.action === 'on')
     return NextResponse.json(await renewalList())
   }
   if (b.action === 'early' || b.action === 'notEarly') {
     await switchEarly(b.action === 'early')
+    return NextResponse.json(await renewalList())
+  }
+  if (b.action === 'through') {
+    if (b.date !== null && !(typeof b.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.date))) return bad('Which date?')
+    await limitRenewals(b.date)
     return NextResponse.json(await renewalList())
   }
   if (b.action === 'lapsed') {

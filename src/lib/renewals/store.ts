@@ -16,6 +16,7 @@ import { chargeCents, dueOf, judge, PAYING, RENEWAL_CENTS, type Judged } from '.
 
 const SWITCH_KEY = 'renewals.on'
 const EARLY_KEY = 'renewals.early'
+const THROUGH_KEY = 'renewals.through'
 const SYNCED_KEY = 'renewals.syncedAt'
 
 /** When the invoices were switched on, or null while they're off. */
@@ -35,6 +36,14 @@ export const renewalsEarly = async (): Promise<boolean> => (await prisma.appSett
 export async function switchEarly(on: boolean): Promise<void> {
   const value = on ? 'on' : 'off'
   await prisma.appSetting.upsert({ where: { key: EARLY_KEY }, create: { key: EARLY_KEY, value }, update: { value } })
+}
+
+/** The last date that goes out by itself ("2026-12-28"): everyone due after it waits. Null: no limit. */
+export const renewalsThrough = async (): Promise<string | null> => (await prisma.appSetting.findUnique({ where: { key: THROUGH_KEY } }))?.value || null
+
+export async function limitRenewals(through: string | null): Promise<void> {
+  const value = through ?? ''
+  await prisma.appSetting.upsert({ where: { key: THROUGH_KEY }, create: { key: THROUGH_KEY, value }, update: { value } })
 }
 
 /**
@@ -164,14 +173,15 @@ export type RenewalRow = {
   cardSavedAt: string | null
   link: string
 }
-export type RenewalList = { on: string | null; early: boolean; today: string; syncedAt: string | null; stripeError: string | null; elsewhereError: string | null; rows: RenewalRow[] }
+export type RenewalList = { on: string | null; early: boolean; through: string | null; today: string; syncedAt: string | null; stripeError: string | null; elsewhereError: string | null; rows: RenewalRow[] }
 
 export async function renewalList(): Promise<RenewalList> {
   const stripeError = await syncRenewals().catch((err) => (err instanceof Error ? err.message : String(err)))
   let elsewhereError: string | null = null
-  const [on, early, synced, rows, elsewhere] = await Promise.all([
+  const [on, early, through, synced, rows, elsewhere] = await Promise.all([
     renewalsOn(),
     renewalsEarly(),
+    renewalsThrough(),
     prisma.appSetting.findUnique({ where: { key: SYNCED_KEY } }),
     prisma.renewalInvoice.findMany({ include: ROW, orderBy: [{ dueOn: 'asc' }, { name: 'asc' }] }),
     payingElsewhere().catch((err): Elsewhere => {
@@ -182,6 +192,7 @@ export async function renewalList(): Promise<RenewalList> {
   return {
     on,
     early,
+    through,
     today: dayOf(new Date()),
     syncedAt: synced?.value ?? null,
     stripeError,

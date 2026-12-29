@@ -378,6 +378,16 @@ test('early: off waits for their day, on writes to them now with the first charg
   assert.equal(on.world.plans[0].startsAt, '2027-01-14T17:00:00.000Z')
 })
 
+test('a cut-off date: due by then goes out, due after it waits even once its day has come', async () => {
+  const limit = (d) => ({ ...ON, 'renewals.early': 'on', 'renewals.through': d })
+  const after = hub({ settings: limit('2026-12-26'), row: { dueOn: '2026-12-27' } })
+  await live(() => after.send.maybeSendRenewalInvoices(NOW))
+  assert.equal(after.mail.length + after.sms.length, 0)
+  const by = hub({ settings: limit('2026-12-27'), row: { dueOn: '2026-12-27' } })
+  await live(() => by.send.maybeSendRenewalInvoices(NOW))
+  assert.equal(by.mail.length, 1)
+})
+
 test('no checkout, no message', async () => {
   const h = hub()
   h.world.planFails = true

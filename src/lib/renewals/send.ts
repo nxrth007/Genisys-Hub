@@ -23,7 +23,7 @@ import { broken, invoiceEmail } from './email'
 import { catchRenewalPayments } from './paid'
 import { chargeCents, invoiceText, ownWords, secondThoughts, type Invoice, type Report } from './plan'
 import { buildReport } from './report'
-import { addLapsed, payingElsewhere, renewalsEarly, renewalsOn, ROW, standing, syncRenewals, type Elsewhere, type Row } from './store'
+import { addLapsed, payingElsewhere, renewalsEarly, renewalsOn, renewalsThrough, ROW, standing, syncRenewals, type Elsewhere, type Row } from './store'
 
 const GHL = 'GHL Genisys Token'
 const FROM = { accountEmail: 'alex@leadgenisys.com', fromName: 'Alex at Lead Genisys' }
@@ -219,8 +219,8 @@ export async function maybeSendRenewalInvoices(now: number = Date.now()): Promis
 
     const out = { sent: 0, held: 0 }
     if (!(await renewalsOn()) || !nudgeHoursOk(now)) return out
-    const early = await renewalsEarly()
-    const go = rows.filter((r) => (early || r.dueOn <= today) && standing(r, rows, elsewhere).state === 'ready').sort((a, b) => (tried.get(a.id) ?? 0) - (tried.get(b.id) ?? 0))
+    const [early, through] = await Promise.all([renewalsEarly(), renewalsThrough()])
+    const go = rows.filter((r) => (early || r.dueOn <= today) && (!through || r.dueOn <= through) && standing(r, rows, elsewhere).state === 'ready').sort((a, b) => (tried.get(a.id) ?? 0) - (tried.get(b.id) ?? 0))
     for (const r of go.slice(0, TRIES_PER_TICK)) {
       if (out.sent >= SENDS_PER_TICK) break
       tried.set(r.id, now)
