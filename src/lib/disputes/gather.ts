@@ -6,7 +6,7 @@
 import { prisma } from '@/lib/prisma'
 import { syncServiceLedger } from './ledger'
 import { syncSetupMilestones } from './setup'
-import { syncSeoWork } from './seo-work'
+import { recheckPosts, seoRowsNow, syncSeoWork } from './seo-work'
 import { SEO_KIND } from './seo-work-plan'
 import { emailHeaderHas, parsePurchaseSignals, pickPurchaseSignals, readCharge, type EvidenceFacts, type PriorCharge } from './plan'
 import { rememberPurchase } from './purchase'
@@ -41,6 +41,8 @@ export async function gatherFacts(o: {
     await syncServiceLedger(o.clientId).catch((err) => console.error('[disputes] ledger sync:', err instanceof Error ? err.message : 'failed'))
     await syncSetupMilestones(o.clientId).catch((err) => console.error('[disputes] setup milestones:', err instanceof Error ? err.message : 'failed'))
     await syncSeoWork(o.clientId).catch((err) => console.error('[disputes] seo work log:', err instanceof Error ? err.message : 'failed'))
+    // The packet quotes this log, so ask the site today which of its posts are still there.
+    await recheckPosts(o.clientId).catch((err) => console.error('[disputes] seo post check:', err instanceof Error ? err.message : 'failed'))
   }
 
   const client = o.clientId
@@ -72,7 +74,7 @@ export async function gatherFacts(o: {
       ? // SEO rows are read on their own so a client with many leads still shows every piece of SEO work.
         Promise.all([
           prisma.serviceLedgerEntry.findMany({ where: { clientId: o.clientId, kind: { not: SEO_KIND } }, orderBy: { occurredAt: 'asc' }, take: 200 }),
-          prisma.serviceLedgerEntry.findMany({ where: { clientId: o.clientId, kind: SEO_KIND }, orderBy: { occurredAt: 'asc' }, take: 200 }),
+          prisma.serviceLedgerEntry.findMany({ where: { clientId: o.clientId, kind: SEO_KIND }, orderBy: { occurredAt: 'asc' }, take: 200 }).then((seo) => seoRowsNow(o.clientId!, seo)),
         ]).then(([rest, seo]) => [...rest, ...seo].sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime()))
       : Promise.resolve([]),
     o.clientId

@@ -780,6 +780,7 @@ model Client {
 
   stripeDisputes          StripeDispute[]
   serviceLedger           ServiceLedgerEntry[]
+  seoPostChecks           SeoPostCheck[]
   serviceAcknowledgements ServiceAcknowledgement[]
   portalActivity          PortalActivity[]
   serviceNotices          ServiceNotice[]
@@ -3690,6 +3691,28 @@ model ServiceLedgerEntry {
 
   @@unique([source, sourceId])
   @@index([clientId, occurredAt])
+}
+
+/// Where each blog post in the SEO work log is today (src/lib/disputes/seo-work.ts). The ledger rows are
+/// hashed and never edited, so whether a post is still on the client's site is kept here and laid over them.
+model SeoPostCheck {
+  id           String    @id @default(cuid())
+  clientId     String
+  client       Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  slug         String
+  /// Its address now: on the domain the site is on today, not the one it was logged with.
+  url          String
+  /// live | gone | unknown (never answered yet)
+  state        String
+  /// Why it's gone, in plain words.
+  reason       String?
+  lastLiveAt   DateTime?
+  goneSince    DateTime?
+  /// The site has not answered since. Three days of that counts as gone.
+  failingSince DateTime?
+  checkedAt    DateTime
+
+  @@unique([clientId, slug])
 }
 
 /// Clickwrap: terms, refund policy, cancellation policy, recurring billing,

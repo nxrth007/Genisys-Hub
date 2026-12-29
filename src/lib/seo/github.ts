@@ -345,6 +345,7 @@ type RawUser = { login?: string | null } | null
 
 type RawCommit = {
   sha: string
+  parents?: { sha: string }[]
   author: RawUser
   committer: RawUser
   commit: {
@@ -557,11 +558,40 @@ export async function recentCommits(
   }))
 }
 
-/** The files one commit changed, with GitHub's status (added | modified | removed | renamed …). GitHub lists at most 300. */
-export async function commitFiles(fullName: string, sha: string): Promise<{ path: string; status: string }[]> {
+/** Every commit on `branch` landed since `since`, newest first, page by page. Stops at 3,000. */
+export async function commitsSince(
+  fullName: string,
+  branch: string,
+  since: Date,
+): Promise<{ sha: string; author: string; date: string; message: string; byLovable: boolean; isMerge: boolean }[]> {
+  const out: RawCommit[] = []
+  let next: string | null = `${repoPath(fullName)}/commits?sha=${encodeURIComponent(branch)}&since=${encodeURIComponent(since.toISOString())}&per_page=100`
+  try {
+    for (let page = 0; next && page < 30; page++) {
+      const res: Res<RawCommit[]> = await request<RawCommit[]>(next)
+      out.push(...(res.data ?? []))
+      next = nextLink(res.headers.get('link'))
+    }
+  } catch (err) {
+    // 409 = the repository has no commits yet.
+    if (isStatus(err, 409)) return []
+    throw err
+  }
+  return out.map((c) => ({
+    sha: c.sha,
+    author: commitAuthor(c),
+    date: commitDate(c),
+    message: c.commit.message,
+    byLovable: isLovableCommit(c),
+    isMerge: (c.parents?.length ?? 1) > 1,
+  }))
+}
+
+/** The files one commit changed, with GitHub's status (added | modified | removed | renamed …) and the changed lines. GitHub lists at most 300. */
+export async function commitFiles(fullName: string, sha: string): Promise<{ path: string; status: string; patch: string | null }[]> {
   if (!/^[0-9a-f]{7,40}$/i.test(sha)) throw new Error(`"${sha}" is not a commit sha.`)
-  const c = await get<{ files?: { filename: string; status: string }[] }>(`${repoPath(fullName)}/commits/${sha}`)
-  return (c.files ?? []).map((f) => ({ path: f.filename, status: f.status }))
+  const c = await get<{ files?: { filename: string; status: string; patch?: string }[] }>(`${repoPath(fullName)}/commits/${sha}`)
+  return (c.files ?? []).map((f) => ({ path: f.filename, status: f.status, patch: f.patch ?? null }))
 }
 
 /**

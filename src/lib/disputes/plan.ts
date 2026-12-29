@@ -1494,7 +1494,7 @@ export function buildEvidence(facts: EvidenceFacts): BuiltEvidence {
       heading: 'SEO work delivered',
       body: seoWork.length
         ? [
-            'Search engine optimization done for this client: our own commits on their website repository (dates from GitHub) and work done in Google Search Console, Bing Webmaster Tools and their Google profile. Each row is hashed in the service ledger.',
+            'Search engine optimization done for this client: our own commits on their website repository (dates from GitHub) and work done in Google Search Console, Bing Webmaster Tools and their Google profile. Each row is hashed in the service ledger. Every blog post is looked up on the website again before it is listed here: links show its address today, and a post that is no longer there is marked.',
             '',
             ...seoWork.map((l) => `${when(l.occurredAt)}  ${l.title}${l.detail ? `\n  ${l.detail}` : ''}`),
           ].join('\n')

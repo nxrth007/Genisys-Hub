@@ -227,8 +227,9 @@ export function workLines(rows: readonly LogRow[]): WorkLine[] {
 export function articleLinks(rows: readonly LogRow[]): { url: string; on: string }[] {
   const out = new Map<string, string>()
   for (const r of rows) {
-    if (!/\bblog posts? published\b/i.test(r.detail ?? '')) continue
-    for (const m of (r.detail ?? '').matchAll(/https?:\/\/[^\s,·]+\/blog\/[^\s,·]+/g)) if (!out.has(m[0])) out.set(m[0], dayOf(new Date(r.occurredAt)))
+    // Only the published ones: the same detail can also list posts that are no longer live.
+    const published = (r.detail ?? '').split(' · ').filter((x) => /\bblog posts? published\b/i.test(x)).join(' ')
+    for (const m of published.matchAll(/https?:\/\/[^\s,·]+\/blog\/[^\s,·]+/g)) if (!out.has(m[0])) out.set(m[0], dayOf(new Date(r.occurredAt)))
   }
   return [...out].map(([url, on]) => ({ url, on })).sort((a, b) => b.on.localeCompare(a.on))
 }

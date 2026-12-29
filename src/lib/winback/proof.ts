@@ -8,6 +8,7 @@
  * Stored on WinbackCampaign.seoSnapshot when the message renders. Read-only.
  */
 import { prisma } from '@/lib/prisma'
+import { seoRowsNow } from '@/lib/disputes/seo-work'
 import { storedSiteNumbers } from '@/lib/seo/portfolio'
 import { EMPTY_WORK, SEARCH_FRESH_DAYS, workFromLog, type WinbackWork } from './plan'
 
@@ -33,7 +34,7 @@ export async function getWinbackWork(clientId: string | null, now: number = Date
       where: { clientId, archivedAt: null },
       select: { id: true, liveUrl: true, posts: { where: { status: 'live' }, select: { id: true } } },
     }),
-    prisma.serviceLedgerEntry.findMany({ where: { clientId, kind: 'seo' }, select: { title: true, detail: true } }),
+    prisma.serviceLedgerEntry.findMany({ where: { clientId, kind: 'seo' }, select: { kind: true, title: true, detail: true } }).then((r) => seoRowsNow(clientId, r)),
   ])
   const domain = domainOf(client?.siteUrl) ?? domainOf(site?.liveUrl)
   const numbers = site ? await storedSiteNumbers(site.id).catch(() => null) : null

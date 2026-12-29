@@ -584,10 +584,11 @@ export function initScheduler() {
       })
       .catch((err) => console.error('[scheduler] churn site redirects failed:', err))
     // SEO work log: once a day, copy our SEO commits on each client's site repo into the
-    // hashed service ledger, so dispute packets can show the work (read-only on GitHub).
+    // hashed service ledger, so dispute packets can show the work (read-only on GitHub), then
+    // look up every logged blog post on its site, so one that's gone is no longer called published.
     void maybeSyncAllSeoWork()
       .then((r) => {
-        if (r?.added) console.log(`[scheduler] seo work log: ${r.added} new entr${r.added === 1 ? 'y' : 'ies'} across ${r.clients} client(s)`)
+        if (r) console.log(`[scheduler] seo work log: ${r.added} new entr${r.added === 1 ? 'y' : 'ies'} across ${r.clients} client(s); ${r.posts} posts checked, ${r.gone} no longer live, ${r.changed} changed`)
       })
       .catch((err) => console.error('[scheduler] seo work log failed:', err))
     // Whop: text Alex and Ethan about new memberships (checks every 5 min).

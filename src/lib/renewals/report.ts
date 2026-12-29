@@ -4,6 +4,7 @@
  * out. Reads only; the one thing it asks the internet is the client's own site.
  */
 import { prisma } from '@/lib/prisma'
+import { seoRowsNow } from '@/lib/disputes/seo-work'
 import { storedSiteDetail } from '@/lib/seo/portfolio'
 import { personName, siteHost, siteHref } from '@/lib/site-status'
 import { firstName } from '../gbp-plan'
@@ -73,7 +74,7 @@ export async function buildReport(clientId: string, now: number = Date.now()): P
 
   const [site, rows, people] = await Promise.all([
     prisma.seoSite.findFirst({ where: { clientId, archivedAt: null }, select: { id: true } }),
-    prisma.serviceLedgerEntry.findMany({ where: { clientId, kind: 'seo' }, orderBy: { occurredAt: 'desc' }, select: { title: true, detail: true, occurredAt: true } }),
+    prisma.serviceLedgerEntry.findMany({ where: { clientId, kind: 'seo' }, orderBy: { occurredAt: 'desc' }, select: { kind: true, title: true, detail: true, occurredAt: true } }).then((r) => seoRowsNow(clientId, r)),
     c.hlAccount ? whoReachedOut({ accountIds: [c.hlAccount.id] }).then(onlyLeads) : [],
   ])
   const log: LogRow[] = rows.map((r) => ({ title: r.title, detail: r.detail, occurredAt: r.occurredAt.toISOString() }))
