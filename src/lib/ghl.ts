@@ -1259,11 +1259,11 @@ export async function getLocationTags(vaultEntryName: string): Promise<string[]>
   return (res.tags ?? []).map((t) => t.name ?? '').filter(Boolean)
 }
 
-/** A sub-account's workflows, by name (GHL's API doesn't say what triggers them). */
-export async function getLocationWorkflows(vaultEntryName: string): Promise<{ name: string; status: string }[]> {
+/** A sub-account's workflows, by name (GHL's API doesn't say what triggers them, only when each last changed). */
+export async function getLocationWorkflows(vaultEntryName: string): Promise<{ id: string; name: string; status: string; updatedAt: string | null }[]> {
   const { locationId } = await resolveToken(vaultEntryName)
-  const res = (await ghlFetch(`/workflows/?locationId=${encodeURIComponent(locationId)}`, vaultEntryName, { method: 'GET' })) as { workflows?: { name?: string; status?: string }[] }
-  return (res.workflows ?? []).map((w) => ({ name: w.name ?? '', status: w.status ?? '' }))
+  const res = (await ghlFetch(`/workflows/?locationId=${encodeURIComponent(locationId)}`, vaultEntryName, { method: 'GET' })) as { workflows?: { id?: string; name?: string; status?: string; updatedAt?: string }[] }
+  return (res.workflows ?? []).map((w) => ({ id: w.id ?? '', name: w.name ?? '', status: w.status ?? '', updatedAt: w.updatedAt ?? null }))
 }
 
 /**

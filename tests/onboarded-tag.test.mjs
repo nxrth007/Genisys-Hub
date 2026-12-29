@@ -22,7 +22,9 @@ function loadTs(absPath, stubs = {}, cache = new Map()) {
     const path = id.startsWith('@/') ? join(root, 'src', `${id.slice(2)}.ts`) : id.startsWith('.') ? join(dirname(absPath), `${id}.ts`) : null
     return path ? loadTs(path, stubs, cache) : localRequire(id)
   }
-  new Function('module', 'exports', 'require', 'console', outputText)(m, m.exports, req, { ...console, warn() {} })
+  // No real waiting: what each wait would have been is kept in stubs.waits.
+  const setTimeout = (fn, ms) => (stubs.waits?.push(ms), setImmediate(fn))
+  new Function('module', 'exports', 'require', 'console', 'setTimeout', outputText)(m, m.exports, req, { ...console, warn() {} }, setTimeout)
   return m.exports
 }
 const plan = loadTs(join(root, 'src/lib/onboarded-tag-plan.ts'))
@@ -35,12 +37,14 @@ const client = (id, o = {}) => ({ id, name: `${id} Roofing`, contactPhone: null,
 function hub(o = {}) {
   const contacts = new Map((o.contacts ?? []).map((c) => [c.id, c]))
   const settings = new Map(Object.entries(o.settings ?? {}))
-  const calls = { added: [], searches: [], where: null }
+  const calls = { added: [], searches: [], where: null, waits: [] }
   const stubs = {
+    waits: calls.waits,
     '@/lib/ghl': {
       searchContacts: async (_v, q) => {
         calls.searches.push(q)
         if (o.searchFails?.(q)) throw new Error('GHL API error 500: busy')
+        if (o.tooMany > 0 && o.tooMany--) throw new Error('GHL API error 429: {"message":"Too Many Requests"}')
         // As GHL does it: part of any field.
         const bare = q.replace(/^\+1/, '')
         return [...contacts.values()].filter((c) => `${c.phone} ${c.email} ${c.name}`.includes(bare))
@@ -52,7 +56,7 @@ function hub(o = {}) {
       getLocationTags: async () => ['whop-signup', 'Onboarding sent'],
       getLocationWorkflows: async () => {
         if (o.noWorkflows) throw new Error('GHL API error 401: not authorized for this scope')
-        return [{ name: 'Missed call', status: 'published' }]
+        return [{ id: 'w1', name: 'Missed call', status: 'published', updatedAt: null }]
       },
     },
     '@/lib/hl/accounts': { readProfile: (v) => v ?? {} },
@@ -133,6 +137,20 @@ test('the run adds the one tag, once, and keeps the tags they have', async () =>
   const one = hub({ clients: [client('a', { contactPhone: '7199744712' }), client('b', { contactPhone: '7195550122' })], contacts: [person('c1', { phone: '+17199744712' }), person('c3', { phone: '+17195550122' })] })
   await one.tagOnboarded(['b'])
   assert.deepEqual(one.calls.added.map((x) => x.id), ['c3'])
+})
+
+test('GHL is asked slowly, and left alone for a while when it says that’s too many', async () => {
+  const many = Array.from({ length: 12 }, (_, i) => client(`c${i}`, { contactPhone: `71955501${String(i + 10)}` }))
+  const h = hub({ clients: many, contacts: [person('x', { phone: '+17195550110' })] })
+  await h.previewOnboardedTags()
+  // Twelve lookups: each a quarter of a second after the one before, however many clients are worked on at once.
+  assert.ok(Math.max(...h.calls.waits) > 600, `waits ${h.calls.waits}`)
+  const busy = hub({ clients: many.slice(0, 1), contacts: [person('x', { phone: '+17195550110' })], tooMany: 2 })
+  const r = await busy.tagOnboarded(null)
+  assert.deepEqual([r.tagged, r.failed], [1, []], 'asked again, not given up on')
+  assert.ok(busy.calls.waits.filter((ms) => ms > 9000).length >= 2)
+  const stuck = hub({ clients: many.slice(0, 1), contacts: [], tooMany: 99 })
+  assert.match((await stuck.tagOnboarded(null)).failed[0].why, /429/)
 })
 
 test('on its own: nothing while it’s off, then each new onboarding within minutes', async () => {

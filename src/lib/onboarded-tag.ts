@@ -18,6 +18,30 @@ const VAULT_ENTRY = 'GHL Genisys Token'
 const ON_KEY = 'ghl.onboardedTag.on'
 const PREFIX = 'ghl.onboardedTag:'
 
+const why = (err: unknown) => (err instanceof Error ? err.message : String(err)).slice(0, 200)
+
+/**
+ * GHL allows 100 calls in 10 seconds, and the Hub's own texts to clients and to the team use the same
+ * allowance: asking about everyone at once would make those fail. So these calls go out at most four a
+ * second, and stop altogether for ten seconds when GHL says it's too many.
+ */
+const GAP_MS = 250
+const TOO_MANY_WAIT_MS = 10_000
+let nextSlot = 0
+async function slowly<T>(call: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    const at = Math.max(Date.now(), nextSlot)
+    nextSlot = at + GAP_MS
+    if (at > Date.now()) await new Promise((r) => setTimeout(r, at - Date.now()))
+    try {
+      return await call()
+    } catch (err) {
+      if (attempt >= 3 || !/GHL API error 429\b/.test(why(err))) throw err
+      nextSlot = Math.max(nextSlot, Date.now() + TOO_MANY_WAIT_MS)
+    }
+  }
+}
+
 type Onboarded = { id: string; name: string; want: Wanted }
 
 /** Current clients (not archived, churned or denied) with an onboarding form. */
@@ -51,7 +75,7 @@ async function onboardedClients(): Promise<Onboarded[]> {
 /** Their contacts in GHL. Throws when GHL can't be asked, so "no answer" is never kept as "no contact". */
 async function findTheirs(want: Wanted): Promise<FoundContact[]> {
   const found: FoundContact[] = []
-  for (const q of [...want.phones.map((p) => `+1${p}`), ...want.emails]) found.push(...(await searchContacts(VAULT_ENTRY, q)))
+  for (const q of [...want.phones.map((p) => `+1${p}`), ...want.emails]) found.push(...(await slowly(() => searchContacts(VAULT_ENTRY, q))))
   return theirContacts(found, want)
 }
 
@@ -78,7 +102,7 @@ async function tagClient(c: Onboarded, before: TagRecord | null): Promise<{ tagg
   let tagged = 0
   for (const contact of theirs) {
     if (isTagged(contact)) continue
-    await addContactTags(VAULT_ENTRY, contact.id, [ONBOARDED_TAG])
+    await slowly(() => addContactTags(VAULT_ENTRY, contact.id, [ONBOARDED_TAG]))
     tagged++
   }
   const rec: TagRecord = { at: new Date().toISOString(), contacts: theirs.map((t) => t.id), tries: theirs.length ? 0 : (before?.tries ?? 0) + 1 }
@@ -86,7 +110,7 @@ async function tagClient(c: Onboarded, before: TagRecord | null): Promise<{ tagg
   return { tagged, already: theirs.length - tagged }
 }
 
-/** Run `work` over the list, a few at a time (GHL allows 100 calls in 10 seconds). */
+/** Run `work` over the list, a few at a time (`slowly` sets the pace). */
 async function each<T>(list: T[], work: (x: T) => Promise<void>, atOnce = 4): Promise<void> {
   const left = [...list]
   await Promise.all(Array.from({ length: atOnce }, async () => {
@@ -94,13 +118,11 @@ async function each<T>(list: T[], work: (x: T) => Promise<void>, atOnce = 4): Pr
   }))
 }
 
-const why = (err: unknown) => (err instanceof Error ? err.message : String(err)).slice(0, 200)
-
 export type OnboardedPreview = {
   on: boolean
-  /** Tags already there that read like it, and every workflow's name: what a new tag could set off. */
+  /** Tags already there that read like it, and every workflow and when it last changed: what a new tag could set off. */
   similarTags: string[] | null
-  workflows: { name: string; status: string }[] | null
+  workflows: { id: string; name: string; status: string; updatedAt: string | null }[] | null
   /** What GHL wouldn't say (a key without that permission): never read as "there are none". */
   unread: string[]
   clients: { id: string; name: string; contacts: { id: string; name: string; tagged: boolean }[]; error: string | null }[]
