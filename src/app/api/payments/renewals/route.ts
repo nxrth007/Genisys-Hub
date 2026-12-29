@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { canAccessPayments } from '@/lib/payments-access'
 import { renewalPaid } from '@/lib/renewals/paid'
-import { checkoutPreview, previewInvoice, retryInvoice, sendInvoice } from '@/lib/renewals/send'
+import { checkoutPreview, offerSpecial, previewInvoice, retryInvoice, sendInvoice } from '@/lib/renewals/send'
 import { addLapsed, decide, limitRenewals, matchClient, payingElsewhere, renewalList, switchEarly, switchRenewals } from '@/lib/renewals/store'
 
 /**
@@ -17,6 +17,7 @@ import { addLapsed, decide, limitRenewals, matchClient, payingElsewhere, renewal
  * POST { action: 'checkout', id }           their Whop checkout link, to look at; contacts nobody
  * POST { action: 'skip' | 'approve' | 'reset', id, note? }   a person's word on one
  * POST { action: 'match', id, clientId }    which client a Stripe customer is
+ * POST { action: 'special', id }           an unpaid $297 invoice goes again as the New Year's special, with the next ones due
  * POST { action: 'sendNow' | 'retry' | 'markPaid', id }
  */
 export const dynamic = 'force-dynamic'
@@ -71,6 +72,7 @@ export async function POST(req: Request) {
   else if (b.action === 'reset') error = await decide(b.id, null, null, by)
   else if (b.action === 'match' && typeof b.clientId === 'string') error = await matchClient(b.id, b.clientId)
   else if (b.action === 'retry') error = await retryInvoice(b.id)
+  else if (b.action === 'special') error = await offerSpecial(b.id)
   else if (b.action === 'markPaid') error = (await renewalPaid({ membershipId: `by hand: ${b.id}`, email: null, name: null }, b.id)) ? null : 'That one is already marked paid.'
   else if (b.action === 'sendNow') {
     const r = await sendInvoice(b.id, await payingElsewhere())

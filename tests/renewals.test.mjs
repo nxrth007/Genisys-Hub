@@ -368,6 +368,22 @@ test('the four sent before it keep the plain $297 plan; everyone after gets the 
   assert.match(await first.page.payLinkFor('t'.repeat(24)), new RegExp(plan.RENEWAL_PLAN))
 })
 
+test('a plain invoice goes again once as the special, says it replaces the first, and its link never breaks', async () => {
+  const h = hub({ settings: ON, row: { sendingAt: new Date(NOW - 86_400_000), emailSentAt: new Date(NOW - 86_400_000), smsSentAt: new Date(NOW - 86_400_000), report: report() } })
+  const token = 't'.repeat(24)
+  assert.equal(await h.send.offerSpecial('r1'), null)
+  const page = await h.page.invoicePage(token)
+  assert.deepEqual([page.draft, page.words.per], [false, 'for 3 months'])
+  await live(() => h.send.maybeSendRenewalInvoices(NOW))
+  await live(() => h.send.maybeSendRenewalInvoices(NOW + 6 * 60_000))
+  assert.deepEqual([h.mail.length, h.sms.length], [1, 1])
+  assert.equal(h.mail[0].subject, 'Eddie Do LLC: your $297 now covers 3 months')
+  assert.match(h.mail[0].body, /use this one instead/)
+  assert.match(h.sms[0].message, /I recently sent you a \$297 invoice for 1 month\. .*use this one instead/)
+  assert.ok(await h.send.offerSpecial('r1'), 'only once')
+  assert.equal((await h.page.invoicePage(token)).draft, false)
+})
+
 test('someone in their 3 paid months counts as paid, though Whop calls it a trial', async () => {
   const h = hub({ settings: { 'renewals.plan:special:90': 'plan_x' }, row: { sendingAt: new Date(NOW), offerCents: 29_700, kind: 'lapsed' }, whop: [{ id: 'mem_7', email: 'ed@x.com', name: null, status: 'trialing', planId: 'plan_x' }] })
   assert.equal(await h.paid.catchRenewalPayments(), 1)

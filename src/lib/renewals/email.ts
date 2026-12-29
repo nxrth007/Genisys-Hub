@@ -3,7 +3,7 @@
  * needs an image to make sense. Every value that came from a client or their site is escaped. Pure.
  */
 import { KEEP_INCLUDES, longDay, price } from '../keep/plan'
-import { cancelLine, dealLine, figures, invoiceLines, osLines, payLabel, periodLine, RENEWAL_CENTS, shortDay, spot, subjectOf, WHY_KEEP_GOING, whyPayHere, type Invoice } from './plan'
+import { againLine, cancelLine, dealLine, figures, invoiceLines, osLines, payLabel, periodLine, RENEWAL_CENTS, shortDay, spot, subjectOf, WHY_KEEP_GOING, whyPayHere, type Invoice } from './plan'
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 const FONT = "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
@@ -31,7 +31,7 @@ export function invoiceEmail(o: Invoice): { subject: string; body: string } {
 
   parts.push(row(`<span style="font-size:15px;font-weight:700;letter-spacing:.02em">Lead Genisys</span>`, '30px 32px 0'))
   parts.push(row(`<h1 style="margin:0;${FONT};font-size:27px;line-height:1.25;font-weight:800;color:${INK}">Here’s what we’ve done for ${esc(r.business)}</h1>`, '20px 32px 14px'))
-  parts.push(row(`Hi ${esc(r.firstName || 'there')},<br><br>It’s Alex with Lead Genisys. ${esc(periodLine(o))}, ${deal ? 'so here’s what we’ve done so far, what’s next, and a New Year’s special to keep it going' : 'so here’s where everything stands, what we’re doing next, and your invoice for the month ahead'}.${deal ? `<br><br><b>${esc(dealLine)}</b>` : ''}`))
+  parts.push(row(`Hi ${esc(r.firstName || 'there')},<br><br>It’s Alex with Lead Genisys. ${o.again ? `${esc(againLine)}<br><br>` : ''}${esc(periodLine(o))}, ${deal ? 'so here’s what we’ve done so far, what’s next, and a New Year’s special to keep it going' : 'so here’s where everything stands, what we’re doing next, and your invoice for the month ahead'}.${deal ? `<br><br><b>${esc(dealLine)}</b>` : ''}`))
 
   // The invoice
   const cell = (a: string, b: string, strong = false) =>

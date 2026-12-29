@@ -26,6 +26,8 @@ const SPECIAL_DAYS = 90
 
 /** Whether a row's invoice is the special. The first four went out before it, with no offer on them. */
 export const isSpecial = (r: { offerCents: number | null; sendingAt: Date | null }): boolean => r.offerCents !== null || !r.sendingAt
+/** One that went out at the plain price and is waiting to go again as the special (./send.ts offerSpecial). */
+export const isAgain = (r: { offerCents: number | null; sendingAt: Date | null }): boolean => r.offerCents !== null && !r.sendingAt
 /** Days between paying and the first $297 after the special: the 3 months, and what's left of the days they already have. */
 export function coverDays(r: { dueOn: string; kind: string }, today: string): number {
   const start = startsOn(r, today)
@@ -324,7 +326,7 @@ export function figures(r: Report): Figure[] {
 
 // --- The words -----------------------------------------------------------------------------
 
-export type Invoice = { report: Report; dueOn: string; kind: string; today: string; special: boolean; pageUrl: string; payUrl: string }
+export type Invoice = { report: Report; dueOn: string; kind: string; today: string; special: boolean; again?: boolean; pageUrl: string; payUrl: string }
 type When = Pick<Invoice, 'dueOn' | 'today' | 'kind'>
 
 /** "ends today" / "ended on December 24" */
@@ -336,7 +338,9 @@ export const periodLine = (o: When): string => (o.kind === 'lapsed' ? 'Your last
 
 const PRICE = price(RENEWAL_CENTS)
 const THEN = `After that it’s ${PRICE} a month until you cancel.`
-export const subjectOf = (o: Pick<Invoice, 'report' | 'special'>): string => (o.special ? `${o.report.business}: your results so far, and ${SPECIAL_MONTHS} months for the price of 1` : `${o.report.business}: what we’ve done so far, and your ${PRICE} invoice`)
+/** Said to someone who already has the plain invoice. */
+export const againLine = `I recently sent you a ${PRICE} invoice for 1 month. I’ve got a better deal for you, so use this one instead: same price, but now it covers ${SPECIAL_MONTHS} months.`
+export const subjectOf = (o: Pick<Invoice, 'report' | 'special' | 'again'>): string => (o.again ? `${o.report.business}: your ${PRICE} now covers ${SPECIAL_MONTHS} months` : o.special ? `${o.report.business}: your results so far, and ${SPECIAL_MONTHS} months for the price of 1` : `${o.report.business}: what we’ve done so far, and your ${PRICE} invoice`)
 
 /** Why they have to do something this time. True whatever Stripe does next: it says how to renew, not what won't happen. */
 export function whyPayHere(o: When & { special: boolean }): string {
@@ -396,8 +400,9 @@ export function invoiceText(o: Invoice): string {
   if (built.length) done.push(`your site has ${list(built)} live`)
   const so = done.length ? `So far: ${list(done)}.` : `${r.site.host} is live.`
   if (o.special) {
-    const state =
-      o.kind === 'lapsed'
+    const state = o.again
+      ? againLine
+      : o.kind === 'lapsed'
         ? `Your last payment for ${r.business} didn’t go through, but your site is still up.`
         : `Your ${o.kind === 'renewal' ? 'paid month' : '30-day trial'} for ${r.business} ${ended(o)}. Your site is still up. We switched payment companies, so the card you gave us at sign-up didn’t carry over.`
     return plain(

@@ -2,7 +2,7 @@
 import { prisma } from '@/lib/prisma'
 import { dayOf, price } from '../keep/plan'
 import { checkoutFor } from './checkout'
-import { cancelLine, dealLine, figures, invoiceLines, isSpecial, osLines, payLabel, periodLine, RENEWAL_CENTS, SPECIAL_MONTHS, startsOn, WHY_KEEP_GOING, whyPayHere, type Figure, type Report } from './plan'
+import { cancelLine, dealLine, figures, invoiceLines, isAgain, isSpecial, osLines, payLabel, periodLine, RENEWAL_CENTS, SPECIAL_MONTHS, startsOn, WHY_KEEP_GOING, whyPayHere, type Figure, type Report } from './plan'
 import { ROW } from './store'
 
 const gone = (c: { archivedAt: Date | null; lifecycle: string } | null) => !c || !!c.archivedAt || ['churned', 'denied'].includes(c.lifecycle)
@@ -43,7 +43,7 @@ export async function invoicePage(token: string): Promise<InvoicePage | null> {
     period: periodLine(o),
     dueOn: r.dueOn,
     paid: !!r.paidAt,
-    draft: !r.sendingAt,
+    draft: !r.sendingAt && !isAgain(r),
     words: { cents: RENEWAL_CENTS, per: deal ? `for ${SPECIAL_MONTHS} months` : 'a month', was: deal ? price(RENEWAL_CENTS * SPECIAL_MONTHS) : null, deal: deal ? dealLine : null, lines: invoiceLines(deal), why: whyPayHere(o), cancel: cancelLine(deal), pay: payLabel(deal), app: deal ? osLines(report.os) : [], keepGoing: deal ? WHY_KEEP_GOING : [], savedFor: r.cardSavedAt ? (startsOn(r, o.today) ?? r.dueOn) : null },
   }
 }

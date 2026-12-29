@@ -21,7 +21,7 @@ import { isOptOut } from '../winback/plan'
 import { checkoutFor } from './checkout'
 import { broken, invoiceEmail } from './email'
 import { catchRenewalPayments } from './paid'
-import { invoiceText, isSpecial, ownWords, RENEWAL_CENTS, secondThoughts, type Invoice, type Report } from './plan'
+import { invoiceText, isAgain, isSpecial, ownWords, RENEWAL_CENTS, secondThoughts, type Invoice, type Report } from './plan'
 import { buildReport } from './report'
 import { addLapsed, payingElsewhere, renewalsEarly, renewalsOn, renewalsThrough, ROW, standing, syncRenewals, type Elsewhere, type Row } from './store'
 
@@ -92,7 +92,7 @@ const asked = new Map<string, number>()
 
 export function invoiceOf(r: Pick<Row, 'dueOn' | 'kind' | 'token' | 'offerCents' | 'sendingAt'>, report: Report, now: number): Invoice {
   const pageUrl = hubLink(`/invoice/${r.token}`)
-  return { report, dueOn: r.dueOn, kind: r.kind, today: dayOf(new Date(now)), special: isSpecial(r), pageUrl, payUrl: `${pageUrl}/pay` }
+  return { report, dueOn: r.dueOn, kind: r.kind, today: dayOf(new Date(now)), special: isSpecial(r), again: isAgain(r), pageUrl, payUrl: `${pageUrl}/pay` }
 }
 
 export type SendResult = { ok: true; email: boolean; text: boolean } | { ok: false; wait: boolean; why: string }
@@ -152,7 +152,7 @@ export async function sendInvoice(id: string, elsewhere: Elsewhere, now: number 
   const at = new Date()
   await prisma.renewalInvoice.update({ where: { id }, data: { emailSentAt: email ? at : null, emailTo: r.email, emailError, smsSentAt: sms.sent ? at : null, smsTo: to, smsError: sms.sent ? null : sms.why } })
   if (email || sms.sent) {
-    await writeLedger([{ clientId: r.clientId!, kind: 'invoice', title: `Sent the ${price(RENEWAL_CENTS)} invoice (New Year’s special, 3 months) with a report of the work so far`, detail: [email && `Email to ${r.email}: ${mail.subject}`, sms.sent && `Text to ${to}`, invoice.pageUrl].filter(Boolean).join(' · '), occurredAt: at, source: 'renewal_invoice', sourceId: id }]).catch((err) => console.error('[renewals] ledger:', err))
+    await writeLedger([{ clientId: r.clientId!, kind: 'invoice', title: `Sent the ${price(RENEWAL_CENTS)} invoice (New Year’s special, 3 months) with a report of the work so far`, detail: [email && `Email to ${r.email}: ${mail.subject}`, sms.sent && `Text to ${to}`, invoice.pageUrl].filter(Boolean).join(' · '), occurredAt: at, source: 'renewal_invoice', sourceId: invoice.again ? `${id}:special` : id }]).catch((err) => console.error('[renewals] ledger:', err))
   }
   console.log(`[renewals] ${id}: email ${email ? 'sent' : `not sent (${emailError})`}; text ${sms.sent ? 'sent' : `not sent (${sms.why})`}`)
   if (!email || !sms.sent) {
@@ -164,8 +164,14 @@ export async function sendInvoice(id: string, elsewhere: Elsewhere, now: number 
 
 /** Lets one that failed both ways go again. */
 export async function retryInvoice(id: string): Promise<string | null> {
-  const saved = await prisma.renewalInvoice.updateMany({ where: { id, emailSentAt: null, smsSentAt: null, paidAt: null, sendingAt: { lt: new Date(Date.now() - 2 * 60_000) } }, data: { sendingAt: null, emailError: null, smsError: null } })
+  const saved = await prisma.renewalInvoice.updateMany({ where: { id, emailSentAt: null, smsSentAt: null, paidAt: null, sendingAt: { lt: new Date(Date.now() - 2 * 60_000) } }, data: { sendingAt: null, offerCents: null, emailError: null, smsError: null } })
   return saved.count ? null : 'Something already went out for that one, so it won’t be sent again.'
+}
+
+/** Sends an unpaid plain invoice again as the New Year's special, with the next ones due. Its link shows the special from now on. */
+export async function offerSpecial(id: string): Promise<string | null> {
+  const saved = await prisma.renewalInvoice.updateMany({ where: { id, offerCents: null, paidAt: null, cardSavedAt: null, sendingAt: { lt: new Date(Date.now() - 2 * 60_000) } }, data: { offerCents: RENEWAL_CENTS, sendingAt: null, emailSentAt: null, smsSentAt: null, emailError: null, smsError: null } })
+  return saved.count ? null : 'Only an unpaid invoice sent at the regular price can become the special.'
 }
 
 /** What one would send if it went right now. Sends nothing. */
