@@ -3,9 +3,10 @@
  * On the day a client's 30 days end, or their paid month does, they get one email and one text with what we've
  * done for them, what Google shows, what comes next, and a link to pay on Whop. Whop then bills every month.
  *
- * Since the evening of 2026-12-28 everyone not yet written to is offered $200 a month instead of $297 (Ethan), and
- * with the early switch on they can hear before their 30 days end: they save a card, and Whop first charges it that
- * day. Clients whose last payment on Whop failed, and whose site is still up, are asked back the same way.
+ * Everyone not yet written to gets the New Year's special (Alex, 2026-12-28; it replaced a $200 a month offer that
+ * never went out): $297 at checkout covers 3 months, then it's $297 a month. With the early switch on they can hear
+ * before their 30 days end, and the 3 months start when those do. Clients whose last payment on Whop failed, and
+ * whose site is still up, are asked back the same way.
  *
  * This file is the rules and the words, with no Hub in it (tests/renewals-plan.test.mjs loads it). ./store.ts
  * keeps the list, ./report.ts gathers what we've done, ./email.ts draws the email, ./send.ts sends.
@@ -19,12 +20,18 @@ import { dayOf, longDay, price } from '../keep/plan'
 /** "Lead Genisys Website Services" on Whop, hidden: $297 the day they pay, then every month. */
 export const RENEWAL_PLAN = 'plan_tiY8yK8cfk0SG'
 export const RENEWAL_CENTS = 29_700
-/** What everyone not yet written to is offered. */
-export const OFFER_CENTS = 20_000
+/** The New Year's special: one month's price covers this many. */
+export const SPECIAL_MONTHS = 3
+const SPECIAL_DAYS = 90
 
-/** What a row's invoice charges a month. Sent before the offer: the full price they were quoted. */
-export const chargeCents = (r: { offerCents: number | null; sendingAt: Date | null }): number => r.offerCents ?? (r.sendingAt ? RENEWAL_CENTS : OFFER_CENTS)
-/** The day of the first charge when that's still ahead, else null: they pay at checkout. */
+/** Whether a row's invoice is the special. The first four went out before it, with no offer on them. */
+export const isSpecial = (r: { offerCents: number | null; sendingAt: Date | null }): boolean => r.offerCents !== null || !r.sendingAt
+/** Days between paying and the first $297 after the special: the 3 months, and what's left of the days they already have. */
+export function coverDays(r: { dueOn: string; kind: string }, today: string): number {
+  const start = startsOn(r, today)
+  return SPECIAL_DAYS + (start ? Math.round((Date.parse(start) - Date.parse(today)) / 86_400_000) : 0)
+}
+/** The day their 30 days or paid month end, when that's still ahead, else null. */
 export const startsOn = (r: { dueOn: string; kind: string }, today: string): string | null => (r.kind !== 'lapsed' && r.dueOn > today ? r.dueOn : null)
 /** Stripe closed the account this day: a trial that ended on or after it was never charged. */
 export const STRIPE_CLOSED = '2026-12-22'
@@ -317,7 +324,7 @@ export function figures(r: Report): Figure[] {
 
 // --- The words -----------------------------------------------------------------------------
 
-export type Invoice = { report: Report; dueOn: string; kind: string; today: string; cents: number; pageUrl: string; payUrl: string }
+export type Invoice = { report: Report; dueOn: string; kind: string; today: string; special: boolean; pageUrl: string; payUrl: string }
 type When = Pick<Invoice, 'dueOn' | 'today' | 'kind'>
 
 /** "ends today" / "ended on December 24" */
@@ -327,31 +334,34 @@ export const shortDay = (day: string) => longDay(day).replace(/, \d{4}$/, '')
 
 export const periodLine = (o: When): string => (o.kind === 'lapsed' ? 'Your last payment didn’t go through' : `Your ${o.kind === 'renewal' ? 'paid month' : '30-day trial'} ${ended(o)}`)
 
-const offered = (cents: number) => cents < RENEWAL_CENTS
-export const subjectOf = (o: Pick<Invoice, 'report' | 'cents'>): string => (offered(o.cents) ? `${o.report.business}: your results so far, and ${price(RENEWAL_CENTS - o.cents)} off every month` : `${o.report.business}: what we’ve done so far, and your ${price(o.cents)} invoice`)
+const PRICE = price(RENEWAL_CENTS)
+const THEN = `After that it’s ${PRICE} a month until you cancel.`
+export const subjectOf = (o: Pick<Invoice, 'report' | 'special'>): string => (o.special ? `${o.report.business}: your results so far, and ${SPECIAL_MONTHS} months for the price of 1` : `${o.report.business}: what we’ve done so far, and your ${PRICE} invoice`)
 
 /** Why they have to do something this time. True whatever Stripe does next: it says how to renew, not what won't happen. */
-export function whyPayHere(o: When & { cents: number }): string {
-  if (!offered(o.cents)) return 'We’ve moved our billing to Whop, so your plan doesn’t renew by itself this time. To keep everything running, pay here once and it renews on its own each month.'
+export function whyPayHere(o: When & { special: boolean }): string {
+  if (!o.special) return 'We’ve moved our billing to Whop, so your plan doesn’t renew by itself this time. To keep everything running, pay here once and it renews on its own each month.'
+  const covers = `Pay ${PRICE} here and you’re covered for ${SPECIAL_MONTHS} months.`
+  if (o.kind === 'lapsed') return `Your website is still up. ${covers} ${THEN} This takes the place of your old ${PRICE} plan.`
   const start = startsOn(o, o.today)
-  if (start) return `We’ve moved our billing to a new company, Whop, so the card you gave us at sign-up doesn’t carry over. Save your card here now and nothing is charged until ${shortDay(start)}. From then on it’s ${price(o.cents)} a month.`
-  if (o.kind === 'lapsed') return `Your website is still up. Start again here at ${price(o.cents)} a month: this takes the place of your old ${price(RENEWAL_CENTS)} plan, and it renews on its own each month.`
-  return `We’ve moved our billing to a new company, Whop, so the card you gave us at sign-up doesn’t carry over. Pay here once and it renews on its own each month at ${price(o.cents)}.`
+  return `We’ve moved our billing to a new company, Whop, so the card you gave us at sign-up doesn’t carry over. ${covers} ${start ? `They start when your ${o.kind === 'renewal' ? 'paid month' : '30 days'} end${o.kind === 'renewal' ? 's' : ''} on ${shortDay(start)}, so you lose nothing by paying now. ` : ''}${THEN}`
 }
-export const cancelLine = (cents: number): string => `It’s ${price(cents)} a month and you can cancel anytime: just reply, or text (603) 803-4828.`
-export const payLabel = (o: When & { cents: number }): string => (startsOn(o, o.today) ? `Keep it going for ${price(o.cents)} a month` : `Pay ${price(o.cents)} and keep it going`)
+export const cancelLine = (special: boolean): string => `It’s ${special ? `${PRICE} for ${SPECIAL_MONTHS} months, then ` : ''}${PRICE} a month${special ? ',' : ''} and you can cancel anytime: just reply, or text (603) 803-4828.`
+export const payLabel = (special: boolean): string => (special ? `Pay ${PRICE} for ${SPECIAL_MONTHS} months` : `Pay ${PRICE} and keep it going`)
 
-/** The invoice's lines: label, amount. The last one is what they pay, and when. */
-export function invoiceLines(o: When & { cents: number }): [string, string][] {
+/** The invoice's lines: label, amount. The last one is what they pay today. */
+export function invoiceLines(special: boolean): [string, string][] {
   const two = (c: number) => `$${(c / 100).toFixed(2)}`
-  const start = startsOn(o, o.today)
-  if (!offered(o.cents)) return [['Website, SEO and Genisys OS', '1 month'], ['Total', two(o.cents)]]
-  const deal: [string, string][] = [['Website, SEO and Genisys OS, 1 month', two(RENEWAL_CENTS)], ['Your discount', `-${two(RENEWAL_CENTS - o.cents)}`]]
-  return start ? [...deal, ['Due today', '$0.00'], [`First payment, ${shortDay(start)}`, two(o.cents)]] : [...deal, ['Total today', two(o.cents)]]
+  if (!special) return [['Website, SEO and Genisys OS', '1 month'], ['Total', two(RENEWAL_CENTS)]]
+  return [
+    [`Website, SEO and Genisys OS, ${SPECIAL_MONTHS} months`, two(RENEWAL_CENTS * SPECIAL_MONTHS)],
+    ['New Year’s special', `-${two(RENEWAL_CENTS * (SPECIAL_MONTHS - 1))}`],
+    ['Total today', two(RENEWAL_CENTS)],
+  ]
 }
 
-/** What the lower price gets them, said once near the top. */
-export const dealLine = (cents: number): string => `Your website, your SEO, your business line and the app that catches your leads, all for ${price(cents)} a month instead of ${price(RENEWAL_CENTS)}. That’s ${price(RENEWAL_CENTS - cents)} back in your pocket every month for the same work, and one good job can pay for months of it.`
+/** What the special gets them, said once near the top. */
+export const dealLine = `New Year’s special: pay ${PRICE} and you’re covered for ${SPECIAL_MONTHS} months. That’s your website, your SEO, your business line and the app that catches your leads, all for what one month normally costs. It saves you ${price(RENEWAL_CENTS * (SPECIAL_MONTHS - 1))}, and one good job can pay for all of it.`
 
 /** The answer to "I expected leads by now", before it's asked. Google's words: developers.google.com/search/docs/fundamentals/seo-starter-guide. */
 export const WHY_KEEP_GOING: readonly { title: string; text: string }[] = [
@@ -385,15 +395,17 @@ export function invoiceText(o: Invoice): string {
   const built = [r.pages.total > 1 ? many(r.pages.total, 'page', 'pages') : '', r.articles.length ? many(r.articles.length, 'article', 'articles') : ''].filter(Boolean)
   if (built.length) done.push(`your site has ${list(built)} live`)
   const so = done.length ? `So far: ${list(done)}.` : `${r.site.host} is live.`
-  if (offered(o.cents)) {
-    const start = startsOn(o, o.today)
-    const state = o.kind === 'lapsed' ? `Your last payment for ${r.business} didn’t go through, but your site is still up.` : `Your ${o.kind === 'renewal' ? 'paid month' : '30-day trial'} for ${r.business} ${ended(o)}.`
+  if (o.special) {
+    const state =
+      o.kind === 'lapsed'
+        ? `Your last payment for ${r.business} didn’t go through, but your site is still up.`
+        : `Your ${o.kind === 'renewal' ? 'paid month' : '30-day trial'} for ${r.business} ${ended(o)}. Your site is still up. We switched payment companies, so the card you gave us at sign-up didn’t carry over.`
     return plain(
       [
         `Hi ${r.firstName || 'there'}, it's Alex with Lead Genisys. ${state} ${so}`,
-        `I don't want you to lose that progress, so I got you a better price: ${price(o.cents)} a month instead of ${price(RENEWAL_CENTS)} for the website, SEO, business line and Genisys OS app.`,
+        `New Year's special: pay ${PRICE} and you're covered for ${SPECIAL_MONTHS} months. That's the website, SEO, business line and Genisys OS app, ${SPECIAL_MONTHS} months for the price of 1.`,
         `See everything we've done and claim it: ${o.pageUrl}`,
-        `${start ? `Nothing is charged until ${shortDay(start)}. ` : ''}Cancel anytime. Questions? Just reply. Reply STOP to opt out.`,
+        `${THEN} Questions? Just reply. Reply STOP to opt out.`,
       ].join('\n\n'),
     )
   }

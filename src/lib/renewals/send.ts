@@ -21,7 +21,7 @@ import { isOptOut } from '../winback/plan'
 import { checkoutFor } from './checkout'
 import { broken, invoiceEmail } from './email'
 import { catchRenewalPayments } from './paid'
-import { chargeCents, invoiceText, ownWords, secondThoughts, type Invoice, type Report } from './plan'
+import { invoiceText, isSpecial, ownWords, RENEWAL_CENTS, secondThoughts, type Invoice, type Report } from './plan'
 import { buildReport } from './report'
 import { addLapsed, payingElsewhere, renewalsEarly, renewalsOn, renewalsThrough, ROW, standing, syncRenewals, type Elsewhere, type Row } from './store'
 
@@ -92,7 +92,7 @@ const asked = new Map<string, number>()
 
 export function invoiceOf(r: Pick<Row, 'dueOn' | 'kind' | 'token' | 'offerCents' | 'sendingAt'>, report: Report, now: number): Invoice {
   const pageUrl = hubLink(`/invoice/${r.token}`)
-  return { report, dueOn: r.dueOn, kind: r.kind, today: dayOf(new Date(now)), cents: chargeCents(r), pageUrl, payUrl: `${pageUrl}/pay` }
+  return { report, dueOn: r.dueOn, kind: r.kind, today: dayOf(new Date(now)), special: isSpecial(r), pageUrl, payUrl: `${pageUrl}/pay` }
 }
 
 export type SendResult = { ok: true; email: boolean; text: boolean } | { ok: false; wait: boolean; why: string }
@@ -135,7 +135,7 @@ export async function sendInvoice(id: string, elsewhere: Elsewhere, now: number 
   const ten = digits10(r.phone ?? r.client?.contactPhone)
   const to = ten ? `+1${ten}` : null
   const optedOut = to ? !!(await prisma.appSetting.findUnique({ where: { key: `winback.optout:${to}` } })) || /^Texted .*“(?:stop|unsubscribe)/i.test(r.flag ?? '') : false
-  const claimed = await prisma.renewalInvoice.updateMany({ where: { id, sendingAt: null, paidAt: null, OR: [{ decision: null }, { decision: 'send' }] }, data: { sendingAt: new Date(now), offerCents: invoice.cents, report: built.report, emailError: null, smsError: null } })
+  const claimed = await prisma.renewalInvoice.updateMany({ where: { id, sendingAt: null, paidAt: null, OR: [{ decision: null }, { decision: 'send' }] }, data: { sendingAt: new Date(now), offerCents: RENEWAL_CENTS, report: built.report, emailError: null, smsError: null } })
   if (!claimed.count) return no('Already sent.')
 
   let email = false
@@ -152,12 +152,12 @@ export async function sendInvoice(id: string, elsewhere: Elsewhere, now: number 
   const at = new Date()
   await prisma.renewalInvoice.update({ where: { id }, data: { emailSentAt: email ? at : null, emailTo: r.email, emailError, smsSentAt: sms.sent ? at : null, smsTo: to, smsError: sms.sent ? null : sms.why } })
   if (email || sms.sent) {
-    await writeLedger([{ clientId: r.clientId!, kind: 'invoice', title: `Sent the ${price(invoice.cents)} invoice with a report of the work so far`, detail: [email && `Email to ${r.email}: ${mail.subject}`, sms.sent && `Text to ${to}`, invoice.pageUrl].filter(Boolean).join(' · '), occurredAt: at, source: 'renewal_invoice', sourceId: id }]).catch((err) => console.error('[renewals] ledger:', err))
+    await writeLedger([{ clientId: r.clientId!, kind: 'invoice', title: `Sent the ${price(RENEWAL_CENTS)} invoice (New Year’s special, 3 months) with a report of the work so far`, detail: [email && `Email to ${r.email}: ${mail.subject}`, sms.sent && `Text to ${to}`, invoice.pageUrl].filter(Boolean).join(' · '), occurredAt: at, source: 'renewal_invoice', sourceId: id }]).catch((err) => console.error('[renewals] ledger:', err))
   }
   console.log(`[renewals] ${id}: email ${email ? 'sent' : `not sent (${emailError})`}; text ${sms.sent ? 'sent' : `not sent (${sms.why})`}`)
   if (!email || !sms.sent) {
     const what = !email && !sms.sent ? 'neither the email nor the text went out' : !email ? 'the email didn’t go out, the text did' : 'the text didn’t go out, the email did'
-    await textTeamThrottled(`renewal-${id}`, DAY, `${built.report.business}’s ${price(invoice.cents)} invoice: ${what}. ${hubLink('/payments?tab=renewals')}`, 'Renewal invoices').catch(() => null)
+    await textTeamThrottled(`renewal-${id}`, DAY, `${built.report.business}’s ${price(RENEWAL_CENTS)} invoice: ${what}. ${hubLink('/payments?tab=renewals')}`, 'Renewal invoices').catch(() => null)
   }
   return { ok: true, email, text: sms.sent }
 }

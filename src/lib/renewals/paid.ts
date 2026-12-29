@@ -10,7 +10,7 @@ import { textTeam, textTeamThrottled } from '@/lib/team-sms'
 import { whopMemberships } from '@/lib/whop-signup'
 import { price } from '../keep/plan'
 import { renewalPlanIds } from './checkout'
-import { chargeCents, shortDay } from './plan'
+import { isSpecial, RENEWAL_CENTS, shortDay, SPECIAL_MONTHS } from './plan'
 
 /** What's left to end by hand so nobody is billed in two places. */
 const OLD_PLAN = (kind: string) => (kind === 'lapsed' ? "Cancel their old $297 plan on Whop so they're never billed twice." : "Their old Stripe plan can be cancelled so they're never billed twice.")
@@ -42,9 +42,10 @@ export async function renewalPaid(p: Payer, rowId?: string): Promise<boolean> {
   const saved = await prisma.renewalInvoice.updateMany({ where: { id: row.id, paidAt: null }, data: { paidAt: now, whopMembershipId: p.membershipId } })
   if (!saved.count) return false
   const who = row.client?.name ?? row.name ?? p.name ?? p.email
-  const cost = price(chargeCents(row))
-  if (row.clientId) await writeLedger([{ clientId: row.clientId, kind: 'payment', title: `Paid the ${cost} invoice on Whop`, detail: `Whop membership ${p.membershipId}. Renews every month on Whop until cancelled.`, occurredAt: now, source: 'renewal_paid', sourceId: row.id }]).catch((err) => console.error('[renewals] ledger:', err))
-  await textTeam(`${who} paid their ${cost} invoice on Whop. It renews there every month now. ${OLD_PLAN(row.kind)} ${hubLink('/payments?tab=renewals')}`, 'Invoice paid')
+  const cost = price(RENEWAL_CENTS)
+  const renews = isSpecial(row) ? `It covers ${SPECIAL_MONTHS} months, then it renews there at ${cost} a month` : 'It renews there every month'
+  if (row.clientId) await writeLedger([{ clientId: row.clientId, kind: 'payment', title: `Paid the ${cost} invoice on Whop`, detail: `Whop membership ${p.membershipId}. ${renews} until cancelled.`, occurredAt: now, source: 'renewal_paid', sourceId: row.id }]).catch((err) => console.error('[renewals] ledger:', err))
+  await textTeam(`${who} paid their ${cost} invoice on Whop. ${renews}. ${OLD_PLAN(row.kind)} ${hubLink('/payments?tab=renewals')}`, 'Invoice paid')
   return true
 }
 
@@ -60,7 +61,7 @@ async function cardSaved(p: Payer): Promise<boolean> {
   const saved = await prisma.renewalInvoice.updateMany({ where: { id: row.id, paidAt: null, cardSavedAt: null }, data: { cardSavedAt: now, whopMembershipId: p.membershipId } })
   if (!saved.count) return false
   const who = row.client?.name ?? row.name ?? p.name ?? p.email
-  const cost = price(chargeCents(row))
+  const cost = price(RENEWAL_CENTS)
   if (row.clientId) await writeLedger([{ clientId: row.clientId, kind: 'payment', title: `Saved a card on Whop for ${cost} a month`, detail: `Whop membership ${p.membershipId}. First charge ${shortDay(row.dueOn)}.`, occurredAt: now, source: 'renewal_card', sourceId: row.id }]).catch((err) => console.error('[renewals] ledger:', err))
   await textTeam(`${who} is staying: they saved a card on Whop. ${cost} a month, first charge ${shortDay(row.dueOn)}. ${OLD_PLAN(row.kind)} ${hubLink('/payments?tab=renewals')}`, 'Card saved')
   return true
@@ -68,8 +69,9 @@ async function cardSaved(p: Payer): Promise<boolean> {
 
 /** One membership on an invoice's plan, by where Whop has it. True when that was news. */
 export async function renewalMember(m: Payer & { status: string }, rowId?: string): Promise<boolean> {
-  if (m.status === 'active' || m.status === 'completed') return renewalPaid(m, rowId)
-  if (m.status === 'scheduled' || m.status === 'trialing') return cardSaved(m)
+  // The special takes its payment at checkout, and Whop calls the 3 months it covers a trial.
+  if (['active', 'completed', 'trialing'].includes(m.status)) return renewalPaid(m, rowId)
+  if (m.status === 'scheduled') return cardSaved(m)
   if (['past_due', 'unresolved'].includes(m.status)) await textTeamThrottled(`renewal-declined-${m.membershipId}`, 7 * 24 * 3_600_000, `${m.name ?? m.email ?? 'A client'}'s card was declined on Whop for their monthly plan. ${hubLink('/payments?tab=renewals')}`, 'Card declined')
   return false
 }
@@ -84,7 +86,7 @@ export async function catchRenewalPayments(): Promise<number> {
     const theirs = await prisma.renewalInvoice.findFirst({ where: { whopMembershipId: m.id }, select: { id: true, paidAt: true } })
     if (theirs?.paidAt) continue
     // Nobody it can be matched to is told once, by the webhook; this net only marks the ones it knows.
-    if (!theirs && ['active', 'completed'].includes(m.status) && !(await rowFor(m.email))) continue
+    if (!theirs && ['active', 'completed', 'trialing'].includes(m.status) && !(await rowFor(m.email))) continue
     if (await renewalMember(payer, theirs?.id)) marked++
   }
   return marked

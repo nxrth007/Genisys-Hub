@@ -57,7 +57,7 @@ export function RenewalsTab() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <p className="min-w-0 flex-1 text-sm text-muted-foreground">
-          {on ? `On. ${through ? `Only clients whose date was ${day(through)} or earlier get theirs.` : early ? 'Everyone here gets theirs now, even before their trial ends: they save a card and pay on that day.' : 'Each client gets theirs the day their trial or month ends.'} By email and text, between 11 AM and 8 PM Eastern.` : `Off. Nothing goes out.${waiting ? ` Turning it on sends the ${waiting} already due first.` : ''}`}
+          {on ? `On. ${through ? `Only clients whose date was ${day(through)} or earlier get theirs.` : early ? 'Everyone here gets theirs now, even before their trial ends: their 3 months start when it does.' : 'Each client gets theirs the day their trial or month ends.'} By email and text, between 11 AM and 8 PM Eastern.` : `Off. Nothing goes out.${waiting ? ` Turning it on sends the ${waiting} already due first.` : ''}`}
         </p>
         <button
           type="button"
@@ -98,7 +98,7 @@ export function RenewalsTab() {
                   </td>
                   <td className="max-w-[340px] py-2.5 pr-3 text-muted-foreground">
                     {r.state === 'paid' ? `Paid ${moment(r.paidAt!)}` : r.state === 'saved' ? `Card saved ${moment(r.cardSavedAt!)}, first charge ${day(r.dueOn)}` : r.state === 'sent' ? `Sent ${moment(r.sentAt!)}${r.opens ? `, opened ${r.opens} time${r.opens === 1 ? '' : 's'}` : ', not opened yet'}` : r.state === 'skipped' ? 'Skipped' : (r.why ?? (r.dueOn <= today ? 'Due now' : ''))}
-                    <span className="block">${(r.cents / 100).toLocaleString('en-US')} a month{r.kind === 'lapsed' ? ', last Whop payment failed' : ''}</span>
+                    <span className="block">${(r.cents / 100).toLocaleString('en-US')}{r.special ? ' for 3 months, then monthly' : ' a month'}{r.kind === 'lapsed' ? ', last Whop payment failed' : ''}</span>
                     {r.note && <span className="block">{r.note}</span>}
                     {r.problem && <span className="block text-destructive">{r.problem}</span>}
                   </td>

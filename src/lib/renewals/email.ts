@@ -25,13 +25,13 @@ const ARTICLES = 6
 export function invoiceEmail(o: Invoice): { subject: string; body: string } {
   const r = o.report
   const parts: string[] = []
-  const pay = button(o.payUrl, payLabel(o))
-  const deal = o.cents < RENEWAL_CENTS
-  const lines = invoiceLines(o)
+  const pay = button(o.payUrl, payLabel(o.special))
+  const deal = o.special
+  const lines = invoiceLines(o.special)
 
   parts.push(row(`<span style="font-size:15px;font-weight:700;letter-spacing:.02em">Lead Genisys</span>`, '30px 32px 0'))
   parts.push(row(`<h1 style="margin:0;${FONT};font-size:27px;line-height:1.25;font-weight:800;color:${INK}">Here’s what we’ve done for ${esc(r.business)}</h1>`, '20px 32px 14px'))
-  parts.push(row(`Hi ${esc(r.firstName || 'there')},<br><br>It’s Alex with Lead Genisys. ${esc(periodLine(o))}, ${deal ? 'so here’s what we’ve done so far, what’s next, and a better price to keep it going' : 'so here’s where everything stands, what we’re doing next, and your invoice for the month ahead'}.${deal ? `<br><br><b>${esc(dealLine(o.cents))}</b>` : ''}`))
+  parts.push(row(`Hi ${esc(r.firstName || 'there')},<br><br>It’s Alex with Lead Genisys. ${esc(periodLine(o))}, ${deal ? 'so here’s what we’ve done so far, what’s next, and a New Year’s special to keep it going' : 'so here’s where everything stands, what we’re doing next, and your invoice for the month ahead'}.${deal ? `<br><br><b>${esc(dealLine)}</b>` : ''}`))
 
   // The invoice
   const cell = (a: string, b: string, strong = false) =>
@@ -111,12 +111,12 @@ ${pay}
   parts.push(h2('Our plan for the next month'))
   parts.push(row(r.next.map((x, i) => `<p style="margin:0 0 13px"><b>${i + 1}. ${esc(x.title)}.</b> ${esc(x.text)}</p>`).join('\n')))
 
-  parts.push(h2(`What your ${price(o.cents)} covers`))
+  parts.push(h2(`What your ${price(RENEWAL_CENTS)} covers`))
   parts.push(row(KEEP_INCLUDES.map((x) => `<p style="margin:0 0 7px;${FONT};font-size:15px">&#10003;&nbsp; ${esc(x)}</p>`).join('\n')))
 
   parts.push(row(pay, '26px 32px 0'))
   parts.push(row(`<p style="margin:0;text-align:center;font-size:15px">${link(o.pageUrl, 'See the full breakdown')}</p>`, '16px 32px 0'))
-  parts.push(row(`${esc(cancelLine(o.cents))} If you have any questions, reply to this email and it comes straight to me.<br><br>Alex<br>Lead Genisys`, '26px 32px 0'))
+  parts.push(row(`${esc(cancelLine(o.special))} If you have any questions, reply to this email and it comes straight to me.<br><br>Alex<br>Lead Genisys`, '26px 32px 0'))
   parts.push(row(`<p style="margin:0;font-size:12.5px;line-height:1.5;color:${GREY}">Whop is the company that handles our payments, so you’ll see its name at checkout.<br>Lead Genisys LLC</p>`, '26px 32px 34px'))
 
   const body = `<!DOCTYPE html>

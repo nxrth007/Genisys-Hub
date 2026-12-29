@@ -12,7 +12,7 @@ import { tagadaMembers } from '@/lib/tagada-signup'
 import { textTeamThrottled } from '@/lib/team-sms'
 import { whopMemberships } from '@/lib/whop-signup'
 import { dayOf } from '../keep/plan'
-import { chargeCents, dueOf, judge, PAYING, RENEWAL_CENTS, type Judged } from './plan'
+import { dueOf, isSpecial, judge, PAYING, RENEWAL_CENTS, type Judged } from './plan'
 
 const SWITCH_KEY = 'renewals.on'
 const EARLY_KEY = 'renewals.early'
@@ -162,6 +162,8 @@ export type RenewalRow = {
   kind: string
   /** What theirs charges a month. */
   cents: number
+  /** The New Year's special: the first payment covers 3 months. */
+  special: boolean
   state: Judged['state']
   why: string | null
   note: string | null
@@ -204,7 +206,8 @@ export async function renewalList(): Promise<RenewalList> {
       email: r.email,
       dueOn: r.dueOn,
       kind: r.kind,
-      cents: chargeCents(r),
+      cents: RENEWAL_CENTS,
+      special: isSpecial(r),
       ...standing(r, rows, elsewhere),
       note: r.decisionNote,
       problem: r.sendingAt && !r.paidAt ? [r.emailError && `Email: ${r.emailError}`, r.smsError && `Text: ${r.smsError}`].filter(Boolean).join('. ') || null : null,

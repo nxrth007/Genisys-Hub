@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import ts from 'typescript'
 
-/** The monthly invoices (src/lib/renewals), $297 and the $200 offer: who gets one and when, what it says, and that it goes once. Real modules, fake database, mail and texts. */
+/** The monthly invoices (src/lib/renewals), $297 and the New Year's special: who gets one and when, what it says, and that it goes once. Real modules, fake database, mail and texts. */
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 function loadTs(relPath, stubs = {}, cache = new Map()) {
@@ -144,7 +144,7 @@ const report = (over = {}) => {
   const base = { searches: [{ query: 'fence repair casa grande', position: 7, impressions: 40, clicks: 1 }], pages: { total: 47, indexed: 40 }, gbpLinked: false }
   return { v: 1, business: 'Eddie Do LLC', firstName: 'Edward', site: { href: 'https://x.com', host: 'x.com' }, google: { shown: 738, before: 20, clicks: 8, to: '2026-12-25' }, ...base, articles: [{ title: 'Fence <rules> in Casa Grande', url: 'https://x.com/blog/a', on: '2026-12-21' }], work: plan.workLines(LOG), customers: { count: 2, latest: [{ name: 'Ann', how: 'Called', on: 'Dec 20' }] }, next: plan.gamePlan(base, base.searches), ...over }
 }
-const invoice = (over = {}) => ({ report: report(), dueOn: '2026-12-27', kind: 'trial', today: '2026-12-28', cents: 29_700, pageUrl: 'https://os.example/invoice/t', payUrl: 'https://os.example/invoice/t/pay', ...over })
+const invoice = (over = {}) => ({ report: report(), dueOn: '2026-12-27', kind: 'trial', today: '2026-12-28', special: false, pageUrl: 'https://os.example/invoice/t', payUrl: 'https://os.example/invoice/t/pay', ...over })
 
 test('the text carries their numbers, the price, the link and STOP, in plain characters', () => {
   assert.equal(
@@ -205,7 +205,7 @@ function hub(over = {}) {
     '@/lib/disputes/ledger': { writeLedger: async (rows) => (out.ledger.push(...rows), rows.length) },
     '@/lib/seo/portfolio': { startSweep: async () => void out.sweeps++ },
     '@/lib/whop-signup': { whopMemberships: async () => { if (world.whopDown) throw new Error('Whop returned 502'); return world.whop } },
-    '@/lib/whop': { createWhopMonthlyPlan: async (o) => { if (world.planFails) throw new Error('Whop returned 403.'); (world.plans ??= []).push(o); return `plan_${o.cents}_${o.startsAt?.slice(0, 10) ?? 'now'}` } },
+    '@/lib/whop': { createWhopPrepaidPlan: async (o) => { if (world.planFails) throw new Error('Whop returned 403.'); (world.plans ??= []).push(o); return `plan_${o.days}` } },
     '@/lib/tagada-signup': { tagadaMembers: async () => [] },
     '@/lib/stripe-billing': { clientsForBilling: async () => over.clients ?? [{ id: 'c1', emails: ['ed@x.com', 'office@x.com'], archived: false, lifecycle: 'onboarding', people: ['Edward'] }], clientSubscriptionsView: async () => world.stripe ?? { error: 'Stripe answered 401', rows: [] } },
     './report': { buildReport: async () => ({ ok: true, report: report(), siteId: 's1', googleAt: world.googleAt }) },
@@ -310,7 +310,7 @@ test('a payment is matched by any of their emails, told once, and never invoiced
   assert.equal(await h.paid.catchRenewalPayments(), 1)
   assert.equal(await h.paid.renewalPaid({ membershipId: 'mem_9', email: 'ed@x.com', name: null }), false)
   assert.equal(h.team.length, 1)
-  assert.match(h.team[0], /Eddie Do LLC paid their \$200 invoice/)
+  assert.match(h.team[0], /Eddie Do LLC paid their \$297 invoice on Whop\. It covers 3 months, then it renews there at \$297 a month\./)
   assert.equal(h.store.standing({ ...h.world.row }, [], await h.store.payingElsewhere()).state, 'paid')
 })
 
@@ -329,45 +329,54 @@ test('the dates are kept when Stripe goes dark, and a sent invoice keeps its dat
   assert.equal(h.world.row.dueOn, '2027-01-09')
 })
 
-// --- The $200 offer (Ethan, 2026-12-28) ------------------------------------------------------------
+// --- The New Year's special: $297 covers 3 months (Alex, 2026-12-28) ---------------------------------
 
-const EARLY = { cents: 20_000, dueOn: '2027-01-14', today: '2026-12-29' }
+const EARLY = { special: true, dueOn: '2027-01-14', today: '2026-12-29' }
 
-test('the offer: before their day they save a card, after it they pay, and both see the real price', () => {
-  const early = plan.invoiceText(invoice(EARLY))
-  for (const s of ['ends on January 14', '$200 a month instead of $297', 'Nothing is charged until January 14', 'Cancel anytime', 'Reply STOP']) assert.ok(early.includes(s), s)
-  assert.doesNotMatch(early, /[^\x20-\x7E\n]/)
-  assert.deepEqual(plan.invoiceLines(invoice(EARLY)).slice(-2), [['Due today', '$0.00'], ['First payment, January 14', '$200.00']])
-  const now = invoice({ cents: 20_000 })
-  assert.doesNotMatch(plan.invoiceText(now), /Nothing is charged/)
-  assert.deepEqual(plan.invoiceLines(now).at(-1), ['Total today', '$200.00'])
-  const lapsed = invoice({ cents: 20_000, kind: 'lapsed', dueOn: '2027-01-14', today: '2026-12-29' })
+test('the special: what they pay today, what it covers, and what comes after are said every time', () => {
+  const now = plan.invoiceText(invoice({ special: true }))
+  for (const s of ['ended on December 27', 'site is still up', 'the card you gave us at sign-up didn\'t carry over', 'pay $297 and you\'re covered for 3 months', 'After that it\'s $297 a month until you cancel', 'Reply STOP']) assert.ok(now.includes(s), s)
+  assert.doesNotMatch(now, /[^\x20-\x7E\n]/)
+  assert.deepEqual(plan.invoiceLines(true).map((l) => l[1]), ['$891.00', '-$594.00', '$297.00'])
+  assert.match(plan.whyPayHere(invoice(EARLY)), /start when your 30 days end on January 14/)
+  assert.doesNotMatch(plan.whyPayHere(invoice({ special: true })), /They start/)
+  const lapsed = invoice({ special: true, kind: 'lapsed', dueOn: '2027-01-14', today: '2026-12-29' })
   assert.match(plan.invoiceText(lapsed), /last payment for Eddie Do LLC didn't go through, but your site is still up/)
-  assert.doesNotMatch(plan.invoiceText(lapsed), /trial|Nothing is charged/)
-  assert.match(plan.whyPayHere(lapsed), /takes the place of your old \$297 plan/)
+  assert.doesNotMatch(plan.invoiceText(lapsed), /trial|sign-up/)
+  assert.match(plan.whyPayHere(lapsed), /After that it’s \$297 a month until you cancel\. This takes the place of your old \$297 plan/)
 })
 
-test('the offer email sells it without a promise, and only claims the parts of Genisys OS that work', () => {
+test('the special’s email sells it without a promise, and only claims the parts of Genisys OS that work', () => {
   const os = { number: '(855) 609-0482', missed: true, replies: false, waiting: false, login: false }
-  const { subject, body } = mail.invoiceEmail(invoice({ ...EARLY, report: report({ os }) }))
-  assert.equal(subject, 'Eddie Do LLC: your results so far, and $97 off every month')
-  for (const s of ['-$97.00', '$297.00', 'Due today', 'First payment, January 14', '(855) 609-0482', 'gets a text back right away', 'can take several months', 'your site comes down', 'nothing is charged until January 14']) assert.ok(body.includes(s), s)
+  const { subject, body } = mail.invoiceEmail(invoice({ special: true, report: report({ os }) }))
+  assert.equal(subject, 'Eddie Do LLC: your results so far, and 3 months for the price of 1')
+  for (const s of ['-$594.00', '$891.00', 'Total today', 'Pay $297 for 3 months', 'After that it’s $297 a month until you cancel', '(855) 609-0482', 'gets a text back right away', 'can take several months', 'your site comes down', 'It’s $297 for 3 months, then $297 a month, and you can cancel anytime']) assert.ok(body.includes(s), s)
   assert.ok(!body.includes('starts a chat'), 'their form isn’t connected')
-  assert.doesNotMatch(body, /guarantee|\bfree\b|rank #1|Stripe/i)
+  assert.doesNotMatch(body, /guarantee|\bfree\b|rank #1|Stripe|\$200/i)
   assert.ok(body.split('\n').every((l) => Buffer.byteLength(l) < 950))
-  assert.doesNotMatch(mail.invoiceEmail(invoice({ ...EARLY, report: report({ os: null }) })).body, /Genisys OS app does/)
+  assert.doesNotMatch(mail.invoiceEmail(invoice({ special: true, report: report({ os: null }) })).body, /Genisys OS app does/)
 })
 
-test('the ones already sent stay at $297; the rest go at $200 and keep that price', async () => {
-  assert.equal(plan.chargeCents({ offerCents: null, sendingAt: new Date(NOW) }), 29_700)
-  assert.equal(plan.chargeCents({ offerCents: null, sendingAt: null }), 20_000)
+test('the four sent before it keep the plain $297 plan; everyone after gets the special', async () => {
+  assert.equal(plan.isSpecial({ offerCents: null, sendingAt: new Date(NOW) }), false)
   const h = hub()
   assert.equal((await h.send.sendInvoice('r1', await h.store.payingElsewhere(), NOW)).ok, true)
-  assert.equal(h.world.row.offerCents, 20_000)
-  assert.equal(h.world.plans[0].startsAt, null)
+  assert.equal(plan.isSpecial(h.world.row), true)
+  assert.deepEqual([h.world.plans[0].days, h.world.plans[0].cents], [90, 29_700])
+  assert.match(await h.page.payLinkFor('t'.repeat(24)), /plan_/)
+  const first = hub({ row: { sendingAt: new Date(NOW), report: report() } })
+  assert.match(await first.page.payLinkFor('t'.repeat(24)), new RegExp(plan.RENEWAL_PLAN))
 })
 
-test('early: off waits for their day, on writes to them now with the first charge that day', async () => {
+test('someone in their 3 paid months counts as paid, though Whop calls it a trial', async () => {
+  const h = hub({ settings: { 'renewals.plan:special:90': 'plan_x' }, row: { sendingAt: new Date(NOW), offerCents: 29_700, kind: 'lapsed' }, whop: [{ id: 'mem_7', email: 'ed@x.com', name: null, status: 'trialing', planId: 'plan_x' }] })
+  assert.equal(await h.paid.catchRenewalPayments(), 1)
+  assert.ok(h.world.row.paidAt)
+  assert.match(h.team[0], /Cancel their old \$297 plan on Whop/)
+  assert.equal(await h.paid.catchRenewalPayments(), 0)
+})
+
+test('early: off waits for their day, on writes to them now and the 3 months start that day', async () => {
   const row = { dueOn: '2027-01-14', stripeStatus: 'trialing' }
   const off = hub({ settings: ON, row })
   await live(() => off.send.maybeSendRenewalInvoices(NOW))
@@ -375,7 +384,7 @@ test('early: off waits for their day, on writes to them now with the first charg
   const on = hub({ settings: { ...ON, 'renewals.early': 'on' }, row })
   await live(() => on.send.maybeSendRenewalInvoices(NOW))
   assert.equal(on.mail.length, 1)
-  assert.equal(on.world.plans[0].startsAt, '2027-01-14T17:00:00.000Z')
+  assert.equal(on.world.plans[0].days, 107, 'the 17 days they have left, then the 3 months')
 })
 
 test('a cut-off date: due by then goes out, due after it waits even once its day has come', async () => {
@@ -396,14 +405,14 @@ test('no checkout, no message', async () => {
 })
 
 test('a saved card is told once, stops the pay button and any invoice, then counts as paid when it is charged', async () => {
-  const settings = { 'renewals.plan:20000:2027-01-14': 'plan_x' }
+  const settings = { 'renewals.plan:special:107': 'plan_x' }
   const member = { id: 'mem_5', email: 'ed@x.com', name: null, status: 'scheduled', planId: 'plan_x' }
-  const h = hub({ settings, row: { dueOn: '2027-01-14', report: report(), sendingAt: new Date(NOW), offerCents: 20_000 }, whop: [member] })
+  const h = hub({ settings, row: { dueOn: '2027-01-14', report: report(), sendingAt: new Date(NOW), offerCents: 29_700 }, whop: [member] })
   assert.ok(await h.page.payLinkFor('t'.repeat(24)))
   assert.equal(await h.paid.catchRenewalPayments(), 1)
   assert.equal(await h.paid.catchRenewalPayments(), 0)
   assert.equal(h.team.length, 1)
-  assert.match(h.team[0], /saved a card on Whop\. \$200 a month, first charge January 14/)
+  assert.match(h.team[0], /saved a card on Whop\. \$297 a month, first charge January 14/)
   assert.equal(await h.page.payLinkFor('t'.repeat(24)), null)
   assert.equal(h.store.standing({ ...h.world.row }, [], await h.store.payingElsewhere()).state, 'saved')
   member.status = 'past_due'

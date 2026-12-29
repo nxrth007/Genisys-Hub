@@ -8,7 +8,7 @@ import { getSecretByName } from './vault-service'
  *
  * The key lives in the Vault rather than an env var so it can be rotated
  * from /vault without a redeploy, matching how the GHL tokens work. It is
- * used to read, and to make a renewal plan (createWhopMonthlyPlan): never to charge or refund.
+ * used to read, and to make a renewal plan (createWhopPrepaidPlan): never to charge or refund.
  */
 
 const BASE = 'https://api.whop.com/api/v1'
@@ -481,13 +481,14 @@ async function whopList(
 const PLANS_VERSION = '2026-12-23'
 
 /**
- * A hidden monthly plan on the same product as another plan; returns its id. `startsAt`: checkout saves the card
- * without charging it, and Whop makes the first charge then. The one thing this file writes to Whop: it moves no money.
+ * A hidden plan on the same product as another; returns its id. Checkout takes one month's price, which covers `days`,
+ * then the same price is charged every 30 days. The one thing this file writes to Whop: it moves no money.
  */
-export async function createWhopMonthlyPlan(o: { likePlanId: string; cents: number; startsAt: string | null; note: string; idempotencyKey: string }): Promise<string> {
+export async function createWhopPrepaidPlan(o: { likePlanId: string; cents: number; days: number; note: string; idempotencyKey: string }): Promise<string> {
   const like = await whopGet(`/variants/${encodeURIComponent(o.likePlanId)}`, PLANS_VERSION)
   const productId = str(obj(like.product).id) ?? str(like.product_id)
   if (!productId) throw new Error(`Whop didn’t name the product of ${o.likePlanId}.`)
+  const dollars = o.cents / 100
   const res = await fetch(`${BASE}/variants`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${await readKey()}`, Accept: 'application/json', 'Content-Type': 'application/json', 'Api-Version-Date': PLANS_VERSION, 'Idempotency-Key': o.idempotencyKey },
@@ -496,12 +497,12 @@ export async function createWhopMonthlyPlan(o: { likePlanId: string; cents: numb
       billing_type: 'renewal',
       billing_period: 30,
       currency: 'usd',
-      initial_price: 0,
-      renewal_price: o.cents / 100,
+      initial_price: dollars,
+      renewal_price: dollars,
+      trial_period_days: o.days,
       unlimited_stock: true,
       visibility: 'hidden',
       internal_notes: o.note,
-      ...(o.startsAt ? { metadata: { subscription_starts_at: o.startsAt } } : {}),
     }),
     cache: 'no-store',
     signal: AbortSignal.timeout(20_000),
@@ -509,9 +510,9 @@ export async function createWhopMonthlyPlan(o: { likePlanId: string; cents: numb
   if (!res.ok) throw new WhopError(whopMessage(await res.text().catch(() => '')) ?? `Whop returned ${res.status}.`, res.status)
   const made = (await res.json()) as Raw
   const id = str(made.id)
-  // A plan that came back at another price, or without its start date, would charge someone wrongly.
-  if (!id || amt(made.renewal_price) !== o.cents / 100 || (amt(made.initial_price) ?? 0) !== 0) throw new Error('Whop made the plan at a different price than asked.')
-  if (o.startsAt && Date.parse(String(obj(made.metadata).subscription_starts_at)) !== Date.parse(o.startsAt)) throw new Error('Whop didn’t keep the plan’s start date.')
+  // Without the days, checkout would take the first month on top of the first price: $594.
+  if (!id || amt(made.initial_price) !== dollars || amt(made.renewal_price) !== dollars || amt(made.trial_period_days) !== o.days || amt(made.billing_period) !== 30) throw new Error('Whop made the plan differently than asked.')
+  if (amt(made.initial_price_due) !== null && amt(made.initial_price_due) !== dollars) throw new Error(`Whop’s checkout would charge $${amt(made.initial_price_due)}, not $${dollars}.`)
   return id
 }
 

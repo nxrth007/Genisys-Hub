@@ -42,7 +42,7 @@ export function InvoiceView({ token, page, staff }: { token: string; page: Invoi
           <section className="gos-slab gos-brackets mt-9 border border-border p-6 sm:p-8">
             <h2 className="gos-title text-[30px]">{paid ? 'Paid' : 'You’re all set'}</h2>
             <p className="mt-3 text-[15px] leading-relaxed text-muted-foreground">
-              {!paid && w.savedFor ? `Your first payment is on ${longDay(w.savedFor)}. ` : ''}Your plan renews on its own each month. {w.cancel}
+              {!paid && w.savedFor ? `Your first payment is on ${longDay(w.savedFor)}. ` : ''}{w.deal ? '' : 'Your plan renews on its own each month. '}{w.cancel}
             </p>
           </section>
         ) : (
@@ -54,7 +54,7 @@ export function InvoiceView({ token, page, staff }: { token: string; page: Invoi
             <p className="mt-3 flex items-baseline gap-2">
               <span className="gos-figure text-[56px]">{price(w.cents)}</span>
               <span className="text-[17px] text-muted-foreground">
-                a month{w.deal && <span className="ml-2 line-through">$297</span>}
+                {w.per}{w.was && <span className="ml-2 line-through">{w.was}</span>}
               </span>
             </p>
             {w.deal && (

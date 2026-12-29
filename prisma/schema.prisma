@@ -4044,7 +4044,7 @@ model RenewalInvoice {
   lastOpenedAt     DateTime?
   paidAt           DateTime?
   whopMembershipId String?
-  /// What this one was sent for, a month. Null on the ones sent before the $200 offer: $297.
+  /// What this one was sent for at checkout. Set: the New Year's special (covers 3 months). Null on the four sent before it.
   offerCents       Int?
   /// They saved a card on Whop before their 30 days ended; the first charge is still ahead.
   cardSavedAt      DateTime?
