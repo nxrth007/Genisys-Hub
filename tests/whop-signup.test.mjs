@@ -176,13 +176,13 @@ test('a sign-up on an older plan still only texts the team', async () => {
   assert.deepEqual(ctx.team, ['old-plan sign-up: maria@example.com'])
 })
 
-test("someone who started and didn't pay gets one text at the $1 price, then the follow-ups, never twice", async () => {
+test("someone who started and didn't finish gets one text about the free trial, then the follow-ups, never twice", async () => {
   const ctx = setup()
   await start(ctx)
   assert.equal(await ctx.texts.nudgeUnfinishedStarts(NOW - 20 * MIN), 0, 'not before half an hour')
   assert.equal(await ctx.texts.nudgeUnfinishedStarts(NOW), 1)
   assert.equal(await ctx.texts.nudgeUnfinishedStarts(NOW + 10 * MIN), 0)
-  assert.match(ctx.sms[0].message, /It's \$1 for your first 30 days, then \$297\/mo/)
+  assert.match(ctx.sms[0].message, /It's \$0 today, free for 30 days, cancel anytime:/)
   assert.equal(await ctx.texts.followUpStarts(NOW + DAY), 0)
   // Stripe being shut must not hold these up, and its own look must leave them alone.
   assert.equal(await ctx.stripeAlerts.followUpUnfinishedSignups(NOW + 2 * DAY), 0)
@@ -190,7 +190,7 @@ test("someone who started and didn't pay gets one text at the $1 price, then the
   assert.equal(await ctx.texts.followUpStarts(NOW + 5 * DAY), 1)
   assert.equal(await ctx.texts.followUpStarts(NOW + 7 * DAY), 0)
   assert.equal(ctx.sms.length, 3)
-  for (const { message } of ctx.sms) assert.doesNotMatch(message, /\$0|free (for )?30 days|30 days free/)
+  for (const { message } of ctx.sms) assert.doesNotMatch(message, /\$1\b/)
   assert.ok(ctx.store.has('stripe.nudgeDone:whop:maria@example.com'))
 })
 

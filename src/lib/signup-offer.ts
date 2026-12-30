@@ -12,7 +12,7 @@
  * Change both together, or a text promises a price the page doesn't have.
  */
 export type SignupOffer = 'whop' | 'tagada' | 'stripe'
-export const SIGNUP_OFFER = 'tagada' as SignupOffer
+export const SIGNUP_OFFER = 'whop' as SignupOffer
 
 /** Whether the first 30 days cost $1 on this offer, instead of nothing. */
 export const costsDollar = (offer: SignupOffer): boolean => offer === 'tagada'
