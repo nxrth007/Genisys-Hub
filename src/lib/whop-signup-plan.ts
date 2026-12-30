@@ -3,18 +3,29 @@
  * saving and texting).
  *
  * The page asks for name, email and phone, and has them tick the Terms. It tells the Hub who's
- * starting (POST /api/public/signup-start), opens Whop's $1 checkout with that email locked in, and
- * sends them to the onboarding form with ?session_id=pay_…, which the Hub confirms with Whop
- * (/api/public/checkout-verify). What they typed also rides on the payment and the membership as
- * Whop metadata (signup_id, name, phone, terms_version, terms_accepted_at), so a sign-up is matched
- * even when someone signed in to Whop pays under another email.
+ * starting (POST /api/public/signup-start), opens Whop's checkout with that email locked in, and
+ * sends them to the onboarding form with ?session_id=signup_…, the page's own id for the sign-up,
+ * which the Hub looks up on Whop's memberships (/api/public/checkout-verify). Not the payment's id:
+ * nothing is due on the free trial, and Whop lists no payment for one until the first $297. (The $1
+ * sign-ups of December 2026 came with their payment, pay_…, which still works.) What they typed also
+ * rides on the membership as Whop metadata (signup_id, name, phone, terms_version,
+ * terms_accepted_at), so a sign-up is matched even when someone signed in to Whop joins under
+ * another email.
  *
  * Whop answers in two shapes (src/lib/whop.ts); everything here reads either. Pure: the tests load it.
  */
-import { WHOP_TRIAL_PLAN } from './signup-offer'
+import { WHOP_DOLLAR_PLAN, WHOP_FREE_PLANS } from './signup-offer'
 import { shortDate } from './stripe-onboarding-plan'
 
 export const WHOP_PAYMENT_ID = /^pay_[A-Za-z0-9]{6,64}$/
+/** The page's own id for a sign-up, as the onboarding form gets it: signup_<signup_id>. */
+export const SIGNUP_SESSION_ID = /^signup_[A-Za-z0-9-]{8,64}$/
+export const signupSessionId = (signupId: string): string => `signup_${signupId}`
+
+/** Every plan the page has sold on Whop. */
+const PAGE_PLANS = new Set<string>([...WHOP_FREE_PLANS, WHOP_DOLLAR_PLAN])
+/** Whether their first 30 days cost $1, so nothing calls them free. */
+export const paidDollar = (planId: string | null): boolean => planId === WHOP_DOLLAR_PLAN
 
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -145,6 +156,14 @@ export function judgePayment(payment: WhopTrialPayment, membership: WhopTrialMem
   return memberFrom(membership, { email: payment.email, name: payment.name, phone: payment.phone })
 }
 
+/** The membership of one sign-up from the page. Whop can take a second to show it, so a miss is asked again. */
+export function judgeSignup(memberships: WhopTrialMembership[], signupId: string): WhopMember | NotWhopMember {
+  const theirs = memberships.filter((m) => m.signupId === signupId)
+  if (!theirs.length) return { valid: false, reason: 'no Whop membership from this sign-up', retry: true }
+  const answers = theirs.map((m) => memberFrom(m))
+  return answers.find((a) => a.valid) ?? answers[0]
+}
+
 /** The newest running membership under an email, for a client who comes back without their link. */
 export function judgeEmail(memberships: WhopTrialMembership[], email: string): WhopMember | NotWhopMember {
   const theirs = memberships.filter((m) => m.email === email.trim().toLowerCase())
@@ -162,14 +181,15 @@ export const ALREADY_A_MEMBER = 'This email already has an account with us. Chec
 export const TRIAL_USED = 'This email has already used its trial. Contact ethan@leadgenisys.com to restart.'
 
 /**
- * Why this email can't start the $1 month, or null when it can. An account that's running (or
- * behind on a payment) is an account; a $1 month that ended is used up. People who left the old
- * Whop plans never had this trial, so they're welcome.
+ * Why this email can't start the free trial, or null when it can. An account that's running (or
+ * behind on a payment) is an account; a trial that ended is used up, whichever of the page's plans it
+ * was on. That matters for money: Whop gives each person one trial per plan, and charges someone
+ * who had it before the full $297 at checkout. People who left a plan sold elsewhere are welcome.
  */
 export function startRefusal(memberships: WhopTrialMembership[], email: string): string | null {
   const theirs = memberships.filter((m) => m.email === email.trim().toLowerCase())
   if (theirs.some((m) => HAS_ACCOUNT.has(m.status))) return ALREADY_A_MEMBER
-  if (theirs.some((m) => (m.planId === WHOP_TRIAL_PLAN || !!m.signupId) && ['canceled', 'expired', 'completed'].includes(m.status))) return TRIAL_USED
+  if (theirs.some((m) => fromSignupPage(m) && ['canceled', 'expired', 'completed'].includes(m.status))) return TRIAL_USED
   return null
 }
 
@@ -238,11 +258,11 @@ export function unfinishedStarts(starts: SignupStart[], memberships: WhopTrialMe
 }
 
 /** The team's text about a sign-up from the page. `welcomeMissed`: why the person's own text didn't go, when it didn't. */
-export function trialSignupText(o: { name: string | null; email: string | null; trialEnd: string | null; bankChecked: boolean | null; welcomeMissed: string | null; link: string }): string {
+export function trialSignupText(o: { name: string | null; email: string | null; trialEnd: string | null; paidTrial: boolean; bankChecked: boolean | null; welcomeMissed: string | null; link: string }): string {
   const who = o.name ?? o.email ?? 'Someone'
   const charge = shortDate(o.trialEnd)
-  return `Genisys: New sign-up! ${who}${o.name && o.email ? ` (${o.email})` : ''} paid $1 on Whop and started their first 30 days${charge ? `; the $297 charge is ${charge}` : ''}.${o.bankChecked === false ? ' Their bank skipped the 3D Secure check.' : ''}${o.welcomeMissed ? ` Their welcome text didn't go out: ${o.welcomeMissed}.` : ''} ${o.link}`
+  return `Genisys: New sign-up! ${who}${o.name && o.email ? ` (${o.email})` : ''} ${o.paidTrial ? 'paid $1 on Whop and started their first 30 days' : 'started the 30-day free trial on Whop'}${charge ? `; the $297 charge is ${charge}` : ''}.${o.bankChecked === false ? ' Their bank skipped the 3D Secure check.' : ''}${o.welcomeMissed ? ` Their welcome text didn't go out: ${o.welcomeMissed}.` : ''} ${o.link}`
 }
 
 /** Whether a membership came through free.leadgenisys.com (the welcome text and emails are for those, not for a payment link's). */
-export const fromSignupPage = (m: { planId: string | null; signupId: string | null }): boolean => !!m.signupId || m.planId === WHOP_TRIAL_PLAN
+export const fromSignupPage = (m: { planId: string | null; signupId: string | null }): boolean => !!m.signupId || (!!m.planId && PAGE_PLANS.has(m.planId))

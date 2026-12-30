@@ -7,18 +7,19 @@ import { CHECKOUT_SESSION_ID } from '@/lib/stripe-onboarding-plan'
 import { TagadaUnavailable } from '@/lib/tagada'
 import { tagadaEmailMember, tagadaOrderMember } from '@/lib/tagada-signup'
 import { TAGADA_ORDER_ID } from '@/lib/tagada-signup-plan'
-import { whopEmailMember, whopPaymentMember, WhopUnavailable } from '@/lib/whop-signup'
-import { WHOP_PAYMENT_ID } from '@/lib/whop-signup-plan'
+import { whopEmailMember, whopPaymentMember, whopSignupMember, WhopUnavailable } from '@/lib/whop-signup'
+import { SIGNUP_SESSION_ID, WHOP_PAYMENT_ID } from '@/lib/whop-signup-plan'
 
 /**
  * POST /api/public/checkout-verify — the onboarding form's question "may this
  * person onboard?" (clientonboarding.leadgenisys.com, repo
  * nxrth007/genisysclientonboarding, src/lib/checkout.server.ts).
  *
- * A client signs up at free.leadgenisys.com and is sent to the form with ?session_id=: the id of
- * their Whop payment (pay_…, $1 for the first 30 days, since 2026-12-24), of their Tagada order
- * (order_…, the same offer) or of their Stripe checkout (cs_live_…, the 30-day free trial).
- *   { session_id }  → is that payment or checkout complete, with a trialing or active subscription?
+ * A client signs up at free.leadgenisys.com and is sent to the form with ?session_id=: the page's id
+ * for their free trial on Whop (signup_…; Whop lists no payment when nothing is due), of their Stripe
+ * checkout (cs_live_…, the same trial), or of a $1 sign-up from December 2026: a Whop payment
+ * (pay_…) or a Tagada order (order_…).
+ *   { session_id }  → is that sign-up, payment or checkout complete, with a trialing or active subscription?
  *   { email }       → a client who lost the link and confirmed this email instead:
  *                     does someone with it have a trialing or active subscription, on Whop, Tagada or Stripe?
  *
@@ -87,13 +88,14 @@ export async function POST(req: NextRequest) {
   const email = isObj(body) && typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
   if (!sessionId && !email) return json({ valid: false, error: 'session_id or email required' }, 400)
   const onWhop = WHOP_PAYMENT_ID.test(sessionId)
+  const fromPage = SIGNUP_SESSION_ID.test(sessionId)
   const onTagada = TAGADA_ORDER_ID.test(sessionId)
-  if (sessionId && !onWhop && !onTagada && !CHECKOUT_SESSION_ID.test(sessionId)) return json({ valid: false, error: 'Invalid session_id' }, 400)
+  if (sessionId && !onWhop && !fromPage && !onTagada && !CHECKOUT_SESSION_ID.test(sessionId)) return json({ valid: false, error: 'Invalid session_id' }, 400)
   if (!sessionId && !EMAIL.test(email)) return json({ valid: false, error: 'Invalid email' }, 400)
 
   const asked = sessionId ? 'session' : 'email'
   try {
-    const m = onWhop ? await whopPaymentMember(sessionId) : onTagada ? await tagadaOrderMember(sessionId) : sessionId ? await checkoutMember(sessionId) : await memberByEmail(email)
+    const m = fromPage ? await whopSignupMember(sessionId) : onWhop ? await whopPaymentMember(sessionId) : onTagada ? await tagadaOrderMember(sessionId) : sessionId ? await checkoutMember(sessionId) : await memberByEmail(email)
     if (!m.valid) {
       console.log(`[checkout-verify] ${sessionId || email}: not a member (${m.reason})`)
       void noteStripeStatus('verify', { at: new Date().toISOString(), outcome: 'not_member', asked })

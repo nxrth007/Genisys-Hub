@@ -10,7 +10,7 @@ import { markTrackerStep } from '@/lib/onboarding-tracker'
 import { whopSignupDetails, WhopUnavailable, type WhopSignupDetails } from '@/lib/whop-signup'
 import { followUpStarts, nudgeUnfinishedStarts } from '@/lib/whop-signup-texts'
 import { claimSignup, isUniqueViolation, type ClaimSource, type ClaimStore } from '@/lib/whop-signup-claim'
-import { trialSignupText } from '@/lib/whop-signup-plan'
+import { paidDollar, trialSignupText } from '@/lib/whop-signup-plan'
 import { renewalPlanIds } from '@/lib/renewals/checkout'
 import { renewalMember } from '@/lib/renewals/paid'
 
@@ -22,9 +22,9 @@ import { renewalMember } from '@/lib/renewals/paid'
  * already there, so turning this on never texts about old sign-ups. Seen ids live in AppSetting
  * `whop.signupAlerts`.
  *
- * Someone who came through free.leadgenisys.com ($1 today since 2026-12-24) also gets the same
+ * Someone who came through free.leadgenisys.com (the 30-day free trial) also gets the same
  * welcome text and email as a Stripe sign-up, and the same check looks after the people who started
- * there and didn't pay (src/lib/whop-signup-texts.ts).
+ * there and didn't finish (src/lib/whop-signup-texts.ts).
  */
 
 const KEY = 'whop.signupAlerts'
@@ -96,7 +96,7 @@ export async function maybeAlertWhopSignups(): Promise<number> {
     }
     // Only joined memberships are remembered: a checkout still in draft is announced once it turns active.
     await save({ seen: [...seen].slice(-1000), since: state.since })
-    // People who started on the signup page and haven't paid: one text, then follow-ups on days 2 and 5.
+    // People who started on the signup page and haven't finished: one text, then follow-ups on days 2 and 5.
     for (const [what, run] of [['unfinished sign-up texts', nudgeUnfinishedStarts], ['follow-up texts', followUpStarts]] as const) {
       await run().catch((err) => {
         if (err instanceof WhopUnavailable || err instanceof TagadaUnavailable) console.warn(`[whop-signups] ${what}: ${err.message}`)
@@ -139,9 +139,9 @@ export async function announceWhopSignup(n: WhopNews, source: ClaimSource, given
     // The person hears first: thanks, and the onboarding form's link for later. Then the same by email, with what the form asks for.
     const welcome = await welcomeNewMember({ phone: d.phone, name, signedUpAt: d.startedAt, now })
     if (!welcome.sent) console.warn(`[whop-signups] ${n.membershipId}: no welcome text: ${welcome.why}`)
-    const mail = await sendWelcomeEmail({ customerId: n.membershipId, email, name, sessionId: d.payment?.id ?? null, trialEnd: d.trialEnd, paidTrial: true, now })
+    const mail = await sendWelcomeEmail({ customerId: n.membershipId, email, name, sessionId: d.sessionId, trialEnd: d.trialEnd, paidTrial: paidDollar(d.planId), now })
     if (!mail.sent) console.warn(`[whop-signups] ${n.membershipId}: no welcome email: ${mail.why}`)
-    text = trialSignupText({ name, email, trialEnd: d.trialEnd, bankChecked: d.payment?.bankChecked ?? null, welcomeMissed: welcome.sent ? null : welcome.why, link: hubLink('/payments') })
+    text = trialSignupText({ name, email, trialEnd: d.trialEnd, paidTrial: paidDollar(d.planId), bankChecked: d.payment?.bankChecked ?? null, welcomeMissed: welcome.sent ? null : welcome.why, link: hubLink('/payments') })
   }
   const sent = await textTeam(text, 'Whop sign-up')
   // Ethan's onboarding tracker: tick "Sign-Up Link Completed" (adds the client's row if there isn't one yet).

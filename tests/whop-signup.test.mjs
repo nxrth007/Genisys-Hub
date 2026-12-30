@@ -39,7 +39,8 @@ function loader(stubs) {
   return load
 }
 
-const PLAN = 'plan_oN17GMNGTyvgq'
+const PLAN = 'plan_dqjdSulVqeAd9'
+const DOLLAR_PLAN = 'plan_oN17GMNGTyvgq'
 const NOW = Date.parse('2026-12-28T19:00:00Z') // 2 PM Eastern
 const MIN = 60_000
 const DAY = 24 * 60 * MIN
@@ -140,16 +141,24 @@ const start = (ctx, over = {}, at = NOW - 40 * MIN) => ctx.signup.saveStart({ v:
 const news = { membershipId: 'mem_1', email: 'maria@example.com', name: null, username: 'maria123', product: 'Lead Genisys Website Services', price: '$297.00 / month' }
 
 test('a sign-up from the page: welcome text, welcome email with their own link, one text to the team', async () => {
-  const ctx = setup({ memberships: [membership()], payments: [payment()] })
+  // A free trial: Whop has a membership and no payment.
+  const ctx = setup({ memberships: [membership()] })
   assert.equal(await ctx.alerts.announceWhopSignup(news, 'webhook', undefined, NOW), true)
   assert.equal(await ctx.alerts.announceWhopSignup(news, 'poll', undefined, NOW), false, 'whichever hears second says nothing')
   assert.equal(ctx.sms.length, 1)
   assert.equal(ctx.sms[0].to, '+15125550123')
   assert.match(ctx.sms[0].message, /^Hi Maria, thanks for signing up with Lead Genisys!/)
-  assert.deepEqual(ctx.emails.map((e) => [e.customerId, e.email, e.name, e.sessionId, e.trialEnd, e.paidTrial]), [['mem_1', 'maria@example.com', 'Maria Lopez', 'pay_abcDEF123', '2027-01-27T19:00:00.000Z', true]])
-  assert.deepEqual(ctx.team, ['Genisys: New sign-up! Maria Lopez (maria@example.com) paid $1 on Whop and started their first 30 days; the $297 charge is Jan 27. https://hub.example/payments'])
+  assert.deepEqual(ctx.emails.map((e) => [e.customerId, e.email, e.name, e.sessionId, e.trialEnd, e.paidTrial]), [['mem_1', 'maria@example.com', 'Maria Lopez', 'signup_signup-maria-1', '2027-01-27T19:00:00.000Z', false]])
+  assert.deepEqual(ctx.team, ['Genisys: New sign-up! Maria Lopez (maria@example.com) started the 30-day free trial on Whop; the $297 charge is Jan 27. https://hub.example/payments'])
   assert.deepEqual(ctx.tracked[0].emails, ['maria@example.com'])
   assert.ok(ctx.store.has('stripe.signedUp:+15125550123') && ctx.store.has('stripe.signedUp:whop:maria@example.com'))
+})
+
+test('a $1 sign-up from December keeps its own words and its payment link', async () => {
+  const ctx = setup({ memberships: [membership({ plan: { id: DOLLAR_PLAN } })], payments: [payment({ plan: { id: DOLLAR_PLAN } })] })
+  await ctx.alerts.announceWhopSignup(news, 'webhook', undefined, NOW)
+  assert.deepEqual(ctx.emails.map((e) => [e.sessionId, e.paidTrial]), [['pay_abcDEF123', true]])
+  assert.match(ctx.team[0], /paid \$1 on Whop and started their first 30 days/)
 })
 
 test('when the Whop copy lacks what they typed, the name and phone come from the start the page sent', async () => {
@@ -222,6 +231,20 @@ test('the form is told yes for a paid $1, asked again when Whop is a moment behi
   assert.equal(ctx.state.asked, asked, 'a made-up id never reaches Whop')
   ctx.state.whopDown = true
   await assert.rejects(ctx.signup.whopPaymentMember('pay_abcDEF123', 1), ctx.signup.WhopUnavailable)
+})
+
+test('the form is told yes for a free trial by the page\'s id, waits for Whop, and no for anyone else', async () => {
+  const ctx = setup({ memberships: [membership({ status: 'drafted' })] })
+  const slow = ctx.signup.whopSignupMember('signup_signup-maria-1', 30)
+  setTimeout(() => { ctx.state.memberships = [membership()] }, 10)
+  const yes = await slow
+  assert.deepEqual([yes.valid, yes.email, yes.subscriptionStatus, yes.trialEnd], [true, 'maria@example.com', 'trialing', '2027-01-27T19:00:00.000Z'])
+  assert.equal((await ctx.signup.whopSignupMember('signup_someone-else-1', 1)).valid, false)
+  const asked = ctx.state.asked
+  assert.equal((await ctx.signup.whopSignupMember('signup_../../x', 1)).valid, false)
+  assert.equal(ctx.state.asked, asked, 'a made-up id never reaches Whop')
+  ctx.state.whopDown = true
+  await assert.rejects(ctx.signup.whopSignupMember('signup_signup-maria-1', 1), ctx.signup.WhopUnavailable)
 })
 
 test('starting again: turned away with an account on Whop or Stripe; a provider that is down stops nobody', async () => {

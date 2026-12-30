@@ -3,7 +3,8 @@
  * are in whop-signup-plan.ts; telling the team and welcoming the person is whop-signup-alerts.ts, and
  * the "didn't finish" texts are whop-signup-texts.ts.
  *
- *   whopPaymentMember / whopEmailMember   "may this person onboard?" (/api/public/checkout-verify)
+ *   whopSignupMember / whopPaymentMember / whopEmailMember
+ *                                         "may this person onboard?" (/api/public/checkout-verify)
  *   startRefused / saveStart              someone pressed the button on the page (/api/public/signup-start)
  *   whopSignupDetails                     who a new membership is: what they typed, their payment, the dates
  *   whopTrialMembers                      everyone in their first 30 days, for the onboarding reminders
@@ -19,9 +20,12 @@ import {
   fromSignupPage,
   judgeEmail,
   judgePayment,
+  judgeSignup,
   parseStart,
   readMembership,
   readPayment,
+  SIGNUP_SESSION_ID,
+  signupSessionId,
   startRefusal,
   TRIAL_USED,
   WHOP_PAYMENT_ID,
@@ -96,6 +100,20 @@ async function askPayment(paymentId: string): Promise<WhopMember | NotWhopMember
   }
 }
 
+/**
+ * Whether a sign-up from the page (signup_…) may onboard: its membership carries the page's id, and is
+ * trialing or active. Asked again like a payment, since the page sends people here right away.
+ */
+export async function whopSignupMember(sessionId: string, waitMs = WAIT_MS): Promise<WhopMember | NotWhopMember> {
+  if (!SIGNUP_SESSION_ID.test(sessionId)) return { valid: false, reason: 'not a sign-up id' }
+  const signupId = sessionId.slice('signup_'.length)
+  for (let tries = 1; ; tries++) {
+    const out = judgeSignup(await whopMemberships({ fresh: true }), signupId)
+    if (out.valid || !out.retry || tries >= 3) return out
+    await new Promise((resolve) => setTimeout(resolve, waitMs))
+  }
+}
+
 /** Whether an email may onboard, for a client who comes back without their link. Throws WhopUnavailable. */
 export async function whopEmailMember(email: string): Promise<WhopMember | NotWhopMember> {
   const out = judgeEmail(await whopMemberships(), email)
@@ -159,6 +177,8 @@ export type WhopSignupDetails = {
   name: string | null
   phone: string | null
   payment: WhopTrialPayment | null
+  /** What opens the onboarding form signed in as them: the page's sign-up id, or the payment. */
+  sessionId: string | null
   /** The Whop plan they joined. */
   planId: string | null
   /** Where Whop has it: active, scheduled, past_due… */
@@ -169,7 +189,7 @@ export type WhopSignupDetails = {
 
 /**
  * Who a new membership is: what they typed on the page (on the membership, the payment, or the
- * Hub's own record of the start), the payment that opens the onboarding form signed in, and when
+ * Hub's own record of the start), the id that opens the onboarding form signed in, and when
  * the 30 days end. Whatever can't be found is null. Never throws.
  */
 export async function whopSignupDetails(membershipId: string, email: string | null): Promise<WhopSignupDetails> {
@@ -191,6 +211,7 @@ export async function whopSignupDetails(membershipId: string, email: string | nu
     name: payment?.name ?? membership?.name ?? start?.name ?? null,
     phone: payment?.phone ?? membership?.phone ?? start?.phone ?? null,
     payment,
+    sessionId: payment?.id ?? (membership?.signupId ? signupSessionId(membership.signupId) : null),
     status: membership?.status ?? null,
     planId: membership?.planId ?? payment?.planId ?? null,
     trialEnd: membership?.status === 'trialing' ? membership.periodEnd : null,

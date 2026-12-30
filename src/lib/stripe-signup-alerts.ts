@@ -449,7 +449,7 @@ async function followUpOne(row: { key: string; value: string }, now: number, has
   // Written down before it goes: a crash mid-send can lose a text, never send one twice.
   seq.sent.push(new Date(now).toISOString())
   await saveSequence(seq)
-  const sent = await textFromTeamLine({ to: seq.to, message: signupFollowUpText(next.step, seq.name, seq.customerId.startsWith(WHOP_RUN) ? 'whop' : undefined), firstName: seq.firstName, lastName: seq.lastName })
+  const sent = await textFromTeamLine({ to: seq.to, message: signupFollowUpText(next.step, seq.name), firstName: seq.firstName, lastName: seq.lastName })
   if (!sent.sent) {
     await finishSequence(row.key, seq, `text ${next.step + 2} didn't go: ${sent.why}`, now)
     console.warn(`[stripe-signups] ${label} failed: ${sent.why}`)

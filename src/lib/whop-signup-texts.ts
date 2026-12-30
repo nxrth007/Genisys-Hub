@@ -6,6 +6,7 @@
  */
 import { prisma } from '@/lib/prisma'
 import { claimStripeNudge } from '@/lib/stripe-onboarding'
+import { SIGNUP_OFFER } from '@/lib/signup-offer'
 import { followUpUnfinishedSignups, onSignedUpRecord, saveSequence, textFromTeamLine, WHOP_RUN } from '@/lib/stripe-signup-alerts'
 import { NUDGE_AFTER_MS, NUDGE_MAX_AGE_MS, nudgeHoursOk, planSignupNudge } from '@/lib/signup-nudge-plan'
 import { everyMember, listStarts } from '@/lib/whop-signup'
@@ -13,7 +14,7 @@ import { hasJoined, unfinishedStarts } from '@/lib/whop-signup-plan'
 
 /**
  * The "didn't finish signing up" text (src/lib/signup-nudge-plan.ts) to people who pressed the
- * button half an hour to a day ago and haven't paid the $1: between 11 AM and 8 PM Eastern, once per
+ * button half an hour to a day ago and haven't finished: between 11 AM and 8 PM Eastern, once per
  * person ever (claimed by email and by phone, together with the Stripe page's texts), and the start
  * of their day-2 and day-5 follow-ups. Returns how many it texted. Throws WhopUnavailable or
  * TagadaUnavailable when either can't say who paid.
@@ -29,7 +30,7 @@ export async function nudgeUnfinishedStarts(now: number = Date.now()): Promise<n
   let texted = 0
   for (const s of unfinishedStarts(waiting, await everyMember(), window)) {
     const id = `${WHOP_RUN}${s.email}`
-    const plan = planSignupNudge({ phone: s.phone, name: s.name, offer: 'whop' })
+    const plan = planSignupNudge({ phone: s.phone, name: s.name, offer: SIGNUP_OFFER })
     if (!plan.send) {
       if (await claimStripeNudge(id)) console.warn(`[whop-signups] ${id}: no unfinished sign-up text: ${plan.why}`)
       continue

@@ -28,7 +28,7 @@ function loadTs(absPath) {
 }
 
 const plan = loadTs(join(root, 'src/lib/whop-signup-plan.ts'))
-const { WHOP_TRIAL_PLAN } = loadTs(join(root, 'src/lib/signup-offer.ts'))
+const { WHOP_TRIAL_PLAN, WHOP_FREE_PLANS, WHOP_DOLLAR_PLAN } = loadTs(join(root, 'src/lib/signup-offer.ts'))
 const END = '2027-01-23T18:00:00.000Z'
 const META = { signup_id: 'f1a394e7-5c99-45ab-890f-7df7116c00ab', name: 'Maria Lopez', phone: '(512) 555-0123', terms_version: '2026-12-24', terms_accepted_at: '2026-12-24T18:00:00.000Z' }
 
@@ -54,6 +54,21 @@ test('an unpaid, declined or ended sign-up may not; one that is only a moment be
   for (const status of ['canceled', 'expired', 'past_due']) assert.equal(judge(newPayment(), newMembership({ status })).valid, false, status)
 })
 
+test('a free trial onboards by the page\'s own id, since Whop has no payment for it', () => {
+  const list = (over) => [plan.readMembership(oldMembership(over))]
+  const yes = plan.judgeSignup(list(), META.signup_id)
+  assert.deepEqual([yes.valid, yes.email, yes.name, yes.subscriptionStatus, yes.trialEnd], [true, 'maria@example.com', 'Maria Lopez', 'trialing', END])
+  const other = plan.judgeSignup(list(), 'someone-else-1')
+  assert.deepEqual([other.valid, other.retry], [false, true], 'Whop may be a moment behind')
+  const card = plan.judgeSignup(list({ status: 'drafted' }), META.signup_id)
+  assert.deepEqual([card.valid, card.retry], [false, true], 'still at the card step')
+  for (const status of ['canceled', 'expired', 'past_due']) assert.deepEqual([plan.judgeSignup(list({ status }), META.signup_id).valid, plan.judgeSignup(list({ status }), META.signup_id).retry], [false, false], status)
+  const twice = [oldMembership({ id: 'mem_0', status: 'drafted' }), oldMembership()].map(plan.readMembership)
+  assert.equal(plan.judgeSignup(twice, META.signup_id).membershipId, 'mem_1')
+  for (const id of ['signup_', 'signup_abc/../x', 'signup_<script>', 'pay_abcDEF123']) assert.equal(plan.SIGNUP_SESSION_ID.test(id), false, id)
+  assert.equal(plan.SIGNUP_SESSION_ID.test(plan.signupSessionId(META.signup_id)), true)
+})
+
 test('an email alone finds its newest running membership, whatever the capitals', () => {
   const list = [oldMembership({ id: 'mem_old', status: 'canceled', created_at: '2026-01-01T00:00:00Z' }), oldMembership()].map(plan.readMembership)
   assert.equal(plan.judgeEmail(list, ' MARIA@example.com').membershipId, 'mem_1')
@@ -61,11 +76,14 @@ test('an email alone finds its newest running membership, whatever the capitals'
   assert.equal(plan.judgeEmail(list.slice(0, 1), 'maria@example.com').valid, false)
 })
 
-test('one $1 month per person: an account or a used trial is turned away, someone from the old plans is not', () => {
+test('one trial per person: an account or a used trial is turned away, someone from a plan sold elsewhere is not', () => {
   const list = (over) => [plan.readMembership(oldMembership(over))]
   for (const status of ['trialing', 'active', 'past_due']) assert.equal(plan.startRefusal(list({ status }), 'maria@example.com'), plan.ALREADY_A_MEMBER, status)
   for (const status of ['canceled', 'expired']) assert.equal(plan.startRefusal(list({ status }), 'Maria@example.com'), plan.TRIAL_USED, status)
   assert.equal(plan.startRefusal(list({ status: 'canceled', plan: { id: 'plan_theOldOne' }, metadata: {} }), 'maria@example.com'), null)
+  // Whop would charge these the full $297 today, on a page that says $0.
+  for (const id of [...WHOP_FREE_PLANS, WHOP_DOLLAR_PLAN]) assert.equal(plan.startRefusal(list({ status: 'canceled', plan: { id }, metadata: {} }), 'maria@example.com'), plan.TRIAL_USED, id)
+  assert.equal(plan.startRefusal(list({ status: 'drafted', metadata: {} }), 'maria@example.com'), null, 'opened the checkout once, never joined')
   assert.equal(plan.startRefusal(list({}), 'other@example.com'), null)
   assert.equal(plan.startRefusal([], 'maria@example.com'), null)
 })
@@ -114,12 +132,13 @@ test('"didn\'t finish" is for people half an hour to a day after starting who ha
   assert.deepEqual(due.map((x) => x.email), ['ready@x.co', 'left@x.co'])
 })
 
-test("the team's text: who, the $1, when the $297 comes, and what went wrong", () => {
-  const text = (over) => plan.trialSignupText({ name: 'Maria Lopez', email: 'maria@example.com', trialEnd: END, bankChecked: true, welcomeMissed: null, link: 'https://hub.example/payments', ...over })
-  assert.equal(text(), 'Genisys: New sign-up! Maria Lopez (maria@example.com) paid $1 on Whop and started their first 30 days; the $297 charge is Jan 23. https://hub.example/payments')
+test("the team's text: who, free or $1, when the $297 comes, and what went wrong", () => {
+  const text = (over) => plan.trialSignupText({ name: 'Maria Lopez', email: 'maria@example.com', trialEnd: END, paidTrial: false, bankChecked: true, welcomeMissed: null, link: 'https://hub.example/payments', ...over })
+  assert.equal(text(), 'Genisys: New sign-up! Maria Lopez (maria@example.com) started the 30-day free trial on Whop; the $297 charge is Jan 23. https://hub.example/payments')
+  assert.equal(text({ paidTrial: true }), 'Genisys: New sign-up! Maria Lopez (maria@example.com) paid $1 on Whop and started their first 30 days; the $297 charge is Jan 23. https://hub.example/payments')
   assert.match(text({ bankChecked: false }), /Their bank skipped the 3D Secure check\./)
   assert.match(text({ welcomeMissed: 'there is no phone number on the sign-up' }), /Their welcome text didn't go out: there is no phone number on the sign-up\./)
-  assert.match(text({ name: null }), /New sign-up! maria@example\.com paid/)
+  assert.match(text({ name: null }), /New sign-up! maria@example\.com started/)
 })
 
 test('only sign-ups from the page are welcomed, not a payment link of an older plan', () => {

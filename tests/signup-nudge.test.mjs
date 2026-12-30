@@ -199,20 +199,28 @@ test('a stored run reads back; anything unreadable is null', () => {
   assert.equal(plan.signupPhoneKey(null), null)
 })
 
-// ---- $1 for the first 30 days (Whop) ----
+// ---- $1 for the first 30 days (Tagada) ----
 
 test('while the page sells the $1 month, no text says free or $0, and each names what comes after', () => {
   assert.equal(
-    plan.signupNudgeText('Maria Lopez', 'whop').split('\n')[0],
+    plan.signupNudgeText('Maria Lopez', 'tagada').split('\n')[0],
     "Hey Maria, it's Ethan from Lead Genisys. Saw you didn't finish signing up. Let's get you booking more jobs! It's $1 for your first 30 days, then $297/mo, cancel anytime:",
   )
-  for (const text of [plan.signupNudgeText('Maria Lopez', 'whop'), plan.signupFollowUpText(0, 'Maria Lopez', 'whop'), plan.signupFollowUpText(1, 'Maria Lopez', 'whop')]) {
+  for (const text of [plan.signupNudgeText('Maria Lopez', 'tagada'), plan.signupFollowUpText(0, 'Maria Lopez', 'tagada'), plan.signupFollowUpText(1, 'Maria Lopez', 'tagada')]) {
     // The page's own address is free.leadgenisys.com.
     assert.doesNotMatch(text.replaceAll('free.leadgenisys.com', ''), /\bfree\b|\$0/i)
     assert.match(text, /\$1\b/)
     assert.ok(text.includes('https://free.leadgenisys.com/signup'))
     assert.match(text, /^[\x20-\x7E\n]+$/, 'plain characters only')
   }
+})
+
+test('the free trial on Whop reads like the one on Stripe, and never mentions $1', () => {
+  for (const words of [(o) => plan.signupNudgeText('Maria', o), (o) => plan.signupFollowUpText(0, 'Maria', o), (o) => plan.signupFollowUpText(1, 'Maria', o)]) {
+    assert.equal(words('whop'), words('stripe'))
+    assert.doesNotMatch(words('whop'), /\$1\b/)
+  }
+  assert.match(plan.signupNudgeText('Maria', 'whop'), /It's \$0 today, free for 30 days, cancel anytime:/)
 })
 
 test('texts use the offer that is live unless told otherwise', () => {

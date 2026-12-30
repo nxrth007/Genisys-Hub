@@ -3,6 +3,7 @@ import { sendEmail } from '@/lib/gmail'
 import { digits10 } from '@/lib/gbp-plan'
 import { clientSubscriptionsView } from '@/lib/stripe-billing'
 import { whopTrialMembers } from '@/lib/whop-signup'
+import { paidDollar } from '@/lib/whop-signup-plan'
 import { tagadaTrialMembers } from '@/lib/tagada-signup'
 import {
   emailHoursOk,
@@ -126,7 +127,7 @@ type Waiting = {
   phone: string | null
   signedUpAt: string | null
   trialEnd: string | null
-  /** They paid $1 for it (Whop or Tagada), so the email doesn't call it free. */
+  /** They paid $1 for it (Tagada, or Whop in December 2026), so the email doesn't call it free. */
   paidTrial: boolean
   /** Why a person should look first, when one should. */
   hold: string | null
@@ -155,7 +156,7 @@ async function onTrial(): Promise<{ people: Waiting[]; error: string | null }> {
   }
   for (const [where, ask] of [['Whop', whopTrialMembers], ['Tagada', tagadaTrialMembers]] as const) {
     try {
-      for (const m of await ask()) people.push({ id: m.id, name: m.name, email: m.email, phone: m.phone, signedUpAt: m.startedAt, trialEnd: m.periodEnd, paidTrial: true, hold: null })
+      for (const m of await ask()) people.push({ id: m.id, name: m.name, email: m.email, phone: m.phone, signedUpAt: m.startedAt, trialEnd: m.periodEnd, paidTrial: where === 'Tagada' || paidDollar(m.planId), hold: null })
     } catch (err) {
       errors.push(`${where}: ${err instanceof Error ? err.message : String(err)}`)
     }
@@ -178,7 +179,7 @@ export async function onboardingReminders(o: { now?: number; send: boolean; catc
     const { email, name } = p
     const base = { customerId: p.id, name, email, signedUpAt: p.signedUpAt, trialEnd: p.trialEnd, reminder: null, offersExtension: false }
     if (!email || !EMAIL_RE.test(email)) {
-      rows.push({ ...base, status: 'held', why: `no email address on the ${p.paidTrial ? '$1 sign-up' : 'Stripe trial'}` })
+      rows.push({ ...base, status: 'held', why: `no email address on the ${p.paidTrial ? '$1 sign-up' : 'trial'}` })
       continue
     }
     if (p.hold) {

@@ -76,7 +76,7 @@ class TagadaUnavailable extends Error {}
 const no = { valid: false, reason: 'no' }
 const yes = (from) => ({ valid: true, email: 'maria@example.com', name: 'Maria Lopez', subscriptionStatus: 'trialing', trialEnd: '2027-01-27T19:00:00.000Z', livemode: true, from })
 
-function verifyRoute({ whopPayment = no, whopEmail = no, tagadaOrder = no, tagadaEmail = no, stripeCheckout = no, stripeEmail = no } = {}) {
+function verifyRoute({ whopSignup = no, whopPayment = no, whopEmail = no, tagadaOrder = no, tagadaEmail = no, stripeCheckout = no, stripeEmail = no } = {}) {
   const asked = []
   const answer = (name, a) => async () => {
     asked.push(name)
@@ -86,7 +86,7 @@ function verifyRoute({ whopPayment = no, whopEmail = no, tagadaOrder = no, tagad
   const route = loadTs('src/app/api/public/checkout-verify/route.ts', {
     '@/lib/hub-alerts': { hubAlertThrottled: async () => {} },
     '@/lib/stripe-onboarding': { StripeUnavailable, STRIPE_KEY_ENTRIES: ['s'], VERIFY_KEY_ENTRIES: ['v'], firstSecret: async () => ({ name: 'v', value: 'form-password' }), noteStripeStatus: async () => {}, checkoutMember: answer('stripe checkout', stripeCheckout), emailMember: answer('stripe email', stripeEmail) },
-    '@/lib/whop-signup': { WhopUnavailable, whopPaymentMember: answer('whop payment', whopPayment), whopEmailMember: answer('whop email', whopEmail) },
+    '@/lib/whop-signup': { WhopUnavailable, whopSignupMember: answer('whop sign-up', whopSignup), whopPaymentMember: answer('whop payment', whopPayment), whopEmailMember: answer('whop email', whopEmail) },
     '@/lib/tagada': { TagadaUnavailable },
     '@/lib/tagada-signup': { tagadaOrderMember: answer('tagada order', tagadaOrder), tagadaEmailMember: answer('tagada email', tagadaEmail) },
   })
@@ -102,6 +102,11 @@ test('checkout-verify: a Whop payment is asked of Whop, a Stripe checkout of Str
   const out = await whop.ask({ session_id: 'pay_abcDEF123' })
   assert.deepEqual(out, { status: 200, body: { valid: true, email: 'maria@example.com', name: 'Maria Lopez', subscription_status: 'trialing', trial_end: '2027-01-27T19:00:00.000Z', livemode: true } })
   assert.deepEqual(whop.asked, ['whop payment'])
+  const free = verifyRoute({ whopSignup: yes() })
+  assert.deepEqual(await free.ask({ session_id: 'signup_f1a394e7-5c99-45ab-890f-7df7116c00ab' }), out)
+  assert.deepEqual(free.asked, ['whop sign-up'])
+  assert.equal((await verifyRoute().ask({ session_id: 'signup_f1a394e7-5c99-45ab-890f-7df7116c00ab' })).status, 403)
+  assert.equal((await verifyRoute().ask({ session_id: 'signup_../../x' })).status, 400)
   const tagada = verifyRoute({ tagadaOrder: yes() })
   assert.equal((await tagada.ask({ session_id: 'order_abc12345' })).status, 200)
   assert.deepEqual(tagada.asked, ['tagada order'])
