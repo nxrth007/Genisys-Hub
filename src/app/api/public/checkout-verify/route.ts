@@ -7,6 +7,7 @@ import { CHECKOUT_SESSION_ID } from '@/lib/stripe-onboarding-plan'
 import { TagadaUnavailable } from '@/lib/tagada'
 import { tagadaEmailMember, tagadaOrderMember } from '@/lib/tagada-signup'
 import { TAGADA_ORDER_ID } from '@/lib/tagada-signup-plan'
+import { tellPrepaidStop, trialCardCheck } from '@/lib/whop-prepaid'
 import { whopEmailMember, whopPaymentMember, whopSignupMember, WhopUnavailable } from '@/lib/whop-signup'
 import { SIGNUP_SESSION_ID, WHOP_PAYMENT_ID } from '@/lib/whop-signup-plan'
 
@@ -31,6 +32,8 @@ import { SIGNUP_SESSION_ID, WHOP_PAYMENT_ID } from '@/lib/whop-signup-plan'
  * the form treats both alike and asks that one when the Hub can't answer:
  *   200 { valid: true, email, name, subscription_status, trial_end, livemode }
  *   403 { valid: false }   not a member — the same for an unknown id, so ids can't be probed
+ *   403 { valid: false, reason: 'prepaid_card', manage_url }   a free trial on a prepaid card: they need another
+ *                          card first (src/lib/whop-prepaid.ts), which they change at manage_url
  *   401 / 400              wrong password / bad input
  *   503                    the Vault entry is missing, or Stripe, Whop or Tagada didn't answer
  */
@@ -100,6 +103,17 @@ export async function POST(req: NextRequest) {
       console.log(`[checkout-verify] ${sessionId || email}: not a member (${m.reason})`)
       void noteStripeStatus('verify', { at: new Date().toISOString(), outcome: 'not_member', asked })
       return json({ valid: false, error: 'Subscription not confirmed' }, 403)
+    }
+    // Only a Whop membership (mem_…) can be on a card the Hub can look at.
+    if ('membershipId' in m && typeof m.membershipId === 'string' && m.membershipId.startsWith('mem_')) {
+      const check = await trialCardCheck(m.membershipId)
+      if (check.card === 'prepaid') {
+        console.log(`[checkout-verify] ${sessionId || email}: stopped, the card is prepaid`)
+        void noteStripeStatus('verify', { at: new Date().toISOString(), outcome: 'not_member', asked })
+        void tellPrepaidStop({ membershipId: m.membershipId, name: m.name, email: m.email }).catch((err) => console.error('[checkout-verify] the prepaid text failed:', err))
+        return json({ valid: false, error: 'Prepaid card', reason: 'prepaid_card', manage_url: check.manageUrl }, 403)
+      }
+      if (check.card === 'unknown') console.warn(`[checkout-verify] ${sessionId || email}: let in without knowing the card (${check.why})`)
     }
     console.log(`[checkout-verify] ${sessionId || email}: ${m.subscriptionStatus}${m.livemode ? '' : ' (test mode)'}`)
     void noteStripeStatus('verify', { at: new Date().toISOString(), outcome: 'ok', asked })

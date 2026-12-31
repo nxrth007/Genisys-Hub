@@ -257,11 +257,11 @@ export function unfinishedStarts(starts: SignupStart[], memberships: WhopTrialMe
   })
 }
 
-/** The team's text about a sign-up from the page. `welcomeMissed`: why the person's own text didn't go, when it didn't. */
-export function trialSignupText(o: { name: string | null; email: string | null; trialEnd: string | null; paidTrial: boolean; bankChecked: boolean | null; welcomeMissed: string | null; link: string }): string {
+/** The team's text about a sign-up from the page. `welcomeMissed`: why the person's own text didn't go, when it didn't. `cardUnknown`: nobody could say if the card is prepaid. */
+export function trialSignupText(o: { name: string | null; email: string | null; trialEnd: string | null; paidTrial: boolean; bankChecked: boolean | null; cardUnknown?: boolean; welcomeMissed: string | null; link: string }): string {
   const who = o.name ?? o.email ?? 'Someone'
   const charge = shortDate(o.trialEnd)
-  return `Genisys: New sign-up! ${who}${o.name && o.email ? ` (${o.email})` : ''} ${o.paidTrial ? 'paid $1 on Whop and started their first 30 days' : 'started the 30-day free trial on Whop'}${charge ? `; the $297 charge is ${charge}` : ''}.${o.bankChecked === false ? ' Their bank skipped the 3D Secure check.' : ''}${o.welcomeMissed ? ` Their welcome text didn't go out: ${o.welcomeMissed}.` : ''} ${o.link}`
+  return `Genisys: New sign-up! ${who}${o.name && o.email ? ` (${o.email})` : ''} ${o.paidTrial ? 'paid $1 on Whop and started their first 30 days' : 'started the 30-day free trial on Whop'}${charge ? `; the $297 charge is ${charge}` : ''}.${o.bankChecked === false ? ' Their bank skipped the 3D Secure check.' : ''}${o.cardUnknown ? " Whop didn't say if their card is prepaid." : ''}${o.welcomeMissed ? ` Their welcome text didn't go out: ${o.welcomeMissed}.` : ''} ${o.link}`
 }
 
 /** Whether a membership came through free.leadgenisys.com (the welcome text and emails are for those, not for a payment link's). */

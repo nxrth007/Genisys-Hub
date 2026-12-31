@@ -5,6 +5,7 @@ import { tagadaMembers } from '@/lib/tagada-signup'
 import { listStarts, startRefused, whopEmailMember, whopMemberships, whopPaymentMember, whopSignupMember } from '@/lib/whop-signup'
 import { fromSignupPage, hasJoined } from '@/lib/whop-signup-plan'
 import { trialCards, trialCharges } from '@/lib/whop-cards'
+import { trialCardCheck } from '@/lib/whop-prepaid'
 
 /**
  * Sign-ups at free.leadgenisys.com on Whop and Tagada, for checking on them. Admin only, read-only.
@@ -12,6 +13,7 @@ import { trialCards, trialCharges } from '@/lib/whop-cards'
  * GET ?payment=pay_…   what the onboarding form would be told about this payment
  * GET ?signup=signup_… the same for a sign-up id from the page
  * GET ?email=…         the same for an email, and whether it could start a new trial
+ * GET ?card=mem_…      the prepaid check on one sign-up, whatever its age: would the onboarding form open for its card?
  * GET ?cards=1         credit, debit or prepaid: the kind of card behind each sign-up
  * GET ?cards=charges   the newest charge tried on each: why it was declined, and if the bank calls the card prepaid
  */
@@ -29,6 +31,8 @@ export async function GET(req: NextRequest) {
     if (payment) return NextResponse.json({ payment, answer: await whopPaymentMember(payment, 200) })
     if (signup) return NextResponse.json({ signup, answer: await whopSignupMember(signup, 200) })
     if (email) return NextResponse.json({ email, answer: await whopEmailMember(email), startRefused: await startRefused(email) })
+    const card = q.get('card')?.trim()
+    if (card) return NextResponse.json({ card, answer: await trialCardCheck(card, { anyAge: true }) })
     if (q.get('cards') === 'charges') return NextResponse.json({ charges: await trialCharges() })
     if (q.get('cards')) return NextResponse.json({ signups: await trialCards() })
     const [starts, all, tagada] = await Promise.all([listStarts(), whopMemberships({ fresh: true }), tagadaMembers({ fresh: true })])

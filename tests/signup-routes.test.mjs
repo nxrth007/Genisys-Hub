@@ -76,8 +76,9 @@ class TagadaUnavailable extends Error {}
 const no = { valid: false, reason: 'no' }
 const yes = (from) => ({ valid: true, email: 'maria@example.com', name: 'Maria Lopez', subscriptionStatus: 'trialing', trialEnd: '2027-01-27T19:00:00.000Z', livemode: true, from })
 
-function verifyRoute({ whopSignup = no, whopPayment = no, whopEmail = no, tagadaOrder = no, tagadaEmail = no, stripeCheckout = no, stripeEmail = no } = {}) {
+function verifyRoute({ whopSignup = no, whopPayment = no, whopEmail = no, tagadaOrder = no, tagadaEmail = no, stripeCheckout = no, stripeEmail = no, card = { card: 'ok' } } = {}) {
   const asked = []
+  const told = []
   const answer = (name, a) => async () => {
     asked.push(name)
     if (a instanceof Error) throw a
@@ -87,6 +88,7 @@ function verifyRoute({ whopSignup = no, whopPayment = no, whopEmail = no, tagada
     '@/lib/hub-alerts': { hubAlertThrottled: async () => {} },
     '@/lib/stripe-onboarding': { StripeUnavailable, STRIPE_KEY_ENTRIES: ['s'], VERIFY_KEY_ENTRIES: ['v'], firstSecret: async () => ({ name: 'v', value: 'form-password' }), noteStripeStatus: async () => {}, checkoutMember: answer('stripe checkout', stripeCheckout), emailMember: answer('stripe email', stripeEmail) },
     '@/lib/whop-signup': { WhopUnavailable, whopSignupMember: answer('whop sign-up', whopSignup), whopPaymentMember: answer('whop payment', whopPayment), whopEmailMember: answer('whop email', whopEmail) },
+    '@/lib/whop-prepaid': { trialCardCheck: async (id) => (asked.push(`card of ${id}`), card), tellPrepaidStop: async (o) => (told.push(o), true) },
     '@/lib/tagada': { TagadaUnavailable },
     '@/lib/tagada-signup': { tagadaOrderMember: answer('tagada order', tagadaOrder), tagadaEmailMember: answer('tagada email', tagadaEmail) },
   })
@@ -94,7 +96,7 @@ function verifyRoute({ whopSignup = no, whopPayment = no, whopEmail = no, tagada
     const res = await route.POST(new NextRequest('https://os.leadgenisys.com/api/public/checkout-verify', { method: 'POST', headers: { 'x-onboarding-key': key, 'content-type': 'application/json' }, body: JSON.stringify(body) }))
     return { status: res.status, body: await res.json() }
   }
-  return { ask, asked }
+  return { ask, asked, told }
 }
 
 test('checkout-verify: a Whop payment is asked of Whop, a Stripe checkout of Stripe, in one shape of answer', async () => {
@@ -129,4 +131,27 @@ test('checkout-verify: an email is a member on either; a no needs both to have a
   assert.equal((await ask({ stripeEmail: new StripeUnavailable('closed') })).status, 503)
   assert.equal((await ask({ tagadaEmail: yes(), whopEmail: new WhopUnavailable('down'), stripeEmail: new StripeUnavailable('closed') })).status, 200)
   assert.equal((await ask({ tagadaEmail: new TagadaUnavailable('down') })).status, 503)
+})
+
+test('checkout-verify: a free trial on a prepaid card is stopped with its own answer, by link and by email', async () => {
+  const card = { card: 'prepaid', manageUrl: 'https://whop.com/billing/manage/mber_1/' }
+  const member = { ...yes(), membershipId: 'mem_1' }
+  const stopped = { status: 403, body: { valid: false, error: 'Prepaid card', reason: 'prepaid_card', manage_url: 'https://whop.com/billing/manage/mber_1/' } }
+  const link = verifyRoute({ whopSignup: member, card })
+  assert.deepEqual(await link.ask({ session_id: 'signup_f1a394e7-5c99-45ab-890f-7df7116c00ab' }), stopped)
+  assert.deepEqual(link.told, [{ membershipId: 'mem_1', name: 'Maria Lopez', email: 'maria@example.com' }])
+  const email = verifyRoute({ whopEmail: member, stripeEmail: yes(), card })
+  assert.deepEqual(await email.ask({ email: 'maria@example.com' }), stopped)
+})
+
+test('checkout-verify: a regular card, or one Whop cannot name, gets in; Stripe and Tagada members are not asked about', async () => {
+  const member = { ...yes(), membershipId: 'mem_1' }
+  for (const card of [{ card: 'ok' }, { card: 'unknown', why: 'Whop took too long to say' }]) {
+    const r = verifyRoute({ whopSignup: member, card })
+    assert.equal((await r.ask({ session_id: 'signup_f1a394e7-5c99-45ab-890f-7df7116c00ab' })).status, 200)
+    assert.deepEqual([r.asked, r.told], [['whop sign-up', 'card of mem_1'], []])
+  }
+  const tagada = verifyRoute({ tagadaOrder: { ...yes(), membershipId: 'sub_1' }, card: { card: 'prepaid', manageUrl: 'x' } })
+  assert.equal((await tagada.ask({ session_id: 'order_abc12345' })).status, 200)
+  assert.deepEqual(tagada.asked, ['tagada order'])
 })

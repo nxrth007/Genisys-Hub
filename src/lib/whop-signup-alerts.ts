@@ -11,6 +11,7 @@ import { whopSignupDetails, WhopUnavailable, type WhopSignupDetails } from '@/li
 import { followUpStarts, nudgeUnfinishedStarts } from '@/lib/whop-signup-texts'
 import { claimSignup, isUniqueViolation, type ClaimSource, type ClaimStore } from '@/lib/whop-signup-claim'
 import { paidDollar, trialSignupText } from '@/lib/whop-signup-plan'
+import { tellPrepaidStop, trialCardCheck } from '@/lib/whop-prepaid'
 import { renewalPlanIds } from '@/lib/renewals/checkout'
 import { renewalMember } from '@/lib/renewals/paid'
 
@@ -24,7 +25,8 @@ import { renewalMember } from '@/lib/renewals/paid'
  *
  * Someone who came through free.leadgenisys.com (the 30-day free trial) also gets the same
  * welcome text and email as a Stripe sign-up, and the same check looks after the people who started
- * there and didn't finish (src/lib/whop-signup-texts.ts).
+ * there and didn't finish (src/lib/whop-signup-texts.ts). Someone on a prepaid card gets neither: they
+ * can't onboard until they change it, and the team hears that instead (src/lib/whop-prepaid.ts).
  */
 
 const KEY = 'whop.signupAlerts'
@@ -132,18 +134,24 @@ export async function announceWhopSignup(n: WhopNews, source: ClaimSource, given
   const name = d.name ?? (typeof n.name === 'function' ? await n.name() : n.name)
   // A client paying their monthly invoice (src/lib/renewals), not someone new.
   if (d.planId && (await renewalPlanIds()).has(d.planId)) return renewalMember({ membershipId: n.membershipId, email, name, status: d.status ?? 'active' })
-  let text = whopSignupText({ name, email, username: n.username, product: n.product, price: n.price, link: hubLink('/payments') })
+  let text: string | null = whopSignupText({ name, email, username: n.username, product: n.product, price: n.price, link: hubLink('/payments') })
   if (d.fromPage) {
     // So the "didn't finish" follow-ups stop, whichever email or phone they finished with.
     await rememberSignedUp({ customerId: email ? `${WHOP_RUN}${email}` : null, phone: signupPhoneKey(d.phone) }).catch((err) => console.error(`[whop-signups] signed-up record (${source}):`, err))
-    // The person hears first: thanks, and the onboarding form's link for later. Then the same by email, with what the form asks for.
-    const welcome = await welcomeNewMember({ phone: d.phone, name, signedUpAt: d.startedAt, now })
-    if (!welcome.sent) console.warn(`[whop-signups] ${n.membershipId}: no welcome text: ${welcome.why}`)
-    const mail = await sendWelcomeEmail({ customerId: n.membershipId, email, name, sessionId: d.sessionId, trialEnd: d.trialEnd, paidTrial: paidDollar(d.planId), now })
-    if (!mail.sent) console.warn(`[whop-signups] ${n.membershipId}: no welcome email: ${mail.why}`)
-    text = trialSignupText({ name, email, trialEnd: d.trialEnd, paidTrial: paidDollar(d.planId), bankChecked: d.payment?.bankChecked ?? null, welcomeMissed: welcome.sent ? null : welcome.why, link: hubLink('/payments') })
+    const check = await trialCardCheck(n.membershipId, { budgetMs: 15_000, now })
+    if (check.card === 'prepaid') {
+      await tellPrepaidStop({ membershipId: n.membershipId, name, email }).catch((err) => console.error(`[whop-signups] ${n.membershipId}: the prepaid text failed:`, err))
+      text = null
+    } else {
+      // The person hears first: thanks, and the onboarding form's link for later. Then the same by email, with what the form asks for.
+      const welcome = await welcomeNewMember({ phone: d.phone, name, signedUpAt: d.startedAt, now })
+      if (!welcome.sent) console.warn(`[whop-signups] ${n.membershipId}: no welcome text: ${welcome.why}`)
+      const mail = await sendWelcomeEmail({ customerId: n.membershipId, email, name, sessionId: d.sessionId, trialEnd: d.trialEnd, paidTrial: paidDollar(d.planId), now })
+      if (!mail.sent) console.warn(`[whop-signups] ${n.membershipId}: no welcome email: ${mail.why}`)
+      text = trialSignupText({ name, email, trialEnd: d.trialEnd, paidTrial: paidDollar(d.planId), bankChecked: d.payment?.bankChecked ?? null, cardUnknown: check.card === 'unknown', welcomeMissed: welcome.sent ? null : welcome.why, link: hubLink('/payments') })
+    }
   }
-  const sent = await textTeam(text, 'Whop sign-up')
+  const sent = text ? await textTeam(text, 'Whop sign-up') : []
   // Ethan's onboarding tracker: tick "Sign-Up Link Completed" (adds the client's row if there isn't one yet).
   const tracked = await markTrackerStep('signup', { emails: [email], name, business: n.businessName ?? null }, { addIfMissing: true })
   if (!tracked.ok) console.warn(`[whop-signups] tracker: ${tracked.detail}`)

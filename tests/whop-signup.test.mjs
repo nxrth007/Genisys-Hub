@@ -46,7 +46,7 @@ const MIN = 60_000
 const DAY = 24 * 60 * MIN
 const iso = (ms) => new Date(ms).toISOString()
 const META = { signup_id: 'signup-maria-1', name: 'Maria Lopez', phone: '(512) 555-0123' }
-const membership = (over = {}) => ({ id: 'mem_1', status: 'trialing', user: { email: 'maria@example.com' }, plan: { id: PLAN }, metadata: META, created_at: iso(NOW - MIN), renewal_period_end: '2027-01-27T19:00:00.000Z', ...over })
+const membership = (over = {}) => ({ id: 'mem_1', status: 'trialing', member: { id: 'mber_1' }, user: { email: 'maria@example.com' }, plan: { id: PLAN }, metadata: META, created_at: iso(NOW - MIN), renewal_period_end: '2027-01-27T19:00:00.000Z', ...over })
 const payment = (over = {}) => ({ id: 'pay_abcDEF123', status: 'paid', user: { email: 'maria@example.com' }, membership: { id: 'mem_1', status: 'trialing' }, plan: { id: PLAN }, metadata: META, paid_at: iso(NOW - MIN), ...over })
 
 const env = process.env.NODE_ENV
@@ -59,7 +59,7 @@ function setup({ memberships = [], payments = [], tagada = [], stripe = async ()
   const store = new Map()
   const claims = new Set()
   const out = { sms: [], team: [], emails: [], tracked: [] }
-  const state = { memberships, payments, stripe, tagada, order: null, whopDown: false, tagadaDown: false, asked: 0 }
+  const state = { memberships, payments, stripe, tagada, order: null, whopDown: false, tagadaDown: false, asked: 0, funding: 'credit' }
   class WhopError extends Error {
     constructor(message, status) { super(message); this.status = status }
     get isPermission() { return this.status === 401 || this.status === 403 }
@@ -79,6 +79,10 @@ function setup({ memberships = [], payments = [], tagada = [], stripe = async ()
   const prisma = {
     appSetting: {
       findUnique: async ({ where }) => (store.has(where.key) ? { key: where.key, value: store.get(where.key) } : null),
+      create: async ({ data }) => {
+        if (store.has(data.key)) throw Object.assign(new Error('unique'), { code: 'P2002' })
+        store.set(data.key, data.value)
+      },
       upsert: async ({ where, create, update }) => void store.set(where.key, store.has(where.key) ? update.value : create.value),
       findMany: async ({ where }) => {
         const keys = where.key.in ? where.key.in.filter((k) => store.has(k)) : [...store.keys()].filter((k) => k.startsWith(where.key.startsWith))
@@ -106,6 +110,7 @@ function setup({ memberships = [], payments = [], tagada = [], stripe = async ()
       getWhopMembershipRaw: (id) => whop(() => state.memberships.find((m) => m.id === id) ?? null),
       listWhopMembershipsRaw: () => whop(() => state.memberships),
       listWhopPaymentsRaw: () => whop(() => state.payments),
+      listWhopPaymentMethodsRaw: async () => [{ id: 'payt_1', payment_method_type: 'card', created_at: iso(NOW), card: { funding_type: state.funding } }],
       listWhopMemberships: () => whop(() => ({ memberships: state.memberships.map((m) => ({ id: m.id, status: m.status, customerName: null, customerEmail: m.user?.email ?? null, customerUsername: 'maria123', productTitle: 'Lead Genisys Website Services', renewalPrice: '$297.00 / month' })), truncated: false })),
       listWhopOrders: async () => ({ orders: [] }),
     },
@@ -121,7 +126,7 @@ function setup({ memberships = [], payments = [], tagada = [], stripe = async ()
       getConversations: async () => ({ conversations: [] }),
       getConversationMessages: async () => ({ messages: { messages: [] } }),
     },
-    '@/lib/hub-alerts': { hubAlert: async () => {}, hubLink: (p) => `https://hub.example${p}` },
+    '@/lib/hub-alerts': { hubAlert: async () => {}, hubAlertThrottled: async () => {}, hubLink: (p) => `https://hub.example${p}` },
     '@/lib/client-journey': { recordJourney: async () => {}, setJourneyStage: async () => {} },
     '@/lib/onboarding-tracker': { markTrackerStep: async (_step, who) => (out.tracked.push(who), { ok: true }) },
     '@/lib/team-sms': { textTeam: async (message) => (out.team.push(message), []), whopSignupText: (o) => `old-plan sign-up: ${o.name ?? o.email}` },
@@ -152,6 +157,29 @@ test('a sign-up from the page: welcome text, welcome email with their own link, 
   assert.deepEqual(ctx.team, ['Genisys: New sign-up! Maria Lopez (maria@example.com) started the 30-day free trial on Whop; the $297 charge is Jan 27. https://hub.example/payments'])
   assert.deepEqual(ctx.tracked[0].emails, ['maria@example.com'])
   assert.ok(ctx.store.has('stripe.signedUp:+15125550123') && ctx.store.has('stripe.signedUp:whop:maria@example.com'))
+})
+
+test('a prepaid card: the team hears it was stopped, once, and the person is not welcomed to the form', async () => {
+  const ctx = setup({ memberships: [membership()] })
+  ctx.state.funding = 'prepaid'
+  assert.equal(await ctx.alerts.announceWhopSignup(news, 'webhook', undefined, NOW), true)
+  assert.deepEqual([ctx.sms.length, ctx.emails.length], [0, 0])
+  assert.deepEqual(ctx.team, ["Genisys: Prepaid card stopped. Maria Lopez (maria@example.com) started the free trial on Whop with a prepaid card, so they can't onboard until they add a regular credit or debit card. Nothing to build yet. https://hub.example/payments"])
+  assert.ok(ctx.store.has('stripe.signedUp:+15125550123'), 'they did sign up, so nobody texts them to finish')
+  // The form saw the card first: the sign-up alert has nothing to add.
+  const second = setup({ memberships: [membership()] })
+  second.state.funding = 'prepaid'
+  second.store.set('whop.prepaid:mem_1', iso(NOW))
+  await second.alerts.announceWhopSignup(news, 'poll', undefined, NOW)
+  assert.deepEqual(second.team, [])
+})
+
+test("when Whop can't say what the card is, they're welcomed and the team is told nobody knows", async () => {
+  const ctx = setup({ memberships: [membership()] })
+  ctx.state.funding = null
+  await ctx.alerts.announceWhopSignup(news, 'webhook', undefined, NOW)
+  assert.equal(ctx.sms.length, 1)
+  assert.match(ctx.team[0], /^Genisys: New sign-up!.* Whop didn't say if their card is prepaid\. https/)
 })
 
 test('a $1 sign-up from December keeps its own words and its payment link', async () => {
