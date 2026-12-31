@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { getGoogleAccessToken } from '@/lib/drive'
 import type { GscRow, GscSummary, PageTrend } from './types'
 import { getSecret } from './secrets'
+import { ctrBucket, GENERIC_CTR, SMALL_SITE_IMPRESSIONS, strikingFloor } from './next-tier'
 
 /**
  * Google Search Console.
@@ -445,19 +446,13 @@ const byClicks = (a: GscRow, b: GscRow) => b.clicks - a.clicks || b.impressions 
 // ---------------------------------------------------------------------------
 
 /**
- * Generic CTR by position — only a fallback when the site has too little
- * data of its own in a bucket. UNVERIFIED industry-ish numbers, which is
- * why the site's own medians win whenever they exist.
+ * Generic CTR by position (next-tier.ts) — only a fallback when the site has
+ * too little data of its own in a bucket. UNVERIFIED industry-ish numbers,
+ * which is why the site's own medians win whenever they exist.
  */
-export const GENERIC_CTR: Record<string, number> = { '1': 0.28, '2': 0.15, '3': 0.1, '4': 0.07, '5': 0.05, '6-10': 0.03, '11-20': 0.01 }
+export { GENERIC_CTR }
 
-function bucket(position: number): string | null {
-  const p = Math.round(position)
-  if (p >= 1 && p <= 5) return String(p)
-  if (p >= 6 && p <= 10) return '6-10'
-  if (p >= 11 && p <= 20) return '11-20'
-  return null
-}
+const bucket = ctrBucket
 
 function median(xs: number[]): number {
   const s = [...xs].sort((a, b) => a - b)
@@ -563,12 +558,15 @@ export async function gscSummary(property: string, now: Date): Promise<GscSummar
     const totals = totalsOf(current)
 
     // Small sites: 28 days of US data is too thin to find anything, so look
-    // at 90 days with a higher floor (playbook §6.5 step 1–2).
+    // at 90 days (playbook §6.5 step 1–2). The floor scales with the site's
+    // size (next-tier.ts strikingFloor): a flat 20/50 left most of our sites
+    // with no striking rows at all.
     let strikingRows = pairs
-    let floor = 20
-    if (pairs.reduce((n, r) => n + r.impressions, 0) < 500) {
+    const pairImpressions = pairs.reduce((n, r) => n + r.impressions, 0)
+    let floor = strikingFloor(pairImpressions, 28)
+    if (pairImpressions < SMALL_SITE_IMPRESSIONS) {
       strikingRows = await queryAllPairs(property, { start: addDays(range.end, -89), end: range.end })
-      floor = 50
+      floor = strikingFloor(pairImpressions, 90)
     }
 
     return {

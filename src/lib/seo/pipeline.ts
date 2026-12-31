@@ -43,6 +43,7 @@ import {
 } from './github'
 import { gscConfigured, gscSubmitSitemap, gscSummary } from './gsc'
 import { newIndexNowKey, pingIndexNow } from './indexnow'
+import { plannerLines } from './next-tier'
 import { getLovableDeployment, lovableChannel, lovableProjectInfo, lovableProjectMatchesRepo, publishLovableProject } from './lovable'
 import { LovableMcpError, lovableMcpDeploy } from './lovable-mcp'
 import { FACTS_SYSTEM, FactsSchema, ONPAGE_SYSTEM, OnPageSchema, PLAN_SYSTEM, PlanSchema, PostDraftSchema, RESEARCH_SYSTEM, WRITER_SYSTEM } from './prompts'
@@ -423,6 +424,7 @@ function dossier(ctx: RunContext, facts: BusinessFacts | null, audit: AuditResul
       `Clicks ${g.totals.clicks} (prior ${g.prior.clicks}), impressions ${g.totals.impressions} (prior ${g.prior.impressions}), CTR ${(g.totals.ctr * 100).toFixed(1)}%, avg position ${g.totals.position.toFixed(1)}.`,
       'Top queries: ' + g.topQueries.slice(0, 20).map((r) => `"${r.query}" ${r.clicks}c/${r.impressions}i pos ${r.position.toFixed(1)}`).join('; '),
       'Striking distance: ' + (g.striking.slice(0, 15).map((r) => `"${r.query}" → ${r.page} pos ${r.position.toFixed(1)}, ${r.impressions}i`).join('; ') || 'none'),
+      ...plannerLines(g),
     )
   } else {
     lines.push('', '## Google Search Console', s?.gsc?.error ? `Unavailable: ${s.gsc.error}` : 'Not connected — no query data; rely on research for demand.')
@@ -723,6 +725,8 @@ export async function stagePlan(ctx: RunContext): Promise<StageOutcome> {
     if (typeof s === 'string' && coverage.has(s)) coverage.set(s, coverage.get(s)! + 1)
   }
   const serviceCap = Math.max(MAX_BRIEFS_PER_SERVICE, Math.ceil(postsAllowed / Math.max(1, coverage.size)))
+  // The dossier lists pages to retitle (next-tier.ts) whenever search data has any.
+  const retitleFirst = plannerLines(ctx.snapshot?.gsc && !ctx.snapshot.gsc.error ? ctx.snapshot.gsc : null).length > 0
 
   const session = await ctx.session()
   try {
@@ -748,6 +752,13 @@ export async function stagePlan(ctx: RunContext): Promise<StageOutcome> {
           : repo
             ? 'The engine will draft the content but cannot commit yet: the SEO foundation is not installed on this repo. Include a P1 quick win (owner "genisys") to install it — it is one button on the site page in the Genisys Hub → SEO, which opens a reviewed pull request.'
             : 'This site has no code repo the engine can commit to (e.g. a GoHighLevel site). The engine drafts content for a person to paste into the site builder; site changes are for people.',
+        ...(retitleFirst
+          ? [
+              canCommit
+                ? 'Leads come from the pages that already rank. Before new content, give the pages under "Existing pages to retitle first" and "Pages on page one that people see but don’t click" in the dossier engine title/description fixes (owner "engine", category "on_page") — the best 3–5, money pages first. Build each title from the searches listed for that page: the service and the place people typed, then the business name. Also add one "genisys" quick win with a lovablePrompt that matches each retitled money page’s H1 and opening paragraph to those searches and puts a call button and a quote button near the top — the engine can’t edit page copy.'
+                : 'Leads come from the pages that already rank. Put the pages under "Existing pages to retitle first" and "Pages on page one that people see but don’t click" first in the quick wins (owner "genisys", with a lovablePrompt giving the exact new title, meta description, H1 and opening paragraph built from the searches listed for each page).',
+            ]
+          : []),
         `Service slugs you may use: ${(repo?.serviceSlugs ?? []).join(', ') || '(none)'}.`,
         ...(refreshes.length
           ? [
