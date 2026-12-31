@@ -63,7 +63,7 @@ function facts(over = {}) {
     gbpLink: null,
     gbpReviewLink: null,
     gbpPlaceId: null,
-    listingHints: { phones: [], websites: [] },
+    reviewsUrl: 'https://os.leadgenisys.com/api/public/site-reviews/cmxodcc3n02aa3kpef0ffw4b4',
     photos: [],
     skipped: [],
     ...over,

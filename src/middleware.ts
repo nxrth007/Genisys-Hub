@@ -100,6 +100,9 @@ const PUBLIC_PATHS = [
   // its visitors have no Hub login; the route answers only the form's origins
   // and rate-limits itself (src/app/api/public/address/route.ts).
   '/api/public/address',
+  // A client's own Google rating and reviews, asked for by the website we built them on each visit. Only what
+  // Google Maps shows anyone; the route asks Google at most once a day per client (src/lib/site-reviews.ts).
+  '/api/public/site-reviews',
   // Client onboarding intake form posts here with a shared secret.
   '/api/webhooks/client-onboarding',
   // Same shared-secret shape as the onboarding webhook. The route checks it.

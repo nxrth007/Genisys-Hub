@@ -64,7 +64,7 @@ function facts(over = {}) {
     gbpLink: null,
     gbpReviewLink: null,
     gbpPlaceId: null,
-    listingHints: { phones: [], websites: [] },
+    reviewsUrl: 'https://os.leadgenisys.com/api/public/site-reviews/cmxodcc3n02aa3kpef0ffw4b4',
     photos: [{ url: photo('IMG_1.jpeg'), name: 'IMG_1.jpeg' }, { url: photo('IMG_2.jpeg'), name: 'IMG_2.jpeg' }, { url: photo('IMG_3.jpeg'), name: 'IMG_3.jpeg' }],
     skipped: [],
     ...over,
@@ -161,7 +161,7 @@ test('[IF] blocks follow what was supplied', () => {
 test('with their Google Business Profile, the site gets a Google Reviews section with their real reviews, read live', () => {
   const gbp = 'https://maps.app.goo.gl/AbC123xyz'
   const out = plan.buildOneShot(
-    facts({ gbpLink: gbp, listingHints: { phones: ['(610) 555-0101', '(484) 362-7127'], websites: ['panaceahomes.com'] } }),
+    facts({ gbpLink: gbp }),
     fill(),
     embeds,
     { shown: [] },
@@ -171,15 +171,12 @@ test('with their Google Business Profile, the site gets a Google Reviews section
   // Built in the template's own empty slot, on the home and About pages.
   assert.match(section, /Build this section as ReviewsStrip/)
   assert.match(section, /home page just above the service-area map and on the About page just above the closing call-to-action band/)
-  // Live from Google through Lovable's connector, from the server, cached, with no key asked for.
-  assert.match(section, /Lovable's Google Maps connector/)
-  assert.match(section, /Places API \(New\) Place Details, fields rating, userRatingCount, reviews, and googleMapsUri, only from the site's server code/)
-  assert.match(section, /don't ask anyone for a key/)
-  assert.match(section, /cached for up to 24 hours/)
-  // No Place ID known: Lovable finds the listing, and a name alone is never enough.
-  assert.match(section, /search "Panacea Homes, Plymouth Meeting, PA" with Places API \(New\) Text Search/)
-  assert.match(section, /it has the same phone number \(484\) 362-7127 or \(610\) 555-0101, or website panaceahomes\.com \(these are only for recognizing the listing: don't put them on the site\)/)
-  assert.match(section, /A matching name alone isn't enough/)
+  // From the Hub, on the site's server, and never through Lovable's connector: that billed 1,544 credits in two weeks (2026-12-30).
+  assert.ok(section.includes('- Read them from our own address, https://os.leadgenisys.com/api/public/site-reviews/cmxodcc3n02aa3kpef0ffw4b4, with one plain GET'))
+  assert.match(section, /from the site's server code, never from the visitor's browser/)
+  assert.match(section, /Do not use Lovable's Google Maps connector, a Google key, or any other Google service for this, and don't link one to this project/)
+  assert.doesNotMatch(section, /Text Search|Places API|link this project to it/)
+  assert.match(section, /If it fails, takes longer, or answers \{\}, show the section without review cards, never an error/)
   // Never written by Lovable, shown the way Google's policies say.
   assert.match(section, /Never write, invent, reword, shorten, translate, or combine a review/)
   assert.match(section, /don't save reviews into the reviews list in src\/data\/site\.ts/)
@@ -192,7 +189,7 @@ test('with their Google Business Profile, the site gets a Google Reviews section
   assert.match(section, /Google requires both, so the rule against labels and disclaimers doesn't apply to them\./)
   // The buttons: straight to Google, for everyone.
   assert.ok(section.includes(`"Read all reviews on Google", which opens ${gbp}.`))
-  assert.ok(section.includes(`"Leave us a review" opens https://search.google.com/local/writereview?placeid= followed by their Place ID, or ${gbp} when no listing was found.`))
+  assert.ok(section.includes(`"Leave us a review" opens ${gbp}. Point LeaveReviewButton there too`))
   assert.match(section, /so no review button opens an email/)
   assert.match(section, /don't offer a discount or reward for a review/)
   assert.match(section, /With no reviews to show .* no empty cards, no rating, no "coming soon"/)
@@ -202,37 +199,32 @@ test('with their Google Business Profile, the site gets a Google Reviews section
   assert.doesNotMatch(out, /Do not create testimonials, star ratings, or review counts\./)
   assert.match(out, /3\. No new sections were added other than the Google Reviews section/)
   assert.match(out, /\n16\. Google Reviews: the section is on the home page above the map and on the About page\./)
+  assert.match(out, /nothing in the project uses Lovable's Google Maps connector or calls Google for reviews\./)
   assert.match(out, /add no aggregateRating or Review markup at all\./)
   assert.doesNotMatch(out, /\{\{[A-Z_]+\}\}|\[\/?IF\b|\n\n\n/)
 })
 
-test('the Google Reviews section uses their saved review link and its Place ID when the Hub has them', () => {
+test('the Google Reviews section uses their review link when the Hub has it', () => {
   const place = 'ChIJN1t_tDeuEmsRUsoyG83frY4'
   const review = `https://search.google.com/local/writereview?placeid=${place}`
   const out = plan.buildOneShot(facts({ gbpLink: 'https://share.google/XyZ12', gbpReviewLink: review, gbpPlaceId: place }), fill(), embeds, { shown: [] })
-  assert.ok(out.includes(`- Their listing's Place ID is ${place}. Save it in the business details in src/data/site.ts and read the reviews by it.`))
-  assert.doesNotMatch(out, /Text Search/, 'no search when the listing is known')
   assert.ok(out.includes(`- "Leave us a review" opens ${review}. Point LeaveReviewButton there too`))
-  assert.doesNotMatch(out, /followed by their Place ID/)
 
-  // A review link with no Place ID in it (Google's "Ask for reviews" link): the button uses it, Lovable still finds the listing.
+  // Google's "Ask for reviews" link works the same.
   const asked = plan.buildOneShot(facts({ gbpLink: 'https://share.google/XyZ12', gbpReviewLink: 'https://g.page/r/CabcDEF123/review' }), fill(), embeds, { shown: [] })
   assert.ok(asked.includes('- "Leave us a review" opens https://g.page/r/CabcDEF123/review.'))
-  assert.match(asked, /Text Search/)
-  // The site's own phone is always one to match on.
-  assert.match(asked, /it has the same phone number \(484\) 362-7127 \(these are only/)
 })
 
 test('without a Google Business Profile there is no reviews section and no reviews at all', () => {
   // A review link on its own doesn't add the section: it follows the profile link.
   const out = plan.buildOneShot(facts({ gbpReviewLink: 'https://g.page/r/CabcDEF123/review', gbpPlaceId: 'ChIJN1t_tDeuEmsRUsoyG83frY4' }), fill(), embeds, { shown: [] })
-  assert.doesNotMatch(out, /Google Reviews|Google Maps connector|LeaveReviewButton|Place ID|g\.page/)
+  assert.doesNotMatch(out, /Google Reviews|Google Maps connector|site-reviews|LeaveReviewButton|Place ID|g\.page/)
   assert.match(out, /- \*\*Reviews:\*\* Do not create testimonials, star ratings, or review counts\./)
   assert.match(out, /\n3\. No new sections were added; only content was replaced\.\n/)
   assert.doesNotMatch(out, /\n16\. /)
   assert.match(out, /add no aggregateRating or Review markup at all\./)
   const vars = plan.oneShotVars(facts({ gbpReviewLink: 'https://g.page/r/x/review' }), fill(), embeds, { shown: [] })
-  assert.deepEqual([vars.GBP_LINK, vars.GBP_REVIEW_LINK, vars.GBP_PLACE_ID, vars.GBP_MATCH], ['', '', '', ''])
+  assert.deepEqual([vars.GBP_LINK, vars.GBP_REVIEW_LINK, vars.REVIEWS_URL], ['', '', ''])
 })
 
 test('every site hides Lovable’s "Edit with Lovable" badge, so nobody turns it off by hand in Lovable', () => {
@@ -246,20 +238,6 @@ test('every site hides Lovable’s "Edit with Lovable" badge, so nobody turns it
     assert.match(out, /\n15\. Lovable's "Edit with Lovable" badge is hidden: the #lovable-badge rule is in the global stylesheet, exactly as given\.\n/)
     assert.doesNotMatch(out, /\{\{[A-Z_]+\}\}|\[\/?IF\b|\n\n\n/)
   }
-})
-
-test('what their Google listing must share with them: their numbers or their own website', () => {
-  assert.equal(plan.listingMatchWords(['(404) 555-0123'], []), 'phone number (404) 555-0123')
-  assert.equal(plan.listingMatchWords(['(404) 555-0123', '(678) 555-0101'], ['acme.com']), 'phone number (404) 555-0123 or (678) 555-0101, or website acme.com')
-  assert.equal(plan.listingMatchWords(['(404) 555-0123', '(678) 555-0101', '(770) 555-0199'], ['acme.com', 'acme.org']), 'phone number (404) 555-0123, (678) 555-0101 or (770) 555-0199, or website acme.com or acme.org')
-  // A social profile, Google or the Hub is no website of theirs: many businesses share those.
-  assert.deepEqual(
-    plan.listingWebsites(['https://www.Acme-Roofing.com/contact', 'https://www.facebook.com/acme', 'https://maps.app.goo.gl/x', 'https://genisys-hub.onrender.com/hl/f/1', 'acme-roofing.com', 'none', null, 'acme.lovable.app']),
-    ['acme-roofing.com', 'acme.lovable.app'],
-  )
-  // At most four numbers go in, the site's own first, each once.
-  const vars = plan.oneShotVars(facts({ gbpLink: 'https://g.page/acme', listingHints: { phones: ['(610) 555-0101', '(484) 362-7127', '(610) 555-0102', '(610) 555-0103', '(610) 555-0104'], websites: [] } }), fill(), embeds, { shown: [] })
-  assert.equal(vars.GBP_MATCH, 'phone number (484) 362-7127, (610) 555-0101, (610) 555-0102 or (610) 555-0103')
 })
 
 test('photos: the ones Claude kept, with what they show; ones it could not see go in as they are', () => {

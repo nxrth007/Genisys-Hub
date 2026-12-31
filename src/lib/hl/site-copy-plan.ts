@@ -87,8 +87,8 @@ export function copiedSiteFrom(prompt: string, extra: { domains?: (string | null
     .split('\n')
     .map((l) => l.replace(/^- /, '').trim())
     .filter(Boolean)
-  // Its quote form, chat widget and work feed: ids on the old site that must not stay.
-  const ids = uniq([...prompt.matchAll(/\/hl\/f\/([a-z0-9]{12,})|data-form="([a-z0-9]{12,})"|data-account="([a-z0-9]{12,})"|data-hl-work="([a-z0-9]{12,})"/g)].map((m) => m[1] ?? m[2] ?? m[3] ?? m[4]))
+  // Its quote form, chat widget, work feed and reviews address: ids on the old site that must not stay.
+  const ids = uniq([...prompt.matchAll(/\/hl\/f\/([a-z0-9]{12,})|data-form="([a-z0-9]{12,})"|data-account="([a-z0-9]{12,})"|data-hl-work="([a-z0-9]{12,})"|\/site-reviews\/([a-z0-9]{12,})/g)].map((m) => m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5]))
   return {
     name,
     names: uniq([name, display, ...(extra.names ?? [])]),
@@ -131,6 +131,7 @@ export function copiedSiteSection(old: CopiedSite, newPrompt: string): string {
     old.ids.length
       ? `- Their quote form, chat widget and recent-work feed: the ids ${quoted(old.ids)} belong to ${old.name}. Replace them everywhere with the ones in sections 3, 4 and 5.`
       : null,
+    `- Their Google reviews: nothing of ${old.name}'s Google listing may stay (its Place ID, the address its reviews are read from, its review links). If section 3 has a "Google Reviews" part, the reviews section follows that part only. If it doesn't, remove the reviews section and the code that reads reviews.`,
     terms.length ? `When you're done, search the whole project (not node_modules) for each of these and replace any you find: ${quoted(terms)}.` : null,
   ]
   return parts.filter((p): p is string => p !== null).join('\n')

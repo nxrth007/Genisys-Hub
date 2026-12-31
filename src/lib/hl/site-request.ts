@@ -71,6 +71,8 @@ import {
 } from '@/lib/seo/lovable-mcp'
 import { afterSiteLinkChange, saveSiteLink } from '@/lib/site-link'
 import { usableEin, withoutEntityWord } from '@/lib/ein'
+import { findSiteListing, siteListing, siteReviewsUrl } from '@/lib/site-reviews'
+import { writeReviewUrl } from '@/lib/site-reviews-plan'
 import { isHubUrl } from './legal-links'
 import { domainCandidates } from './domain-plan'
 import { listRegistrarDomains } from './porkbun'
@@ -107,7 +109,6 @@ import {
   isLovableHost,
   leftOutList,
   leftOutPhotos,
-  listingWebsites,
   lovablePublicId,
   lovableVerifyCodes,
   movedSiteHost,
@@ -363,10 +364,8 @@ export async function gatherSite(clientId: string): Promise<Gathered | null> {
   const savedProfile = checkGoogleProfileLink(p.googleProfileUrl)
   const answeredProfile = /^no$/i.test(i?.hasGoogleProfile?.trim() ?? '') ? null : gbpLinkFrom([i?.googleProfileLink, i?.reviewLinks].filter(Boolean).join('\n'))
   const reviewLink = googleReviewLinkFrom(p.reviewLink)
-  // Every number they use, so Lovable can tell their own Google listing from one with the same name.
-  const knownPhones = [hlNumber?.number, ghlNumber, p.businessPhone, p.notifyPhone, i?.customerPhone, i?.businessContact, c.contactPhone]
-    .map((n) => phoneParts(n)?.display)
-    .filter((d): d is string => !!d)
+  const gbpLink = (savedProfile.ok && savedProfile.url) || answeredProfile
+  const placeId = reviewLink?.placeId ?? (gbpLink ? await siteListing(clientId) : null)
 
   const facts: SiteFacts = {
     clientName: c.name,
@@ -394,10 +393,10 @@ export async function gatherSite(clientId: string): Promise<Gathered | null> {
     yearStarted: answer(i?.yearStarted),
     licenseInfo: answer(i?.licenseInfo),
     socialLinks: socialLinksFrom([i?.socialLinks, i?.reviewLinks].filter(Boolean).join('\n')),
-    gbpLink: (savedProfile.ok && savedProfile.url) || answeredProfile,
-    gbpReviewLink: reviewLink?.url ?? null,
-    gbpPlaceId: reviewLink?.placeId ?? null,
-    listingHints: { phones: [...new Set(knownPhones)], websites: listingWebsites([i?.website, c.website, p.website, domain]) },
+    gbpLink,
+    gbpReviewLink: reviewLink?.url ?? (placeId ? writeReviewUrl(placeId) : null),
+    gbpPlaceId: placeId,
+    reviewsUrl: siteReviewsUrl(clientId),
     photos,
     skipped,
   }
@@ -420,6 +419,17 @@ export async function gatherSite(clientId: string): Promise<Gathered | null> {
     numberAsked: c.hlNumberRequest?.status === 'awaiting_approval' || c.hlNumberRequest?.status === 'awaiting_identity',
     domainAsked: c.hlDomainRequest?.status === 'awaiting_approval',
   }
+}
+
+/** gatherSite for a build: when they have a Google profile and the Hub doesn't know which listing is theirs, it looks on Google Maps first. */
+async function gatherForBuild(clientId: string): Promise<Gathered | null> {
+  const g = await gatherSite(clientId)
+  if (!g?.facts.gbpLink || g.facts.gbpPlaceId) return g
+  const found = await findSiteListing(clientId).catch((err) => {
+    console.error(`[site-request] no Google listing looked up for ${clientId}:`, err)
+    return null
+  })
+  return found ? gatherSite(clientId) : g
 }
 
 // ---------------------------------------------------------------------------
@@ -653,7 +663,7 @@ export async function pasteDomainCode(clientId: string, text: string, by: string
  * (admin, by hand: one Claude call). For checking a client's prompt first.
  */
 export async function previewClientSite(clientId: string): Promise<{ prompt: string; fill: SiteFill; shown: number[]; costUsd: number; note: string | null; facts: SiteFacts }> {
-  const g = await gatherSite(clientId)
+  const g = await gatherForBuild(clientId)
   if (!g) throw new SiteStop('No Genisys OS sub-account for this client.')
   if (g.missing.length || !g.embeds) throw new SiteStop(`Can’t fill it: no ${g.missing.join(' or ')} on file.`)
   const res = await fillOneShot(g.facts)
@@ -757,7 +767,7 @@ function stopReason(err: unknown, status: string): string {
 
 /** filling → copying: Claude fills the one-shot. */
 async function fillStep(r: SiteRow): Promise<boolean> {
-  const g = await gatherSite(r.clientId)
+  const g = await gatherForBuild(r.clientId)
   if (!g) throw new SiteStop('The client or their Genisys OS sub-account is gone.')
   if (g.missing.length || !g.embeds) throw new SiteStop(`No ${g.missing.join(' or ')} on file. Add it in their Genisys OS sub-account, then ask again from their folder in Sites.`)
   const res = await fillOneShot(g.facts)
@@ -780,7 +790,8 @@ async function fillStep(r: SiteRow): Promise<boolean> {
   const photosNote = allPhotosLeftOut(g.facts.photos.length, leftOut)
   const leftOutLine = photosNote ? ` ${photosNote}` : leftOut.length ? ` Left out: ${leftOutList(leftOut)}.` : ''
   const notes = res.fill.notes.length ? `Claude’s notes: ${res.fill.notes.join(' ')}` : null
-  await move(r.id, 'filling', `Claude filled the one-shot for $${res.costUsd.toFixed(2)}: ${kept} of ${g.facts.photos.length} photo(s) kept.${leftOutLine}${res.note ? ` ${res.note}` : ''}`, {
+  const reviewsLine = g.facts.gbpLink && !g.facts.gbpPlaceId ? ' The Hub can’t tell which Google listing is theirs, so the site shows no reviews until their listing is set on Google Profiles.' : ''
+  await move(r.id, 'filling', `Claude filled the one-shot for $${res.costUsd.toFixed(2)}: ${kept} of ${g.facts.photos.length} photo(s) kept.${leftOutLine}${reviewsLine}${res.note ? ` ${res.note}` : ''}`, {
     status: 'copying',
     stepAt: new Date(),
     prompt,

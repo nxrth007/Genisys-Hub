@@ -198,33 +198,6 @@ export function gbpLinkFrom(text: string | null | undefined): string | null {
   return /^https?:\/\//i.test(raw) ? raw : `https://${raw}`
 }
 
-/** Addresses many businesses share (Google's, the Hub's, link pages): a link there isn't a website of theirs. */
-const SHARED_HOST = /(^|\.)(google\.[a-z.]+|goo\.gl|g\.page|g\.co|share\.google|onrender\.com|leadgenisys\.com|linktr\.ee)$/i
-
-/**
- * Their own websites, as bare domains, for recognizing their Google listing (the one-shot's Google
- * Reviews section): a social profile, Google or the Hub doesn't count, since many businesses share those.
- */
-export function listingWebsites(values: (string | null | undefined)[]): string[] {
-  const out: string[] = []
-  for (const v of values) {
-    const d = cleanDomain(v)
-    if (!d || SOCIAL.some(([re]) => re.test(d)) || SHARED_HOST.test(d) || out.includes(d)) continue
-    out.push(d)
-  }
-  return out
-}
-
-/**
- * What their Google listing must share with them before Lovable shows its reviews, in words:
- * "phone number (404) 555-0123 or (678) 555-0101, or website acme.com". The Hub's own rule for
- * review links (./review-link-plan.ts): a name alone is never enough.
- */
-export function listingMatchWords(phones: string[], websites: string[]): string {
-  const or = (xs: string[]) => (xs.length <= 2 ? xs.join(' or ') : `${xs.slice(0, -1).join(', ')} or ${xs[xs.length - 1]}`)
-  return [phones.length ? `phone number ${or(phones)}` : '', websites.length ? `website ${or(websites)}` : ''].filter(Boolean).join(', or ')
-}
-
 /** IANA zone → the word the one-shot uses. */
 export function zoneWord(zone: string | null | undefined): string | null {
   switch (zone) {
@@ -292,10 +265,10 @@ export type SiteFacts = {
   gbpLink: string | null
   /** Their Google review link (Business Profile → Google review link), when it's Google's. */
   gbpReviewLink: string | null
-  /** Their Google Maps listing's Place ID, when their review link carries it. */
+  /** Their Google Maps listing's Place ID, when the Hub knows which one is theirs (src/lib/site-reviews.ts). */
   gbpPlaceId: string | null
-  /** Numbers (as displayed) and websites they use, so Lovable can recognize their own Google listing. Never put on the site. */
-  listingHints: { phones: string[]; websites: string[] }
+  /** Where their site reads their real Google reviews: the Hub, which asks Google once a day. */
+  reviewsUrl: string
   photos: SitePhoto[]
   skipped: SkippedFile[]
 }
@@ -433,7 +406,6 @@ export function oneShotVars(facts: SiteFacts, fill: SiteFill, embeds: SiteEmbeds
   const domain = facts.domain ?? ''
   // The Google Reviews section's details: only with a profile link, the section's condition.
   const gbp = facts.gbpLink ?? ''
-  const phones = [...new Set([facts.phone.display, ...facts.listingHints.phones])].slice(0, 4)
   return {
     LEGAL_NAME: legal,
     DISPLAY_NAME: dba || one(fill.displayName) || legal,
@@ -455,8 +427,7 @@ export function oneShotVars(facts: SiteFacts, fill: SiteFill, embeds: SiteEmbeds
     SOCIAL_LINKS: facts.socialLinks.map((s) => `${s.label}: ${s.url}`).join(', '),
     GBP_LINK: gbp,
     GBP_REVIEW_LINK: gbp ? facts.gbpReviewLink ?? '' : '',
-    GBP_PLACE_ID: gbp ? facts.gbpPlaceId ?? '' : '',
-    GBP_MATCH: gbp ? listingMatchWords(phones, facts.listingHints.websites.slice(0, 3)) : '',
+    REVIEWS_URL: gbp ? facts.reviewsUrl : '',
     EXTRA_FACTS: fill.extraFacts.map(one).filter(Boolean).join('; '),
     ABOUT: one(fill.about),
     WHY_CHOOSE_US: bullets(fill.whyChooseUs),
