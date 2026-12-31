@@ -32,9 +32,9 @@ class WhopError extends Error {
   get isPermission() { return this.status === 401 || this.status === 403 }
 }
 const saved = (funding, over = {}) => ({ id: 'pm_1', created_at: '2026-12-30T12:00:00Z', payment_method_type: 'card', card: { brand: 'Visa', last4: '4242', funding_type: funding, three_ds_verified: true, ...over } })
-const cards = (memberships, methods) =>
+const cards = (memberships, methods, more = {}) =>
   load('src/lib/whop-cards.ts', {
-    '@/lib/whop': { WhopError, getWhopCompanyId: async () => 'biz_1', listWhopMembershipsRaw: async () => memberships, listWhopPaymentMethodsRaw: methods },
+    '@/lib/whop': { WhopError, getWhopCompanyId: async () => 'biz_1', listWhopMembershipsRaw: async () => memberships, listWhopPaymentMethodsRaw: methods, ...more },
   })
 
 test('each sign-up from the page comes back with how its card is funded, and never the card number', async () => {
@@ -59,4 +59,15 @@ test("an unknown card is unknown, not credit or debit; a key without the permiss
   await assert.rejects(cards(rows, async () => { throw new WhopError('missing member:payment_methods:read', 403) }).trialCards(), /member:payment_methods:read/)
   const [late] = await cards(rows, async () => { throw new WhopError('try later', 500) }).trialCards()
   assert.equal(late.problem, 'try later')
+})
+
+test('the newest charge on each sign-up says why it was declined and whether the card is prepaid', async () => {
+  const pay = (id, mem, planId = WHOP_TRIAL_PLAN) => ({ id, status: 'open', membership: { id: mem }, plan: { id: planId } })
+  const asked = []
+  const out = await cards([], async () => [], {
+    listWhopPaymentsRaw: async () => [pay('pay_new111', 'mem_1'), pay('pay_old111', 'mem_1'), pay('pay_other1', 'mem_9', 'plan_someoneElse'), pay('pay_two111', 'mem_2')],
+    getWhopChargeRaw: async (id) => (asked.push(id), { id, status: 'open', total: '297.00', decline_code: 'insufficient_funds', payment_method_details: id === 'pay_new111' ? { card_prepaid: true, card_segment: 'consumer' } : null }),
+  }).trialCharges()
+  assert.deepEqual(asked, ['pay_new111', 'pay_two111'])
+  assert.deepEqual(out.map((c) => [c.membershipId, c.declined, c.prepaid, c.amount]), [['mem_1', 'insufficient_funds', true, 297], ['mem_2', 'insufficient_funds', null, 297]])
 })

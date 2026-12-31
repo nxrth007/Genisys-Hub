@@ -4,8 +4,8 @@
  *
  * Read-only on Whop. Needs `member:payment_methods:read` on the Hub's key.
  */
-import { getWhopCompanyId, listWhopMembershipsRaw, listWhopPaymentMethodsRaw, WhopError } from '@/lib/whop'
-import { fromSignupPage, readMembership } from '@/lib/whop-signup-plan'
+import { getWhopChargeRaw, getWhopCompanyId, listWhopMembershipsRaw, listWhopPaymentMethodsRaw, listWhopPaymentsRaw, WhopError } from '@/lib/whop'
+import { fromSignupPage, readMembership, readPayment } from '@/lib/whop-signup-plan'
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {})
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null)
@@ -37,6 +37,39 @@ export function readSavedCard(raw: unknown): SavedCard {
 export const memberIdOf = (raw: unknown): string | null => str(obj(raw).member_id) ?? str(obj(obj(raw).member).id)
 
 export type TrialCards = { membershipId: string; status: string; planId: string | null; startedAt: string | null; cards: SavedCard[]; problem: string | null }
+
+export type TrialCharge = { membershipId: string; status: string; amount: number | null; at: string | null; declined: string | null; prepaid: boolean | null; cardKind: string | null }
+
+export function readCharge(raw: unknown): Omit<TrialCharge, 'membershipId'> {
+  const p = obj(raw)
+  const details = obj(p.payment_method_details)
+  const amount = Number(p.total ?? NaN)
+  return {
+    status: str(p.status)?.toLowerCase() ?? 'unknown',
+    amount: Number.isFinite(amount) ? amount : null,
+    at: str(p.created_at),
+    declined: str(p.decline_code),
+    prepaid: typeof details.card_prepaid === 'boolean' ? details.card_prepaid : null,
+    cardKind: str(details.card_segment),
+  }
+}
+
+/** The newest charge tried on each sign-up from the page, as the bank answered it: a second opinion on the card. */
+export async function trialCharges(max = 120): Promise<TrialCharge[]> {
+  const companyId = await getWhopCompanyId()
+  if (!companyId) throw new Error('the Vault has no "Whop API Key"')
+  const newest = new Map<string, string>()
+  for (const raw of await listWhopPaymentsRaw(companyId, 1000)) {
+    const p = readPayment(raw)
+    if (p?.membershipId && fromSignupPage(p) && !newest.has(p.membershipId)) newest.set(p.membershipId, p.id)
+  }
+  const rows = [...newest].slice(0, max)
+  const out: TrialCharge[] = []
+  for (let i = 0; i < rows.length; i += 5) {
+    out.push(...(await Promise.all(rows.slice(i, i + 5).map(async ([membershipId, id]) => ({ membershipId, ...readCharge(await getWhopChargeRaw(id)) })))))
+  }
+  return out
+}
 
 /** Every sign-up from the page, with the cards saved on it. */
 export async function trialCards(max = 200): Promise<TrialCards[]> {

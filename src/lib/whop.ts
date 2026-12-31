@@ -521,6 +521,11 @@ export async function getWhopPaymentRaw(id: string): Promise<Raw | null> {
   return whopOne(`/payments/${encodeURIComponent(id)}`)
 }
 
+/** One payment in the current shape: its decline code, and what the bank said about the card (`card_prepaid`). */
+export async function getWhopChargeRaw(id: string): Promise<Raw> {
+  return whopGet(`/payments/${encodeURIComponent(id)}`, PLANS_VERSION)
+}
+
 /** One membership as Whop sends it, or null when Whop doesn't know the id. */
 export async function getWhopMembershipRaw(id: string): Promise<Raw | null> {
   return whopOne(`/memberships/${encodeURIComponent(id)}`)
