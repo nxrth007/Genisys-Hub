@@ -546,6 +546,11 @@ export async function listWhopPaymentsRaw(companyId: string, max: number): Promi
   return (await whopList('/payments', LEGACY_VERSION, { company_id: companyId, order: 'created_at', direction: 'desc' }, max, 100)).rows
 }
 
+/** A member's saved payment methods, newest first (docs.whop.com/api-reference/payment-methods/list-payment-methods). */
+export async function listWhopPaymentMethodsRaw(memberId: string): Promise<Raw[]> {
+  return (await whopList('/payment_methods', PLANS_VERSION, { member_id: memberId, order: 'created_at', direction: 'desc' }, 20, 20)).rows
+}
+
 /** An amount in major units from any of Whop's encodings: 10.5, "10.50", or {amount: "10.50"}. */
 function amt(v: unknown): number | null {
   if (v && typeof v === 'object' && 'amount' in v) return num((v as Raw).amount)
