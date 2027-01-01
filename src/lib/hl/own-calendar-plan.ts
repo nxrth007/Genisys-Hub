@@ -121,6 +121,26 @@ export function ownHoursLabel(c: OwnCalendar): string {
   return groups.map((g) => `${g.first === g.last ? SHORT[g.first] : `${SHORT[g.first]}–${SHORT[g.last]}`} ${clock(minutesIn(g.from)!)}–${clock(minutesIn(g.to)!)}`).join(', ')
 }
 
+/** "Mon–Fri", "Sat, Sun", "Mon–Thu, Sat": Monday first, three days or more in a row run together. */
+function daysInWords(days: number[]): string {
+  const week = [1, 2, 3, 4, 5, 6, 0]
+  const runs: number[][] = []
+  week.forEach((day, i) => {
+    if (!days.includes(day)) return
+    if (i > 0 && days.includes(week[i - 1])) runs[runs.length - 1].push(day)
+    else runs.push([day])
+  })
+  return runs.map((r) => (r.length > 2 ? `${SHORT[r[0]]}–${SHORT[r[r.length - 1]]}` : r.map((d) => SHORT[d]).join(', '))).join(', ')
+}
+
+/** Under the day buttons: what they picked, said back, so a day tapped the wrong way round is seen before it's saved. */
+export function daysPicked(on: number[]): string {
+  const off = DAY_NAMES.map((_, day) => day).filter((day) => !on.includes(day))
+  if (!on.length) return 'No days picked yet. Tap each day you work.'
+  if (!off.length) return 'You work every day.'
+  return `You work ${daysInWords(on)}. You’re off ${daysInWords(off)}.`
+}
+
 const DAY_MS = 86_400_000
 
 export type TextChoice = {

@@ -232,6 +232,13 @@ export function durationsOf(s: HlCalendarSettings): number[] {
   return list.length ? list : [base]
 }
 
+/** What the team can book from the calendar itself, whatever the calendar offers online: a quick look to a whole day's job. */
+const TEAM_LENGTHS = [15, 30, 45, 60, 90, 120, 150, 180, 240, 300, 360, 420, 480]
+
+/** The Length list on a booking, shortest first: those, the calendar's own, and the length an appointment already has. */
+export const lengthChoices = (s: HlCalendarSettings, current?: number): number[] =>
+  [...new Set([...durationsOf(s), ...TEAM_LENGTHS, ...(current ? [current] : [])])].sort((a, b) => a - b)
+
 /** GHL's calendar types, in its picker's order. */
 export const CALENDAR_TYPES = [
   { key: 'personal', label: 'Personal booking', what: 'One-on-one meetings with one team member.', example: 'Client meetings, private consultations' },

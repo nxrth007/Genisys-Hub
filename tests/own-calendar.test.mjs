@@ -61,6 +61,20 @@ test('what they save is what the form shows again, different Saturday hours too'
   assert.equal(plan.ownHoursLabel({ days: week('09:00', '17:00', [1, 3]), minutes: 60 }), 'Mon 9:00 AM–5:00 PM, Wed 9:00 AM–5:00 PM')
 })
 
+test('the day buttons say back which days they work and which they’re off', () => {
+  const says = (...on) => plan.daysPicked(on)
+  assert.equal(says(1, 2, 3, 4, 5), 'You work Mon–Fri. You’re off Sat, Sun.')
+  // The mix-up it's for: Sunday picked as the day off, and saved as the only day they work.
+  assert.equal(says(0), 'You work Sun. You’re off Mon–Sat.')
+  assert.equal(says(6, 1, 3, 2), 'You work Mon–Wed, Sat. You’re off Thu, Fri, Sun.')
+  assert.equal(says(0, 1, 2, 3, 4, 5, 6), 'You work every day.')
+  assert.match(says(), /^No days picked yet/)
+  // A working day is ticked and the others say Off: never colour alone.
+  const form = readFileSync(join(root, 'src/components/genisys-os/own-calendar.tsx'), 'utf8')
+  assert.match(form, /\{yes \? <Check [^>]*\/> : 'Off'\}/)
+  assert.ok(form.includes('{daysPicked(on)}'))
+})
+
 test('a calendar Genisys made, or hours the form can’t show, is never opened in it', () => {
   assert.equal(plan.readOwnCalendar(shared.defaultCalendarSettings()), null)
   const split = fresh()
@@ -82,6 +96,27 @@ test('open times follow their hours, every 15 minutes, one customer at a time', 
   assert.deepEqual([open[0], open[1], open.at(-1), open.length], ['01-04T15:00', '01-04T15:15', '01-04T17:00', 9])
   const busy = [{ start: at('2027-01-04T15:00:00Z'), end: at('2027-01-04T16:00:00Z'), member: null, calendarId: 'c' }]
   assert.equal(computeSlots({ ...day, busy })[0].start.toISOString(), '2027-01-04T16:00:00.000Z')
+})
+
+test('a job can run to 8 hours, on a new booking and on one already made', () => {
+  const s = fresh()
+  const choices = shared.lengthChoices(s)
+  assert.deepEqual([choices[0], choices.at(-1)], [15, 480])
+  for (const m of [60, 120, 180, 240, 300, 360, 480]) assert.ok(choices.includes(m), `${m} minutes`)
+  assert.deepEqual(choices, [...new Set(choices)].sort((a, b) => a - b))
+  // An odd length it already has stays on the list, so saving its notes doesn't change it.
+  assert.ok(shared.lengthChoices(s, 200).includes(200))
+  const view = readFileSync(join(root, 'src/components/genisys-os/calendar-view.tsx'), 'utf8')
+  assert.equal(view.match(/\{lengthChoices\(/g).length, 2)
+  // Booked without "Book anyway": it has to fit their hours and not run into the next customer.
+  const settings = fresh({ days: week('09:00', '17:00', [1]), minutes: 60 })
+  const day = { calendarId: 'c', settings, timezone: 'America/Chicago', now: at('2027-01-01T00:00:00Z'), from: at('2027-01-04T00:00:00Z'), to: at('2027-01-06T00:00:00Z'), members: [], staff: true }
+  const starts = (duration, busy = []) => computeSlots({ ...day, duration, busy }).map((x) => x.start.toISOString().slice(11, 16))
+  assert.deepEqual(starts(480), ['15:00'])
+  const five = starts(300)
+  assert.deepEqual([five[0], five.at(-1)], ['15:00', '18:00'])
+  const two = [{ start: at('2027-01-04T20:00:00Z'), end: at('2027-01-04T21:00:00Z'), member: null, calendarId: 'c' }]
+  assert.deepEqual([starts(300, two), starts(480, two)], [['15:00'], []])
 })
 
 test('the two texts: who it’s from, when, and how to change it, in letters that bill as plain text', () => {

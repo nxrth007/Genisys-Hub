@@ -3,10 +3,10 @@
 import Link from 'next/link'
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { CalendarDays } from 'lucide-react'
+import { CalendarDays, Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { asCalendarSettings } from '@/lib/hl/calendar-shared'
-import { checkOwnCalendar, OWN_CALENDAR_START, ownHoursLabel, readOwnCalendar, VISIT_LENGTHS, type OwnCalendar, type TextChoice } from '@/lib/hl/own-calendar-plan'
+import { checkOwnCalendar, daysPicked, OWN_CALENDAR_START, ownHoursLabel, readOwnCalendar, VISIT_LENGTHS, type OwnCalendar, type TextChoice } from '@/lib/hl/own-calendar-plan'
 import type { Cal } from './calendar-view'
 import { Button, ErrorNote, Field, Input, Modal, Select, hlFetch } from './ui'
 
@@ -173,13 +173,18 @@ function OwnCalendarForm({ accountId, tz, texting, current, onClose }: { account
                   aria-pressed={yes}
                   aria-label={name}
                   onClick={() => setOn(yes ? on.filter((d) => d !== day) : [...on, day].sort((a, b) => a - b))}
-                  className={cn('h-10 rounded-md border text-[13px] font-medium transition', yes ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-muted-foreground hover:text-foreground')}
+                  className={cn('flex h-[52px] flex-col items-center justify-center gap-0.5 rounded-md border text-[13px] font-medium', yes ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-muted-foreground hover:text-foreground')}
                 >
                   {name.slice(0, 3)}
+                  {/* Colour alone can be read backwards, so a working day is ticked and the others say Off. */}
+                  <span className="flex h-4 items-center text-[11px] font-normal leading-none">{yes ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : 'Off'}</span>
                 </button>
               )
             })}
           </div>
+          <p aria-live="polite" className="text-[13px] text-foreground/90">
+            {daysPicked(on)}
+          </p>
         </div>
 
         <div className="flex flex-col gap-2">

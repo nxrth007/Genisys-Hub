@@ -359,7 +359,7 @@ export const HELP_TOPICS: HelpTopic[] = [
           {
             steps: [
               'Open **Calendars** and press **Set up my calendar**.',
-              'Tap the days you work.',
+              'Tap the days you work. A check mark means you work that day. **Off** means you don’t.',
               'Set your hours, **From** and **Until**. If Saturday is shorter, press **Different hours on some days**.',
               'Pick how long an estimate usually takes.',
               'Press **Set up my calendar**.',
@@ -404,7 +404,7 @@ export const HELP_TOPICS: HelpTopic[] = [
               'In **Calendar View**, press **New appointment** (or click an empty time in Day or Week view).',
               'Pick the **Calendar**, and a **Team member** if you have more than one.',
               'Under **Contact**, search for the customer by name, phone or email, or press **+ New contact** to add them.',
-              'Set the **Date**, **Starts** time and **Length**. **Title**, **Location** and **Notes** are optional.',
+              'Set the **Date**, **Starts** time and **Length** (up to 8 hours). **Title**, **Location** and **Notes** are optional.',
               'Choose whether to text them (see **Does my customer get a reminder?**).',
               'Press **Book appointment**.',
             ],

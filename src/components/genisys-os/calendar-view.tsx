@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import { Ban, CalendarPlus, ChevronLeft, ChevronRight, Copy, Plus, Trash2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { asCalendarSettings, durationsOf, recurringLabel, recurringOf } from '@/lib/hl/calendar-shared'
+import { asCalendarSettings, durationsOf, lengthChoices, recurringLabel, recurringOf } from '@/lib/hl/calendar-shared'
 import { cant, changeChoice, reminderAhead, textChoice, type TextChoice } from '@/lib/hl/own-calendar-plan'
 import type { StaffRow } from '@/lib/hl/staff'
 import { contactLabel, useAccount, type PhoneNumberRow } from './bits'
@@ -706,7 +706,7 @@ function NewAppointment({
           ) : (
             <Field label="Length">
               <Select value={length} onChange={(e) => setLength(Number(e.target.value))}>
-                {[...new Set([...lengths, 15, 30, 45, 60, 90, 120])].sort((a, b) => a - b).map((m) => (
+                {lengthChoices(asCalendarSettings(cal?.settings)).map((m) => (
                   <option key={m} value={m}>
                     {lengthLabel(m)}
                   </option>
@@ -922,7 +922,7 @@ export function AppointmentDrawer({ accountId, a, data, tz, onClose }: { account
           </Field>
           <Field label="Length">
             <Select value={length} onChange={(e) => setLength(Number(e.target.value))}>
-              {[...new Set([length0, ...durationsOf(asCalendarSettings(cal?.settings)), 15, 30, 45, 60, 90, 120, 240])].sort((x, y) => x - y).map((m) => (
+              {lengthChoices(rules, length0).map((m) => (
                 <option key={m} value={m}>
                   {lengthLabel(m)}
                 </option>
