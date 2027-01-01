@@ -76,7 +76,7 @@ class TagadaUnavailable extends Error {}
 const no = { valid: false, reason: 'no' }
 const yes = (from) => ({ valid: true, email: 'maria@example.com', name: 'Maria Lopez', subscriptionStatus: 'trialing', trialEnd: '2027-01-27T19:00:00.000Z', livemode: true, from })
 
-function verifyRoute({ whopSignup = no, whopPayment = no, whopEmail = no, tagadaOrder = no, tagadaEmail = no, stripeCheckout = no, stripeEmail = no, card = { card: 'ok' } } = {}) {
+function verifyRoute({ cardCheck = null, whopSignup = no, whopPayment = no, whopEmail = no, tagadaOrder = no, tagadaEmail = no, stripeCheckout = no, stripeEmail = no, card = { card: 'ok' } } = {}) {
   const asked = []
   const told = []
   const answer = (name, a) => async () => {
@@ -90,6 +90,7 @@ function verifyRoute({ whopSignup = no, whopPayment = no, whopEmail = no, tagada
     '@/lib/whop-signup': { WhopUnavailable, whopSignupMember: answer('whop sign-up', whopSignup), whopPaymentMember: answer('whop payment', whopPayment), whopEmailMember: answer('whop email', whopEmail) },
     '@/lib/whop-prepaid': { trialCardCheck: async (id) => (asked.push(`card of ${id}`), card), tellPrepaidStop: async (o) => (told.push(o), true) },
     '@/lib/tagada': { TagadaUnavailable },
+    '@/lib/card-hold': { holdMember: async () => (cardCheck ? (asked.push('card check'), cardCheck) : null) },
     '@/lib/tagada-signup': { tagadaOrderMember: answer('tagada order', tagadaOrder), tagadaEmailMember: answer('tagada email', tagadaEmail) },
   })
   const ask = async (body, key = 'form-password') => {
@@ -154,4 +155,56 @@ test('checkout-verify: a regular card, or one Whop cannot name, gets in; Stripe 
   const tagada = verifyRoute({ tagadaOrder: { ...yes(), membershipId: 'sub_1' }, card: { card: 'prepaid', manageUrl: 'x' } })
   assert.equal((await tagada.ask({ session_id: 'order_abc12345' })).status, 200)
   assert.deepEqual(tagada.asked, ['tagada order'])
+})
+
+test('checkout-verify: a free trial whose card was checked on Tagada is answered from that, and Whop isn’t asked', async () => {
+  const t = verifyRoute({ cardCheck: yes({ membershipId: 'sub_1' }) })
+  const out = await t.ask({ session_id: 'signup_f1a394e7-5c99-45ab-890f-7df7116c00ab' })
+  assert.deepEqual([out.status, out.body.valid], [200, true])
+  assert.deepEqual(t.asked, ['card check'])
+  assert.equal((await verifyRoute({ cardCheck: { valid: false, reason: 'card check declined' }, whopSignup: yes() }).ask({ session_id: 'signup_f1a394e7-5c99-45ab-890f-7df7116c00ab' })).status, 403)
+})
+
+// --- The $1 card check -------------------------------------------------------
+
+function holdRoute(offer) {
+  const asked = []
+  const route = loadTs('src/app/api/public/card-hold/route.ts', {
+    ...(offer ? { '@/lib/signup-offer': offer } : {}),
+    '@/lib/hub-alerts': { hubAlertThrottled: async () => {} },
+    '@/lib/tagada': { TagadaUnavailable },
+    '@/lib/card-hold': {
+      startHold: async (o, mode) => (asked.push(['start', mode, o.email, o.instrument]), { ok: true, hold: 'h', clientSecret: 'cs' }),
+      finishSignup: async (id, mode) => (asked.push(['finish', mode, id]), { is: 'done', sessionId: `signup_${id}` }),
+    },
+  })
+  const ask = async (body, origin = 'https://free.leadgenisys.com') => {
+    const res = await route.POST(new NextRequest('https://os.leadgenisys.com/api/public/card-hold', { method: 'POST', headers: { ...(origin ? { origin } : {}), 'content-type': 'application/json' }, body: JSON.stringify(body) }))
+    return { status: res.status, body: await res.json() }
+  }
+  return { ask, asked }
+}
+const START = { step: 'start', signup_id: 'f1a394e7-5c99-45ab-890f-7df7116c00ab', email: 'Maria@example.com', payment_method: 'inst_abc12345' }
+
+test('card-hold: switched off, it does nothing for anyone', async () => {
+  const t = holdRoute()
+  for (const origin of ['https://free.leadgenisys.com', 'https://preview--x.lovable.app', 'http://localhost:8080']) {
+    const out = await t.ask(START, origin)
+    assert.deepEqual([out.status, out.body.off], [503, true], origin)
+  }
+  for (const origin of [null, 'https://evil.example', 'https://free.leadgenisys.com.evil.example']) assert.equal((await t.ask(START, origin)).status, 403)
+  assert.deepEqual(t.asked, [])
+})
+
+test('card-hold: real cards only from the real page, test cards only from a preview', async () => {
+  const on = holdRoute({ SIGNUP_OFFER: 'tagada-free', CARD_HOLD_TEST: false })
+  assert.deepEqual(await on.ask(START), { status: 200, body: { client_secret: 'cs' } })
+  assert.deepEqual(await on.ask({ step: 'finish', signup_id: START.signup_id }), { status: 200, body: { done: true, session_id: `signup_${START.signup_id}` } })
+  assert.equal((await on.ask(START, 'https://preview--x.lovable.app')).status, 503)
+  assert.deepEqual(on.asked, [['start', 'live', 'maria@example.com', 'inst_abc12345'], ['finish', 'live', START.signup_id]])
+  const testing = holdRoute({ SIGNUP_OFFER: 'whop', CARD_HOLD_TEST: true })
+  assert.equal((await testing.ask(START)).status, 503, 'the real page stays on Whop')
+  assert.equal((await testing.ask(START, 'http://localhost:8080')).status, 200)
+  assert.equal(testing.asked[0][1], 'test')
+  for (const bad of [{ payment_method: '4242424242424242' }, { email: 'x' }, { signup_id: '../x' }, { step: 'capture' }]) assert.equal((await on.ask({ ...START, ...bad })).status, 400)
 })

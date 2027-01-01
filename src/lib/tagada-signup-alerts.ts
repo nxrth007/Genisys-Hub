@@ -1,9 +1,10 @@
 /**
  * Text Alex and Ethan when someone starts paying on Tagada, and welcome the ones who signed up at
- * free.leadgenisys.com ($1 today, then $297): the same welcome text and email as a Whop sign-up. A look
+ * free.leadgenisys.com (the free trial, or December 2026's $1 month): the same welcome text and email as a Whop sign-up. A look
  * every five minutes at the newest subscriptions; each is announced once, for good (the same claims
  * as Whop's, by subscription id).
  */
+import { freeTrialText } from '@/lib/card-hold-plan'
 import { hubLink } from '@/lib/hub-alerts'
 import { sendWelcomeEmail } from '@/lib/onboarding-emails'
 import { markTrackerStep } from '@/lib/onboarding-tracker'
@@ -11,10 +12,11 @@ import { signupPhoneKey } from '@/lib/signup-nudge-plan'
 import { rememberSignedUp, welcomeNewMember, WHOP_RUN } from '@/lib/stripe-signup-alerts'
 import { TagadaUnavailable } from '@/lib/tagada'
 import { tagadaMembers } from '@/lib/tagada-signup'
-import { isTagadaSignup, TAGADA_MONTHLY_PRICE, tagadaPaidText, type TagadaMember } from '@/lib/tagada-signup-plan'
+import { isTagadaSignup, nextChargeWorry, TAGADA_MONTHLY_PRICE, tagadaPaidText, type TagadaMember } from '@/lib/tagada-signup-plan'
 import { textTeam } from '@/lib/team-sms'
 import { findStart } from '@/lib/whop-signup'
 import { claimWhopSignup } from '@/lib/whop-signup-alerts'
+import { signupSessionId } from '@/lib/whop-signup-plan'
 
 const EVERY_MS = 5 * 60_000
 /** A subscription first seen later than this is old news (the Hub was down, or its key was). */
@@ -59,12 +61,14 @@ export async function announceTagadaPayment(found: TagadaMember, now: number = D
     await rememberSignedUp({ customerId: m.email ? `${WHOP_RUN}${m.email}` : null, phone: signupPhoneKey(m.phone) }).catch((err) => console.error('[tagada] signed-up record:', err))
     const welcome = await welcomeNewMember({ phone: m.phone, name: m.name, signedUpAt: m.startedAt, now })
     if (!welcome.sent) welcomeMissed = welcome.why
-    const mail = await sendWelcomeEmail({ customerId: m.id, email: m.email, name: m.name, sessionId: null, trialEnd: m.periodEnd, paidTrial: true, now })
+    const mail = await sendWelcomeEmail({ customerId: m.id, email: m.email, name: m.name, sessionId: m.free && m.signupId ? signupSessionId(m.signupId) : null, trialEnd: m.periodEnd, paidTrial: !m.free, now })
     if (!mail.sent) console.warn(`[tagada] ${m.id}: no welcome email: ${mail.why}`)
     const tracked = await markTrackerStep('signup', { emails: [m.email], name: m.name, business: null }, { addIfMissing: true })
     if (!tracked.ok) console.warn(`[tagada] tracker: ${tracked.detail}`)
   }
-  const sent = await textTeam(tagadaPaidText(m, { welcomeMissed, link: hubLink('/payments'), signup }), 'Tagada payment')
+  const link = hubLink('/payments')
+  const text = m.free ? freeTrialText({ name: m.name, email: m.email, nextCharge: m.periodEnd, worry: nextChargeWorry(m), cardUnknown: !!m.cardUnknown, welcomeMissed, link }) : tagadaPaidText(m, { welcomeMissed, link, signup })
+  const sent = await textTeam(text, 'Tagada payment')
   console.log(`[tagada] ${m.id}: announced; texted ${sent.filter((s) => s.ok).map((s) => s.name).join(', ') || 'nobody'}`)
   return true
 }

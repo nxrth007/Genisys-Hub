@@ -4205,3 +4205,46 @@ model KnowledgeEntry {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
+
+/// One try at the $1 card check before a free trial on Tagada (src/lib/card-hold.ts): the bank approves $1, the
+/// Hub cancels it, and the trial starts on that card. Kept until Tagada says it's cancelled, and for good after.
+model CardHold {
+  id             String    @id @default(cuid())
+  /// The sign-up page's id for the person's sign-up. Every card they try has its own row.
+  signupId       String
+  email          String
+  name           String
+  phone          String?
+  /// live or test
+  mode           String
+  /// Tagada's ids: the customer, the $1, and the card (never the number).
+  customerId     String
+  paymentId      String    @unique
+  instrumentId   String
+  cardFunding    String?
+  cardBrand      String?
+  cardLast4      String?
+  /// open, approved, declined, refused (prepaid), late, left (never finished), wrong
+  state          String    @default("open")
+  declineReason  String?
+  approvedAt     DateTime?
+  /// When Tagada said the $1 is cancelled.
+  releasedAt     DateTime?
+  releaseTries   Int       @default(0)
+  subscriptionId String?   @unique
+  trialTries     Int       @default(0)
+  nextChargeAt   DateTime?
+  /// The email a week before the first $297.
+  remindedAt     DateTime?
+  /// When Alex and Ethan were texted that something's stuck.
+  toldAt         DateTime?
+  lastError      String?
+  /// Whoever works on it holds it until then, so two never do at once.
+  leaseUntil     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([signupId])
+  @@index([email])
+  @@index([state, createdAt])
+}

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { timingSafeEqual } from 'node:crypto'
+import { holdMember } from '@/lib/card-hold'
 import { checkRateLimit, clientIp } from '@/lib/rate-limit'
 import { hubAlertThrottled } from '@/lib/hub-alerts'
 import { checkoutMember, emailMember, firstSecret, noteStripeStatus, STRIPE_KEY_ENTRIES, StripeUnavailable, VERIFY_KEY_ENTRIES } from '@/lib/stripe-onboarding'
@@ -17,7 +18,8 @@ import { SIGNUP_SESSION_ID, WHOP_PAYMENT_ID } from '@/lib/whop-signup-plan'
  * nxrth007/genisysclientonboarding, src/lib/checkout.server.ts).
  *
  * A client signs up at free.leadgenisys.com and is sent to the form with ?session_id=: the page's id
- * for their free trial on Whop (signup_…; Whop lists no payment when nothing is due), of their Stripe
+ * for their free trial (signup_…: on Whop, which lists no payment when nothing is due, or on Tagada after
+ * the $1 card check, src/lib/card-hold.ts), of their Stripe
  * checkout (cs_live_…, the same trial), or of a $1 sign-up from December 2026: a Whop payment
  * (pay_…) or a Tagada order (order_…).
  *   { session_id }  → is that sign-up, payment or checkout complete, with a trialing or active subscription?
@@ -98,7 +100,7 @@ export async function POST(req: NextRequest) {
 
   const asked = sessionId ? 'session' : 'email'
   try {
-    const m = fromPage ? await whopSignupMember(sessionId) : onWhop ? await whopPaymentMember(sessionId) : onTagada ? await tagadaOrderMember(sessionId) : sessionId ? await checkoutMember(sessionId) : await memberByEmail(email)
+    const m = fromPage ? ((await holdMember(sessionId)) ?? (await whopSignupMember(sessionId))) : onWhop ? await whopPaymentMember(sessionId) : onTagada ? await tagadaOrderMember(sessionId) : sessionId ? await checkoutMember(sessionId) : await memberByEmail(email)
     if (!m.valid) {
       console.log(`[checkout-verify] ${sessionId || email}: not a member (${m.reason})`)
       void noteStripeStatus('verify', { at: new Date().toISOString(), outcome: 'not_member', asked })

@@ -154,9 +154,11 @@ async function onTrial(): Promise<{ people: Waiting[]; error: string | null }> {
       hold: u.suggestion ? `may already be onboarded as ${u.suggestion.name} (same name, another email): check before emailing` : null,
     })
   }
-  for (const [where, ask] of [['Whop', whopTrialMembers], ['Tagada', tagadaTrialMembers]] as const) {
+  const askTagada = async () => (await tagadaTrialMembers()).map((m) => ({ ...m, paid: !m.free }))
+  const askWhop = async () => (await whopTrialMembers()).map((m) => ({ ...m, paid: paidDollar(m.planId) }))
+  for (const [where, ask] of [['Whop', askWhop], ['Tagada', askTagada]] as const) {
     try {
-      for (const m of await ask()) people.push({ id: m.id, name: m.name, email: m.email, phone: m.phone, signedUpAt: m.startedAt, trialEnd: m.periodEnd, paidTrial: where === 'Tagada' || paidDollar(m.planId), hold: null })
+      for (const m of await ask()) people.push({ id: m.id, name: m.name, email: m.email, phone: m.phone, signedUpAt: m.startedAt, trialEnd: m.periodEnd, paidTrial: m.paid, hold: null })
     } catch (err) {
       errors.push(`${where}: ${err instanceof Error ? err.message : String(err)}`)
     }

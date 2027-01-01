@@ -93,6 +93,7 @@ import { maybeSendCardUpdateTexts } from './card-update-texts'
 import { maybeChaseInvoices } from './renewals/chase'
 import { maybeSendRenewalInvoices } from './renewals/send'
 import { maybeRunSupport } from './support/notify'
+import { maybeSweepHolds } from './card-hold'
 
 let initialized = false
 
@@ -670,6 +671,12 @@ export function initScheduler() {
         if (r && (r.texts || r.reminded)) console.log(`[scheduler] support: ${r.texts} held texts sent, ${r.reminded} tickets reminded about`)
       })
       .catch((err) => console.error('[scheduler] support failed:', err instanceof Error ? err.message : String(err)))
+    // Free trials on Tagada: finish any $1 card check left halfway (cancel the $1, start the trial), and the email a week before the first $297 (every 2 min; nothing to do while sign-ups are on Whop).
+    void maybeSweepHolds()
+      .then((r) => {
+        if (r && (r.finished || r.reminded)) console.log(`[scheduler] card checks: ${r.finished} finished, ${r.reminded} trial-ending emails`)
+      })
+      .catch((err) => console.error('[scheduler] card checks failed:', err instanceof Error ? err.message : String(err)))
     // Render monitor: failed deploys, error logs, health check → text Ethan (every 5 min, RENDER_MONITOR_ENABLED=1).
     void maybeRunRenderMonitor()
       .then((r) => {

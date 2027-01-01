@@ -59,7 +59,7 @@ function setup({ memberships = [], payments = [], tagada = [], stripe = async ()
   const store = new Map()
   const claims = new Set()
   const out = { sms: [], team: [], emails: [], tracked: [] }
-  const state = { memberships, payments, stripe, tagada, order: null, whopDown: false, tagadaDown: false, asked: 0, funding: 'credit' }
+  const state = { memberships, payments, stripe, tagada, order: null, whopDown: false, tagadaDown: false, asked: 0, funding: 'credit', holds: [] }
   class WhopError extends Error {
     constructor(message, status) { super(message); this.status = status }
     get isPermission() { return this.status === 401 || this.status === 403 }
@@ -98,6 +98,7 @@ function setup({ memberships = [], payments = [], tagada = [], stripe = async ()
     },
     client: { findFirst: async () => null },
     clientIntake: { findFirst: async () => null },
+    cardHold: { findMany: async ({ where }) => state.holds.filter((h) => where.subscriptionId.in.includes(h.subscriptionId)) },
     remindersConfig: { findUnique: async () => ({ senderPhone: '+16038034828' }) },
   }
   const load = loader({
@@ -306,6 +307,19 @@ test('a $1 sign-up on Tagada is welcomed and announced like one on Whop, once', 
   assert.deepEqual(ctx.emails.map((e) => [e.customerId, e.email, e.trialEnd, e.paidTrial]), [['sub_t1', 'maria@example.com', '2027-01-27T19:00:00.000Z', true]])
   assert.deepEqual(ctx.team, ['Genisys: New sign-up! Maria Lopez (maria@example.com) paid $1 on Tagada and started their first 30 days; the $297 charge is Jan 27. https://hub.example/payments'])
   assert.equal(await ctx.texts.nudgeUnfinishedStarts(NOW), 0, 'and is never told they did not finish')
+})
+
+test('a free trial on Tagada, after the $1 card check, is never called paid; a test run is announced to nobody', async () => {
+  const hold = { subscriptionId: 'sub_t1', mode: 'live', signupId: 'signup-maria-1', email: 'maria@example.com', name: 'Maria Lopez', phone: '(512) 555-0123', cardFunding: 'credit' }
+  const ctx = setup({ tagada: [tagadaSub({ customer: {} })] })
+  ctx.state.holds = [hold]
+  assert.equal(await ctx.tagadaAlerts.maybeAlertTagadaPayments(NOW), 1)
+  assert.deepEqual(ctx.emails.map((e) => [e.email, e.sessionId, e.paidTrial]), [['maria@example.com', 'signup_signup-maria-1', false]])
+  assert.deepEqual(ctx.team, ['Genisys: New sign-up! Maria Lopez (maria@example.com) started the 30-day free trial on Tagada; the $297 charge is Jan 27. https://hub.example/payments'])
+  const test = setup({ tagada: [tagadaSub()] })
+  test.state.holds = [{ ...hold, mode: 'test' }]
+  assert.equal(await test.tagadaAlerts.maybeAlertTagadaPayments(NOW), 0)
+  assert.equal(test.team.length + test.emails.length + test.sms.length, 0)
 })
 
 test('a client paying through a payment link: the team is told, the client gets no welcome', async () => {

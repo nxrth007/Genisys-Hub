@@ -116,6 +116,8 @@ const PUBLIC_PATHS = [
   // free.leadgenisys.com tells the Hub who's starting a sign-up and which terms they ticked. The route
   // answers only that page's origins and rate-limits itself (src/app/api/public/signup-start/route.ts).
   '/api/public/signup-start',
+  // The $1 card check there, when it's switched on (src/app/api/public/card-hold/route.ts): same origins-only rule.
+  '/api/public/card-hold',
   // Claude access's one-time claim (src/lib/claude-access-plan.ts): the
   // computer claiming it isn't signed in yet. The code is the key: random,
   // five minutes, one use, rate-limited inside the route.

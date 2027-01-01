@@ -50,6 +50,10 @@ export type TagadaMember = WhopTrialMembership & {
   amountCents: number | null
   /** Bought in test mode: no money moved. */
   test: boolean
+  /** The free trial with the $1 card check (src/lib/card-hold.ts): nothing was paid. */
+  free: boolean
+  /** On a free trial: Tagada didn't say what kind of card it is. */
+  cardUnknown?: boolean
 }
 
 /** Tagada's words for a status, as the sign-up rules know them. */
@@ -87,6 +91,7 @@ export function readTagadaSubscription(raw: unknown, fallback?: unknown, now: nu
     cancelAtPeriodEnd: s.cancelAtPeriodEnd === true,
     amountCents: typeof amount === 'number' ? amount : null,
     test: s.draft === true || customer.draft === true,
+    free: str(meta.offer) === 'free_trial',
   }
 }
 
