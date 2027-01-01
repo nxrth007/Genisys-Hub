@@ -4,7 +4,8 @@ import { clock, type HlCalendarSettings, type HlNotification, type HlOpenHours }
  * The calendar a client sets up themselves (Calendars → Set up my calendar; Alex, 2027-01-01): the days
  * they work, their hours, and how long an estimate takes. They book customers in; nobody books from a
  * website (`publicBooking: false`) or moves an appointment from a link. A customer who agreed to texts gets
- * one when they're booked and one the day before. Pure: the form uses it, tests load it; own-calendar.ts saves it.
+ * one when they're booked and one the day before; about a move or a cancellation only when the client ticks
+ * the box for it, each time (Alex: "nothing sends on its own"). Pure: the form uses it, tests load it; own-calendar.ts saves it.
  */
 
 /** One working day: 0 = Sunday … 6, times as "08:30". */
@@ -21,6 +22,12 @@ export const OWN_CALENDAR_TEXTS: HlNotification[] = [
   { id: 'own_booked', on: 'booked', to: 'contact', channel: 'sms', enabled: true, body: "{{account.business_name}}: you're booked for {{appointment.start_time}}. Need to change it? Just reply to this text." },
   { id: 'own_reminder', on: 'reminder', to: 'contact', channel: 'sms', minutes: 1440, enabled: true, body: "Reminder from {{account.business_name}}: you're booked for {{appointment.start_time}}. Need a different time? Just reply to this text." },
 ]
+
+/** What a ticked "text them" says when the client moves or cancels one. Never sent without the tick (calendar-notify.ts). */
+export const OWN_CHANGE_TEXTS: Record<'rescheduled' | 'cancelled', HlNotification> = {
+  rescheduled: { id: 'own_moved', on: 'rescheduled', to: 'contact', channel: 'sms', enabled: true, body: "{{account.business_name}}: your appointment has moved to {{appointment.start_time}}. Doesn't work for you? Just reply to this text." },
+  cancelled: { id: 'own_cancelled', on: 'cancelled', to: 'contact', channel: 'sms', enabled: true, body: '{{account.business_name}}: your appointment on {{appointment.start_time}} is cancelled. Questions? Just reply to this text.' },
+}
 
 const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/
 const minutesIn = (t: string): number | null => {
@@ -128,28 +135,61 @@ export type TextChoice = {
   records: boolean
 }
 
+type Customer = {
+  texting: 'live' | 'pending' | 'none'
+  phone: string | null | undefined
+  agreed: boolean
+  stopped: boolean
+  /** When the appointment is (a move: the new time). */
+  start: Date
+  now: Date
+}
+
+/** Why no text can go, or null. `instead` is what to do about it. */
+function blocked(o: Customer, instead: string): string | null {
+  if (o.texting === 'none') return `No texts go out: your business number isn’t set up yet. ${instead}`
+  if (o.texting === 'pending') return `No texts go out yet: your business number is still waiting on texting approval. ${instead}`
+  if (o.stopped) return `No texts go out: this customer opted out of texts. ${instead}`
+  if (!(o.phone ?? '').trim()) return 'No texts go out: add their mobile number to text them.'
+  if (o.start <= o.now) return 'No texts go out: this time has already passed.'
+  return null
+}
+
+/** No box, just why. */
+export const cant = (why: string, label = ''): TextChoice => ({ can: false, why, label, on: false, records: false })
+
 /**
  * The "text them" box on a booking, for a calendar they set up. It only promises what will go: nothing
  * before the number may text, to someone who said STOP, or about a time that has passed; the reminder only
  * when it's more than a day away. Without a yes on record the box starts empty, and ticking it is the yes.
  */
-export function textChoice(o: {
-  texting: 'live' | 'pending' | 'none'
-  phone: string | null | undefined
-  agreed: boolean
-  stopped: boolean
-  start: Date
-  now: Date
-  unconfirmed: boolean
-}): TextChoice {
+export function textChoice(o: Customer & { unconfirmed: boolean }): TextChoice {
   const reminder = o.start.getTime() - o.now.getTime() > DAY_MS
   const what = reminder ? 'a confirmation now and a reminder the day before' : 'a confirmation now'
   const label = o.agreed ? `Text them ${what}` : `They said texts are OK: send ${what}`
-  const no = (why: string): TextChoice => ({ can: false, why, label, on: false, records: false })
-  if (o.texting === 'none') return no('No texts go out: your business number isn’t set up yet. Call them to confirm.')
-  if (o.texting === 'pending') return no('No texts go out yet: your business number is still waiting on texting approval. Call them to confirm.')
-  if (o.stopped) return no('No texts go out: this customer texted STOP. Call them to confirm.')
-  if (!(o.phone ?? '').trim()) return no('No texts go out: add their mobile number to text them.')
-  if (o.start <= o.now) return no('No texts go out: this time has already passed.')
+  const why = blocked(o, 'Call them to confirm.')
+  if (why) return cant(why, label)
   return { can: true, why: null, label, on: o.agreed && !o.unconfirmed, records: !o.agreed }
+}
+
+/** The box on a move or a cancellation: always empty until they tick it, whatever was ticked when it was booked. */
+export function changeChoice(o: Customer & { change: 'moved' | 'cancelled' }): TextChoice {
+  const what = o.change === 'moved' ? 'text them the new time' : 'text them that it’s cancelled'
+  const label = o.agreed ? `T${what.slice(1)}` : `They said texts are OK: ${what}`
+  const why = blocked(o, 'Call them to let them know.')
+  if (why) return cant(why, label)
+  return { can: true, why: null, label, on: false, records: !o.agreed }
+}
+
+/** When an appointment was last moved (its history in `meta`), or 0. */
+export function lastMovedAt(meta: unknown): number {
+  const history = (meta as { history?: unknown } | null)?.history
+  const moves = (Array.isArray(history) ? history : []).filter((h): h is { at: string; to: string } => !!h && typeof h.at === 'string' && typeof h.to === 'string')
+  return Math.max(0, ...moves.map((h) => Date.parse(h.at) || 0))
+}
+
+/** Will the customer still get a reminder after a move to `start`? Only if the booking has texts on, and it isn't due already. */
+export function reminderAhead(s: HlCalendarSettings, meta: unknown, start: Date, now: Date): boolean {
+  if ((meta as { noTexts?: unknown } | null)?.noTexts === true) return false
+  return (s.hlNotifications ?? []).some((n) => n.enabled && n.on === 'reminder' && n.to === 'contact' && start.getTime() - (Number(n.minutes) || 0) * 60_000 > now.getTime())
 }

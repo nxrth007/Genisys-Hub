@@ -174,10 +174,14 @@ export async function createAppointment(accountId: string, input: StaffAppointme
 export type StaffAppointmentChange = Partial<Omit<StaffAppointmentInput, 'kind' | 'contact' | 'contactId' | 'once' | 'textThem' | 'agreedToTexts'>> & {
   /** With status cancelled: the later ones in its series too. */
   series?: 'following'
+  /** On a calendar the client set up: text the customer about this move or cancellation. Unset: nothing is sent. */
+  textThem?: boolean
+  /** Ticking it also said the customer agreed to texts: recorded on the contact. */
+  agreedToTexts?: boolean
 }
 
 /** Change an appointment (or blocked-off time) from the calendar: its time, who it's with, its details, its status. */
-export async function updateAppointment(accountId: string, id: string, input: StaffAppointmentChange, by: string): Promise<{ statusChanged: string | null; moved: boolean; alsoCancelled: string[] }> {
+export async function updateAppointment(accountId: string, id: string, input: StaffAppointmentChange, by: string): Promise<{ statusChanged: string | null; moved: boolean; alsoCancelled: string[]; textThem: boolean }> {
   const a = await prisma.hlAppointment.findFirst({ where: { id, accountId }, include: { calendar: true } })
   if (!a) throw new HlInputError('Appointment not found.')
   const block = a.source === 'block'
@@ -247,7 +251,13 @@ export async function updateAppointment(accountId: string, id: string, input: St
       alsoCancelled.push(r.id)
     }
   }
-  return { statusChanged, moved, alsoCancelled }
+  // Only once it's moved or cancelled, so a time that wasn't free records nothing and sends nothing.
+  const textThem = input.textThem === true && (moved || statusChanged === 'cancelled') && asCalendarSettings(a.calendar?.settings).ownSetup === true
+  if (textThem && input.agreedToTexts === true && a.contactId) {
+    const { count } = await prisma.hlContact.updateMany({ where: { id: a.contactId, smsConsent: false }, data: { smsConsent: true, smsConsentAt: new Date() } })
+    if (count) await logActivity(accountId, a.contactId, `They agreed to texts (by ${by})`, { appointmentId: id }, false)
+  }
+  return { statusChanged, moved, alsoCancelled, textThem }
 }
 
 /** Remove blocked-off time. Appointments are cancelled instead, so their automations stop properly. */

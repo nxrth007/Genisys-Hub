@@ -542,7 +542,7 @@ function CalendarEditor({ accountId, data }: { accountId: string; data: Detail }
         </div>
       )}
 
-      {tab === 'notify' && <NotificationsTab value={s.hlNotifications ?? []} onChange={(hlNotifications) => set({ hlNotifications })} />}
+      {tab === 'notify' && <NotificationsTab own={s.ownSetup === true} value={s.hlNotifications ?? []} onChange={(hlNotifications) => set({ hlNotifications })} />}
 
       {tab === 'share' && (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_420px]">
@@ -595,7 +595,7 @@ function splitMinutes(m: number): { n: number; unit: 'minutes' | 'hours' | 'days
 const UNIT_MINUTES = { minutes: 1, hours: 60, days: 1440 } as const
 
 /** The calendar's notifications: texts to the contact, texts or emails to the team member, on booking, changes, before and after. */
-function NotificationsTab({ value, onChange }: { value: HlNotification[]; onChange: (v: HlNotification[]) => void }) {
+function NotificationsTab({ own, value, onChange }: { own: boolean; value: HlNotification[]; onChange: (v: HlNotification[]) => void }) {
   const [preset, setPreset] = useState('')
   const set = (i: number, patch: Partial<HlNotification>) => onChange(value.map((n, j) => (j === i ? { ...n, ...patch } : n)))
   const add = (key: string) => {
@@ -611,6 +611,7 @@ function NotificationsTab({ value, onChange }: { value: HlNotification[]; onChan
         <p className="text-[12.5px] text-muted-foreground">
           Sent when an appointment on this calendar is booked, rescheduled or cancelled, before it starts and after it ends. Texts to the contact need their texting consent (the booking form’s box) and stop if they text STOP; reminders wait for the morning. Team member alerts go to the appointment’s team member (their phone and email under My Staff), else the business’s notification phone and email.
         </p>
+        {own && <p className="text-[12.5px] text-muted-foreground">The client set this calendar up. When they move or cancel an appointment, the customer is only texted if they tick the box for it. A rescheduled or cancelled text added here replaces our standard wording.</p>}
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <Select className="w-80" value={preset} onChange={(e) => setPreset(e.target.value)}>
             <option value="">Add a notification…</option>

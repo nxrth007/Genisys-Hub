@@ -7,12 +7,12 @@ import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import { Ban, CalendarPlus, ChevronLeft, ChevronRight, Copy, Plus, Trash2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { asCalendarSettings, durationsOf, recurringLabel, recurringOf } from '@/lib/hl/calendar-shared'
-import { textChoice } from '@/lib/hl/own-calendar-plan'
+import { cant, changeChoice, reminderAhead, textChoice, type TextChoice } from '@/lib/hl/own-calendar-plan'
 import type { StaffRow } from '@/lib/hl/staff'
 import { contactLabel, useAccount, type PhoneNumberRow } from './bits'
 import { useHlViewer } from './viewer'
 import { confirmAction } from './confirm'
-import { OwnHours, SetupCard } from './own-calendar'
+import { CancelAppointment, OwnHours, SetupCard, TextBox } from './own-calendar'
 import { usePhoneWidth } from './phone-app'
 import { Badge, Button, ErrorNote, Field, Input, Modal, Select, Spinner, Tabs, Textarea, copyText, hlFetch } from './ui'
 
@@ -36,7 +36,7 @@ export type Appt = {
   token: string | null
   calendarId: string | null
   meta: unknown
-  contact: { id: string; firstName: string | null; lastName: string | null; phone: string | null; email: string | null } | null
+  contact: { id: string; firstName: string | null; lastName: string | null; phone: string | null; email: string | null; smsConsent: boolean; dnd: boolean } | null
   calendar: { id: string; name: string } | null
 }
 export type Cal = { id: string; name: string; kind: string | null; isActive: boolean; settings: unknown }
@@ -744,15 +744,7 @@ function NewAppointment({
             </label>
           </div>
         )}
-        {choice &&
-          (choice.can ? (
-            <label className="flex items-start gap-2 rounded-md border border-border px-3 py-2.5 text-[13px] text-foreground/90">
-              <input type="checkbox" className="mt-[3px]" checked={textThem} onChange={(e) => setTexts(e.target.checked)} />
-              <span>{choice.label}</span>
-            </label>
-          ) : (
-            <p className="rounded-md border border-border px-3 py-2.5 text-[13px] text-muted-foreground">{choice.why}</p>
-          ))}
+        {choice && <TextBox choice={choice} checked={textThem} onChange={setTexts} />}
         {kind === 'appointment' && admin && <p className="text-[12px] text-muted-foreground">Booking fires the calendar’s “Appointment booked” automations, like a booking from the page.</p>}
         <ErrorNote error={save.error || hits.error} />
       </div>
@@ -790,7 +782,24 @@ export function AppointmentDrawer({ accountId, a, data, tz, onClose }: { account
   const [status, setStatus] = useState(a.status)
   const refresh = () => qc.invalidateQueries({ queryKey: ['hl', 'appointments', accountId] })
   const start = fromZonedTime(`${date}T${time}:00`, tz).toISOString()
-  const moved = new Date(start).getTime() !== new Date(a.startTime).getTime() || length !== length0
+  const newTime = new Date(start).getTime() !== new Date(a.startTime).getTime()
+  const moved = newTime || length !== length0
+  // On a calendar they set up, a move or a cancellation is texted to the customer only if they tick the box, every time.
+  const account = useAccount(accountId)
+  const [now] = useState(() => new Date())
+  const [texts, setTexts] = useState(false)
+  const [cancelling, setCancelling] = useState(false)
+  const own = !block && rules.ownSetup === true
+  // Until we know whether the business can text, Save and Cancel wait: nobody should miss the box on a slow phone.
+  const checking = own && !!a.contact && account.isPending
+  const choiceFor = (change: 'moved' | 'cancelled', at: string): TextChoice | null => {
+    if (!own || !a.contact) return null
+    if (!account.data) return cant(account.isError ? 'We couldn’t check whether texts can go out. Call them to let them know.' : 'Checking whether we can text them…')
+    return changeChoice({ change, texting: textingOf(account.data.numbers), phone: a.contact.phone, agreed: a.contact.smsConsent, stopped: a.contact.dnd, start: new Date(at), now })
+  }
+  const moveChoice = newTime && !['cancelled', 'invalid'].includes(status) ? choiceFor('moved', start) : null
+  const cancelChoice = cancelling ? choiceFor('cancelled', a.startTime) : null
+  const textMove = texts && !!moveChoice?.can
   const save = useMutation({
     mutationFn: (extra: Record<string, unknown> = {}) =>
       hlFetch(`/api/hl/accounts/${accountId}/appointments/${a.id}`, {
@@ -800,12 +809,14 @@ export function AppointmentDrawer({ accountId, a, data, tz, onClose }: { account
           notes,
           ...(block ? {} : { address }),
           ...(member !== (a.assignedUserId ?? '') ? { assignedUserId: member || null } : {}),
-          ...(moved ? { start, duration: length, ignoreAvailability: anyway } : {}),
+          // Cancelling on their own calendar cancels the time the customer knows, not one typed here and never saved.
+          ...(moved && !(own && extra.status === 'cancelled') ? { start, duration: length, ignoreAvailability: anyway, ...(moveChoice ? { textThem: textMove, agreedToTexts: textMove && moveChoice.records } : {}) } : {}),
           ...extra,
         },
       }),
     onSuccess: (_d, extra) => {
       if (extra && typeof extra.status === 'string') setStatus(extra.status)
+      setCancelling(false)
       refresh()
       if (!extra || !extra.status) onClose()
     },
@@ -819,11 +830,25 @@ export function AppointmentDrawer({ accountId, a, data, tz, onClose }: { account
   })
   const manage = a.token ? `${typeof window === 'undefined' ? '' : window.location.origin}/hl/a/${a.token}` : null
   const series = (a.meta as { series?: { id?: string; index?: number; count?: number } } | null)?.series
+  const who = a.contact ? contactLabel(a.contact) : a.title
+  if (cancelling)
+    return (
+      <CancelAppointment
+        who={who}
+        when={formatInTimeZone(new Date(a.startTime), tz, 'EEE, MMM d · h:mm a')}
+        choice={cancelChoice}
+        saving={save.isPending}
+        waiting={checking}
+        error={save.error}
+        onKeep={() => setCancelling(false)}
+        onCancel={(textThem) => save.mutate({ status: 'cancelled', textThem, agreedToTexts: textThem && !!cancelChoice?.records })}
+      />
+    )
   return (
     <Modal
       open
       onClose={onClose}
-      title={block ? 'Blocked off time' : a.contact ? contactLabel(a.contact) : a.title}
+      title={block ? 'Blocked off time' : who}
       description={`${formatInTimeZone(new Date(a.startTime), tz, 'EEE, MMM d · h:mm a')} – ${timeIn(a.endTime, tz)}${a.calendar ? ` · ${a.calendar.name.trim()}` : ''}`}
       width="max-w-xl"
       footer={
@@ -839,8 +864,8 @@ export function AppointmentDrawer({ accountId, a, data, tz, onClose }: { account
                 size="sm"
                 variant={status === x.status ? 'primary' : 'ghost'}
                 className={x.status === 'cancelled' && status !== 'cancelled' ? 'text-destructive' : undefined}
-                disabled={status === x.status || save.isPending}
-                onClick={() => void (x.status !== 'cancelled' ? Promise.resolve(true) : confirmAction(rules.ownSetup ? 'Cancel this appointment? Its reminder stops. We don’t text them that it’s cancelled, so let them know.' : admin ? 'Cancel this appointment? Its “Appointment status: cancelled” automations run, and its reminders stop.' : 'Cancel this appointment? Its reminders stop.', 'Cancel appointment')).then((ok) => ok && save.mutate({ status: x.status }))}
+                disabled={status === x.status || save.isPending || (newTime && checking)}
+                onClick={() => x.status === 'cancelled' && own ? setCancelling(true) : void (x.status !== 'cancelled' ? Promise.resolve(true) : confirmAction(admin ? 'Cancel this appointment? Its “Appointment status: cancelled” automations run, and its reminders stop.' : 'Cancel this appointment? Its reminders stop.', 'Cancel appointment')).then((ok) => ok && save.mutate({ status: x.status }))}
               >
                 {x.label}
               </Button>
@@ -862,7 +887,7 @@ export function AppointmentDrawer({ accountId, a, data, tz, onClose }: { account
           {/* Together at the right, also when a phone wraps them onto their own row. */}
           <span className="ml-auto flex gap-2">
             <Button onClick={onClose}>Close</Button>
-            <Button variant="primary" loading={save.isPending} onClick={() => save.mutate({})}>
+            <Button variant="primary" loading={save.isPending} disabled={newTime && checking} onClick={() => save.mutate({})}>
               Save
             </Button>
           </span>
@@ -933,7 +958,7 @@ export function AppointmentDrawer({ accountId, a, data, tz, onClose }: { account
             <input type="checkbox" checked={anyway} onChange={(e) => setAnyway(e.target.checked)} /> Move it anyway (outside the calendar’s hours or over other bookings)
           </label>
         )}
-        {moved && !block && rules.ownSetup && <p className="text-[12.5px] text-muted-foreground">We don’t text them that it moved, so let them know. Their reminder moves to the new time.</p>}
+        {moveChoice && <TextBox choice={moveChoice} checked={textMove} onChange={setTexts} empty={`Left empty, we don’t text them about the change, so let them know.${reminderAhead(rules, a.meta, new Date(start), now) && a.contact?.smsConsent ? ' Their reminder still goes out before the new time.' : ''}`} />}
         {manage && !(rules.allowReschedule === false && rules.allowCancellation === false) && (
           <button type="button" className="flex w-fit items-center gap-1.5 text-[12.5px] text-primary hover:underline" onClick={() => copyText(manage)}>
             <Copy className="h-3.5 w-3.5" /> Copy their reschedule / cancel link

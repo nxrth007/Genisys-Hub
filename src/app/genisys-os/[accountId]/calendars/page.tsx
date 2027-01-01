@@ -6,7 +6,7 @@ import { useParams } from 'next/navigation'
 import { useQuery } from '@tanstack/react-query'
 import { CalendarDays } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { contactLabel } from '@/components/genisys-os/bits'
+import { contactLabel, useAccount } from '@/components/genisys-os/bits'
 import { useSectionTab } from '@/components/genisys-os/section'
 import { Badge, Card, Empty, ErrorNote, PageHeader, Spinner, Table, fmtDateTime, hlFetch } from '@/components/genisys-os/ui'
 import { CalendarSettingsPanel } from '@/components/genisys-os/calendar-settings'
@@ -37,6 +37,8 @@ function AppointmentList({ accountId }: { accountId: string }) {
     return when === 'upcoming' ? [now, new Date(now.getTime() + 180 * 86_400_000)] : [new Date(now.getTime() - 365 * 86_400_000), now]
   }, [when])
   const q = useRange(accountId, range[0], range[1])
+  // Ready before an appointment is opened: its window says whether the customer can be texted.
+  useAccount(accountId)
   const prefs = useQuery<{ me: { timezone?: string } }>({ queryKey: ['hl', 'calendar-prefs', accountId], queryFn: () => hlFetch(`/api/hl/accounts/${accountId}/calendar-preferences`) })
   const rows = (q.data?.appointments ?? []).filter((a) => a.source !== 'block')
   const list = when === 'past' ? [...rows].reverse() : rows

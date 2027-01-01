@@ -426,7 +426,8 @@ export const HELP_TOPICS: HelpTopic[] = [
           { bullets: ['A confirmation right away, with the day and time.', 'A reminder the day before. If the appointment is less than a day away, they only get the confirmation.'] },
           'If they haven’t agreed to texts yet, the box says **They said texts are OK**. Only tick it if they told you so. If they already agreed, it’s ticked for you.',
           'When they reply, it lands in **Conversations**. No box? The form tells you why, for example your number is still waiting on texting approval. Call them to confirm instead.',
-          { warn: 'If you move or cancel an appointment, we don’t text them about the change. Let them know yourself. After a move, the reminder goes out for the new time.' },
+          'If you move or cancel an appointment, you choose whether we text them about it. See **How do I move an appointment to another time?** and **How do I cancel an appointment?**',
+          { warn: 'If a customer replies with just the word CANCEL or STOP, the phone company counts that as turning texts off, and we can’t text them anymore. Call them to sort out the appointment.' },
         ],
       },
       {
@@ -450,7 +451,9 @@ export const HELP_TOPICS: HelpTopic[] = [
         keywords: 'reschedule change time',
         a: [
           { steps: ['Click the appointment.', 'Change the **Date**, **Starts** or **Length**.', 'Press **Save**.'] },
-          'If the new time isn’t free, tick **Move it anyway** to move it there regardless. Reminders move to the new time.',
+          'If the new time isn’t free, tick **Move it anyway** to move it there regardless.',
+          'To tell the customer, tick **Text them the new time** before you press **Save**. Leave it empty and we don’t text them, so let them know yourself.',
+          'If they were getting a reminder, it goes out the day before the new time. Moved to less than a day away? No reminder goes out.',
         ],
       },
       {
@@ -459,6 +462,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         keywords: 'cancel delete remove',
         a: [
           'Click the appointment, press **Cancel**, then **Cancel appointment** to confirm. Its reminders stop. Appointments are cancelled rather than deleted, so you keep the record.',
+          'To tell the customer, tick **Text them that it’s cancelled** before you confirm. Leave it empty and we don’t text them, so let them know yourself.',
           'For a repeating appointment, **Cancel the rest of the series** cancels this one and every one after it.',
         ],
       },

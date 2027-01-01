@@ -28,7 +28,7 @@ export async function GET(req: Request, { params }: Ctx) {
       where: { accountId: id, startTime: { lt: to }, endTime: { gt: from } },
       orderBy: { startTime: 'asc' },
       take: 3000,
-      include: { contact: { select: { id: true, firstName: true, lastName: true, phone: true, email: true } }, calendar: { select: { id: true, name: true } } },
+      include: { contact: { select: { id: true, firstName: true, lastName: true, phone: true, email: true, smsConsent: true, dnd: true } }, calendar: { select: { id: true, name: true } } },
     }),
     staffOf(id),
   ])

@@ -6,6 +6,7 @@ import { asCalendarSettings, type HlNotification } from './calendar-shared'
 import { CHURNED_OFF, accountChurned } from './churned'
 import { renderTemplate, type MergeData } from './merge'
 import { sendInternalEmail, sendInternalSms, sendSmsToContact } from './messages'
+import { lastMovedAt, OWN_CHANGE_TEXTS } from './own-calendar-plan'
 import { toE164 } from './phone'
 import { staffOf } from './staff'
 import { publicBase } from './twilio'
@@ -129,15 +130,33 @@ async function record(id: string, notices: Notice[], sent?: Record<string, strin
   await prisma.hlAppointment.update({ where: { id }, data: { meta: next as Prisma.InputJsonValue } })
 }
 
-/** Send the calendar's notifications for something that just happened to an appointment. A reschedule re-arms its reminders. */
-export async function notifyAppointment(appointmentId: string, on: 'booked' | 'rescheduled' | 'cancelled'): Promise<number> {
+/**
+ * On a calendar the client set up themselves, a move or a cancellation texts the customer only when the client
+ * ticked the box for it just now: nothing goes on its own, whatever Calendar Settings has. Ticked, it says what
+ * Genisys set there for it, else our own words.
+ */
+function ownChangeTexts(a: Loaded, on: 'rescheduled' | 'cancelled', set: HlNotification[], ticked: boolean): HlNotification[] {
+  const team = set.filter((n) => n.to !== 'contact')
+  // Not about a time that has passed, nor a new time for one that's off.
+  if (!ticked || a.startTime <= new Date() || (on === 'rescheduled' && (a.status === 'cancelled' || a.status === 'invalid'))) return team
+  const theirs = set.filter((n) => n.to === 'contact')
+  return [...team, ...(theirs.length ? theirs : [OWN_CHANGE_TEXTS[on]])]
+}
+
+/**
+ * Send the calendar's notifications for something that just happened to an appointment. A reschedule re-arms its
+ * reminders. `textThem`: the client ticked "text them" on this move or cancellation (their own calendar only).
+ */
+export async function notifyAppointment(appointmentId: string, on: 'booked' | 'rescheduled' | 'cancelled', textThem = false): Promise<number> {
   const a = await loadAppointment(appointmentId)
   if (!a || a.source === 'block' || !a.calendar) return 0
   if (on === 'rescheduled') {
     const meta = (a.meta ?? {}) as Meta
     if (meta.sent && Object.keys(meta.sent).length) await prisma.hlAppointment.update({ where: { id: a.id }, data: { meta: { ...meta, sent: {} } as Prisma.InputJsonValue } })
   }
-  const due = notificationsOf(a.calendar.settings).filter((n) => n.enabled && n.on === on && !keptBack(a, n))
+  const set = notificationsOf(a.calendar.settings).filter((n) => n.enabled && n.on === on)
+  const own = asCalendarSettings(a.calendar.settings).ownSetup === true
+  const due = own && on !== 'booked' ? ownChangeTexts(a, on, set, textThem) : set.filter((n) => !keptBack(a, n))
   if (!due.length) return 0
   const notices: Notice[] = []
   for (const n of due) notices.push(await deliver(a, n))
@@ -156,6 +175,7 @@ export async function sendDueReminders(now = new Date()): Promise<number> {
   for (const cal of calendars) {
     const timed = notificationsOf(cal.settings).filter((n) => n.enabled && (n.on === 'reminder' || n.on === 'followup') && Number(n.minutes) >= 0)
     if (!timed.length) continue
+    const own = asCalendarSettings(cal.settings).ownSetup === true
     const before = Math.max(0, ...timed.filter((n) => n.on === 'reminder').map((n) => Number(n.minutes) || 0))
     const after = Math.max(0, ...timed.filter((n) => n.on === 'followup').map((n) => Number(n.minutes) || 0))
     const appts = await prisma.hlAppointment.findMany({
@@ -176,7 +196,8 @@ export async function sendDueReminders(now = new Date()): Promise<number> {
         const minutes = Number(n.minutes) || 0
         const dueAt = n.on === 'reminder' ? a.startTime.getTime() - minutes * MIN : a.endTime.getTime() + minutes * MIN
         if (dueAt > now.getTime() || now.getTime() - dueAt > GRACE) return false
-        if (n.on === 'reminder' && (a.startTime <= now || a.createdAt.getTime() > dueAt)) return false
+        // Booked (or, on a client's own calendar, moved) after it was due: no reminder a minute later about a change they chose not to text.
+        if (n.on === 'reminder' && (a.startTime <= now || Math.max(a.createdAt.getTime(), own ? lastMovedAt(meta) : 0) > dueAt)) return false
         if (n.on === 'followup' && a.status === 'new') return false
         // Texts to the contact wait for the morning (a reminder that would land after the start is dropped).
         return !(n.to === 'contact' && quiet(a.account.timezone, now))

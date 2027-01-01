@@ -518,12 +518,12 @@ export async function fireBookingTriggers(b: Booked): Promise<void> {
 }
 
 /** After a status change (or a reschedule): Google Calendar, "Appointment status" automations, then the calendar's cancelled or rescheduled notifications. */
-export async function fireStatusTrigger(appointmentId: string, status: string): Promise<void> {
+export async function fireStatusTrigger(appointmentId: string, status: string, textThem = false): Promise<void> {
   await syncAppointmentToGoogle(appointmentId)
   const a = await prisma.hlAppointment.findUnique({ where: { id: appointmentId }, select: { accountId: true, contactId: true, calendarId: true } })
   if (!a?.contactId) return
   await fireTrigger(a.accountId, a.contactId, { type: 'appointment_status', status, calendarId: a.calendarId ?? undefined, context: { appointmentId } })
-  if (status === 'cancelled' || status === 'rescheduled') await notifyAppointment(appointmentId, status)
+  if (status === 'cancelled' || status === 'rescheduled') await notifyAppointment(appointmentId, status, textThem)
 }
 
 // ---------------------------------------------------------------------------

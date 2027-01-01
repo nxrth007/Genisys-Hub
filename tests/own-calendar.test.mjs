@@ -107,7 +107,7 @@ test('the text box promises only what will go', () => {
   assert.match(asked.label, /^They said texts are OK/)
   // A time that isn't settled doesn't say "you're booked" on its own.
   assert.equal(pick({ unconfirmed: true }).on, false)
-  for (const [o, why] of [[{ texting: 'none' }, /isn’t set up/], [{ texting: 'pending' }, /waiting on texting approval/], [{ stopped: true }, /STOP/], [{ phone: ' ' }, /mobile number/], [{ start: now }, /already passed/]]) {
+  for (const [o, why] of [[{ texting: 'none' }, /isn’t set up/], [{ texting: 'pending' }, /waiting on texting approval/], [{ stopped: true }, /opted out/], [{ phone: ' ' }, /mobile number/], [{ start: now }, /already passed/]]) {
     const c = pick(o)
     assert.deepEqual([c.can, c.on, c.records], [false, false, false])
     assert.match(c.why, why)
@@ -188,6 +188,126 @@ test('no “you’re booked” about a time that has passed, no reminder for a c
   assert.equal(early.sent.length, 1)
 })
 
+test('moving or cancelling: nothing goes unless the box is ticked that time, whatever Calendar Settings has', async () => {
+  const start = '2099-01-08T16:00:00Z'
+  for (const on of ['rescheduled', 'cancelled']) {
+    const staffText = { id: 's', on, to: 'contact', channel: 'sms', enabled: true, body: 'Ours: {{appointment.start_time}}' }
+    const plain = fresh()
+    for (const settings of [plain, { ...plain, hlNotifications: [...plain.hlNotifications, staffText] }]) {
+      const quietly = notifier({ start, settings })
+      await quietly.notifyAppointment('x', on)
+      assert.deepEqual(quietly.sent, [], `${on}, unticked`)
+    }
+    const ticked = notifier({ start })
+    await ticked.notifyAppointment('x', on, true)
+    assert.equal(ticked.sent.length, 1)
+    // What staff wrote for it is used instead of ours, not as well.
+    const staffs = notifier({ start, settings: { ...plain, hlNotifications: [...plain.hlNotifications, staffText] } })
+    await staffs.notifyAppointment('x', on, true)
+    assert.deepEqual(staffs.sent, ['Ours: Thursday, January 8, 2099 at 10:00 AM CST'])
+    // Ticked now counts, even if the booking itself was made without texts.
+    const was = notifier({ start, meta: { noTexts: true } })
+    await was.notifyAppointment('x', on, true)
+    assert.equal(was.sent.length, 1)
+    const past = notifier({ start: '2020-01-08T16:00:00Z' })
+    await past.notifyAppointment('x', on, true)
+    assert.deepEqual(past.sent, [], `${on}, already past`)
+  }
+  const off = notifier({ start, status: 'cancelled' })
+  await off.notifyAppointment('x', 'rescheduled', true)
+  assert.deepEqual(off.sent, [], 'no new time for one that’s cancelled')
+})
+
+test('the moved and cancelled texts say what changed, in letters that bill as plain text', async () => {
+  const said = async (on) => {
+    const n = notifier({ start: '2099-01-08T16:00:00Z' })
+    await n.notifyAppointment('x', on, true)
+    return n.sent[0]
+  }
+  assert.equal(await said('rescheduled'), "Acme: your appointment has moved to Thursday, January 8, 2099 at 10:00 AM CST. Doesn't work for you? Just reply to this text.")
+  assert.equal(await said('cancelled'), 'Acme: your appointment on Thursday, January 8, 2099 at 10:00 AM CST is cancelled. Questions? Just reply to this text.')
+  for (const n of Object.values(plan.OWN_CHANGE_TEXTS)) assert.match(n.body, /^[\x20-\x7e]+$/)
+})
+
+test('a calendar Genisys made still sends its own moved and cancelled texts by itself', async () => {
+  const settings = { ...shared.defaultCalendarSettings(), hlNotifications: [{ id: 'g', on: 'cancelled', to: 'contact', channel: 'sms', enabled: true, body: 'Off' }] }
+  const n = notifier({ start: '2099-01-08T16:00:00Z', settings })
+  await n.notifyAppointment('x', 'cancelled')
+  assert.deepEqual(n.sent, ['Off'])
+  // And the box does nothing there.
+  const none = notifier({ start: '2099-01-08T16:00:00Z', settings: shared.defaultCalendarSettings() })
+  await none.notifyAppointment('x', 'cancelled', true)
+  assert.deepEqual(none.sent, [])
+})
+
+test('a move re-arms the reminder for the new time, and never sends one straight away', async () => {
+  const start = '2099-01-08T16:00:00Z'
+  const moved = (at2) => ({ sent: { own_reminder: 'x' }, history: [{ at: at2, what: 'moved by jo', from: 'f', to: start }] })
+  const early = notifier({ start, meta: moved('2099-01-05T12:00:00Z') })
+  await early.notifyAppointment('x', 'rescheduled')
+  await early.sendDueReminders(at('2099-01-07T16:00:30Z'))
+  assert.equal(early.sent.length, 1)
+  assert.match(early.sent[0], /^Reminder from Acme/)
+  // Moved this afternoon to tomorrow morning: the day-before moment has gone, so nothing goes on its own.
+  const late = notifier({ start, meta: moved('2099-01-07T20:00:00Z') })
+  await late.notifyAppointment('x', 'rescheduled')
+  await late.sendDueReminders(at('2099-01-07T20:01:00Z'))
+  assert.deepEqual(late.sent, [])
+  // The screen promises a reminder in the same cases.
+  const ahead = (s, meta, now) => plan.reminderAhead(s, meta, at(start), at(now))
+  assert.deepEqual([ahead(fresh(), {}, '2099-01-05T12:00:00Z'), ahead(fresh(), {}, '2099-01-07T20:00:00Z'), ahead(fresh(), { noTexts: true }, '2099-01-05T12:00:00Z'), ahead({ ...fresh(), hlNotifications: [] }, {}, '2099-01-05T12:00:00Z')], [true, false, false, false])
+})
+
+test('the box on a move or a cancellation always starts empty', () => {
+  const base = { texting: 'live', phone: '+15125550100', agreed: true, stopped: false, start: at('2027-01-07T16:00:00Z'), now: at('2027-01-04T15:00:00Z') }
+  const pick = (o) => plan.changeChoice({ ...base, change: 'moved', ...o })
+  assert.deepEqual(pick({}), { can: true, why: null, label: 'Text them the new time', on: false, records: false })
+  assert.equal(pick({ change: 'cancelled' }).label, 'Text them that it’s cancelled')
+  const asked = pick({ change: 'cancelled', agreed: false })
+  assert.deepEqual([asked.label, asked.on, asked.records], ['They said texts are OK: text them that it’s cancelled', false, true])
+  for (const o of [{ texting: 'none' }, { texting: 'pending' }, { stopped: true }, { phone: null }, { start: base.now }]) assert.equal(pick(o).can, false)
+  assert.match(pick({ texting: 'pending' }).why, /Call them to let them know\.$/)
+})
+
+function changer({ settings = fresh(), status = 'confirmed', consent = false } = {}) {
+  const appt = { id: 'x', accountId: 'a', calendarId: 'c', contactId: 'p', title: 'Pat', source: 'manual', status, assignedUserId: null, startTime: at('2099-01-08T16:00:00Z'), endTime: at('2099-01-08T17:00:00Z'), meta: {}, calendar: { name: 'Estimates', kind: 'round_robin', settings } }
+  const contact = { smsConsent: consent }
+  const log = []
+  const mod = loadTs(lib('appointments.ts'), {
+    '@/lib/prisma': { prisma: { hlAppointment: { findFirst: async () => ({ ...appt }), update: async ({ data }) => Object.assign(appt, data) }, hlAccount: { findUniqueOrThrow: async () => ({ timezone: 'America/Chicago' }) }, hlContact: { updateMany: async () => (contact.smsConsent ? { count: 0 } : ((contact.smsConsent = true), { count: 1 })) } } },
+    './automation': {},
+    './booking': { BookingError: class extends Error {}, setStatus: async (_id, s) => (appt.status = s), slotsFor: async () => ({ slots: [], team: [] }) },
+    './calendar-notify': {},
+    './contacts': { logActivity: async (_a, _c, body) => log.push(body) },
+    './google-calendar': {},
+    './http': { HlInputError: class extends Error {} },
+    './resources': { resourcesFor: async () => null },
+    './staff': { staffOf: async () => [] },
+  })
+  return { change: (o) => mod.updateAppointment('a', 'x', o, 'jo'), contact, log }
+}
+
+test('the tick counts only for a real move or cancellation, and only then is their yes recorded', async () => {
+  const yes = { textThem: true, agreedToTexts: true }
+  const cancel = changer()
+  assert.equal((await cancel.change({ status: 'cancelled', ...yes })).textThem, true)
+  assert.deepEqual([cancel.contact.smsConsent, cancel.log], [true, ['They agreed to texts (by jo)']])
+  // Cancelled twice (two taps, two people): the second sends nothing.
+  assert.equal((await cancel.change({ status: 'cancelled', ...yes })).textThem, false)
+  const move = changer()
+  assert.deepEqual([(await move.change({ start: '2099-01-09T16:00:00Z', ignoreAvailability: true, textThem: true })).textThem, move.contact.smsConsent], [true, false])
+  // A time that isn't free, notes only, the same time again, a show, or no tick: nothing.
+  const busy = changer()
+  await assert.rejects(busy.change({ start: '2099-01-09T16:00:00Z', ...yes }), /isn’t free/)
+  assert.equal(busy.contact.smsConsent, false)
+  for (const o of [{ notes: 'x', ...yes }, { start: '2099-01-08T16:00:00Z', ignoreAvailability: true, ...yes }, { status: 'showed', ...yes }, { status: 'cancelled' }, { status: 'cancelled', textThem: 'true', agreedToTexts: true }]) {
+    const c = changer()
+    assert.deepEqual([(await c.change(o)).textThem, c.contact.smsConsent], [false, false], JSON.stringify(o))
+  }
+  // A calendar Genisys made has no box.
+  assert.equal((await changer({ settings: shared.defaultCalendarSettings() }).change({ status: 'cancelled', ...yes })).textThem, false)
+})
+
 function saver(rows, staff = []) {
   const made = []
   const tx = { $executeRaw: async () => 1, hlCalendar: { findMany: async () => rows, create: async ({ data }) => (made.push(data), { id: 'new', ...data }), update: async ({ where, data }) => (made.push({ id: where.id, ...data }), { id: where.id, ...data }) } }
@@ -223,5 +343,7 @@ test('the help page says how to set it up, with the words on the screen', () => 
     assert.ok(guide.includes(`**${words}**`), `the guide names ${words}`)
     assert.ok(screens.includes(words), `a screen has ${words}`)
   }
+  const labels = ['moved', 'cancelled'].map((change) => plan.changeChoice({ change, texting: 'live', phone: '1', agreed: true, stopped: false, start: new Date(2), now: new Date(1) }).label)
+  for (const l of labels) assert.ok(guide.includes(`**${l}**`), `the guide names ${l}`)
   assert.ok(!/Genisys sets one up for you/.test(guide + screens))
 })

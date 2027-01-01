@@ -6,7 +6,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CalendarDays } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { asCalendarSettings } from '@/lib/hl/calendar-shared'
-import { checkOwnCalendar, OWN_CALENDAR_START, ownHoursLabel, readOwnCalendar, VISIT_LENGTHS, type OwnCalendar } from '@/lib/hl/own-calendar-plan'
+import { checkOwnCalendar, OWN_CALENDAR_START, ownHoursLabel, readOwnCalendar, VISIT_LENGTHS, type OwnCalendar, type TextChoice } from '@/lib/hl/own-calendar-plan'
 import type { Cal } from './calendar-view'
 import { Button, ErrorNote, Field, Input, Modal, Select, hlFetch } from './ui'
 
@@ -26,6 +26,48 @@ function zoneName(tz: string): string {
   } catch {
     return tz.replace(/_/g, ' ')
   }
+}
+
+/** The "text them" box, or why no text can go. `empty`: what an unticked box means, under it. */
+export function TextBox({ choice, checked, onChange, empty }: { choice: TextChoice; checked: boolean; onChange: (on: boolean) => void; empty?: string }) {
+  if (!choice.can) return <p className="rounded-md border border-border px-3 py-2.5 text-[13px] text-muted-foreground">{choice.why}</p>
+  return (
+    <label className="flex items-start gap-2 rounded-md border border-border px-3 py-2.5 text-[13px] text-foreground/90">
+      <input type="checkbox" className="mt-[3px]" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span>
+        {choice.label}
+        {empty && !checked && <span className="mt-0.5 block text-[12.5px] text-muted-foreground">{empty}</span>}
+      </span>
+    </label>
+  )
+}
+
+/** Cancelling an appointment on their own calendar: the question, with the box for telling the customer. */
+export function CancelAppointment({ who, when, choice, saving, waiting, error, onKeep, onCancel }: { who: string; when: string; choice: TextChoice | null; saving: boolean; waiting: boolean; error: unknown; onKeep: () => void; onCancel: (textThem: boolean) => void }) {
+  const [texts, setTexts] = useState(false)
+  const textThem = texts && !!choice?.can
+  return (
+    <Modal
+      open
+      onClose={onKeep}
+      title="Cancel this appointment?"
+      description={`${who} · ${when}`}
+      footer={
+        <>
+          <Button onClick={onKeep}>Keep it</Button>
+          <Button variant="danger" loading={saving} disabled={waiting} onClick={() => onCancel(textThem)}>
+            Cancel appointment
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <p className="text-[13.5px] text-muted-foreground">It stays on your calendar as cancelled, and no reminder goes out.</p>
+        {choice && <TextBox choice={choice} checked={textThem} onChange={setTexts} empty="Left empty, we don’t text them, so let them know." />}
+        <ErrorNote error={error} />
+      </div>
+    </Modal>
+  )
 }
 
 /** No calendar yet: the button that makes one. */
