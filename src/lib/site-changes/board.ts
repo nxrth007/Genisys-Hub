@@ -39,9 +39,11 @@ export type TicketView = {
   kind: ChangeKind | null
   quote: string | null
   original: string | null
-  source: 'email' | 'text' | 'manual'
+  source: 'email' | 'text' | 'support' | 'manual'
   /** Gmail's thread, for an email. */
   threadUrl: string | null
+  /** The support ticket it came from (src/lib/support), to answer the client on. */
+  supportTicket: number | null
   fromLabel: string | null
   receivedAt: string
   attachments: { name: string; mime: string; href: string; image: boolean }[]
@@ -90,8 +92,9 @@ function view(t: Row, names: Map<string, string>): TicketView {
     kind,
     quote: t.quote,
     original: t.original,
-    source: t.source === 'email' || t.source === 'text' ? t.source : 'manual',
+    source: t.source === 'email' || t.source === 'text' || t.source === 'support' ? t.source : 'manual',
     threadUrl: t.source === 'email' && t.threadRef ? gmailThreadUrl(t.threadRef, MAILBOX) : null,
+    supportTicket: t.source === 'support' && /^\d+$/.test(t.threadRef ?? '') ? Number(t.threadRef) : null,
     fromLabel: t.fromLabel,
     receivedAt: t.receivedAt.toISOString(),
     attachments: readAttachments(t.attachments).map((a, i) => ({
@@ -194,12 +197,16 @@ export async function addTicket(body: Record<string, unknown>, by: string): Prom
   return { ok: true, ticket: await ticketView(row.id) }
 }
 
-/** One of a ticket's attachments: the bytes from Gmail, or the GHL link to send the browser to. */
+/** One of a ticket's attachments: the bytes from Gmail or from its support ticket, or the GHL link to send the browser to. */
 export async function attachment(id: string, n: number): Promise<{ bytes: Buffer; mime: string; name: string } | { url: string } | null> {
   const row = await prisma.siteChangeTicket.findUnique({ where: { id }, select: { attachments: true } })
   const a = row ? readAttachments(row.attachments)[n] : undefined
   if (!a) return null
   if (a.gmail) return { bytes: await readMailAttachment(MAILBOX, a.gmail.messageId, a.gmail.attachmentId), mime: a.mime, name: a.name }
+  if (a.support) {
+    const photo = await prisma.supportPhoto.findUnique({ where: { id: a.support }, select: { content: true, mimeType: true } })
+    return photo && { bytes: Buffer.from(photo.content), mime: photo.mimeType, name: a.name }
+  }
   if (a.url && /^https:\/\//i.test(a.url)) return { url: a.url }
   return null
 }

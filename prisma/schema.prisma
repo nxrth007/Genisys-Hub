@@ -812,6 +812,7 @@ model Client {
 
   /// Website changes the client asked for, on Sites → Changes Board (src/lib/site-changes).
   siteChangeTickets       SiteChangeTicket[]
+  supportTickets          SupportTicket[]
   keepPage                KeepPage?
   renewalInvoices         RenewalInvoice[]
 }
@@ -2855,6 +2856,7 @@ model HlAccount {
   media         HlMedia[]
   emailDomain   HlEmailDomain?
   members       HlMember[]
+  supportTickets SupportTicket[]
 }
 
 /// A login on a sub-account: a contractor (or someone on their staff) who
@@ -3996,6 +3998,88 @@ model SiteChangeTicket {
 
   @@index([status, receivedAt])
   @@index([clientId])
+}
+
+/// A question or request a client sends from Genisys OS (Support in their menu, src/lib/support), answered on
+/// the Hub's Tickets page. Numbered from 1001, so they're never taken for the Changes Board's #1, #2...
+model SupportTicket {
+  id            String     @id @default(cuid())
+  number        Int        @unique @default(autoincrement())
+  accountId     String?
+  account       HlAccount? @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  clientId      String?
+  client        Client?    @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  /// Their business when they sent it, so the ticket still says whose it was.
+  business      String
+  /// crm | site | other (src/lib/support/plan.ts)
+  category      String
+  /// new (they're waiting on us) | working | need_reply (we're waiting on them) | done
+  status        String     @default("new")
+  /// Who sent it: the login's email and name. `byStaff` when Genisys added it for them.
+  openedByEmail String
+  openedByName  String?
+  byStaff       Boolean    @default(false)
+  /// The staff member handling it (their email).
+  assignedTo    String?
+  /// Since when they've been waiting for an answer; null once we've answered.
+  waitingSince  DateTime?
+  /// When Alex and Ethan were texted about it, and reminded it was still waiting.
+  teamTextedAt  DateTime?
+  remindedAt    DateTime?
+  /// Our last reply, and when a login last opened the ticket: a reply after that is unread.
+  lastTeamAt    DateTime?
+  clientReadAt  DateTime?
+  /// A Site Update ticket's card on the Changes Board (SiteChangeTicket.id).
+  siteChangeId  String?
+  doneAt        DateTime?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  messages SupportMessage[]
+
+  @@index([status, waitingSince])
+  @@index([accountId, createdAt])
+  @@index([clientId])
+}
+
+/// One message on a support ticket.
+model SupportMessage {
+  id          String        @id @default(cuid())
+  ticketId    String
+  ticket      SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  /// client | team | note (only Genisys ever sees a note)
+  side        String
+  body        String        @db.Text
+  authorEmail String
+  authorName  String?
+  /// One per press of Send, made in the browser: a send tried twice on a bad signal is kept once.
+  requestKey  String?       @unique
+  /// How a reply reached the client: "sent to …", "held until morning", or why it didn't go.
+  emailState  String?
+  textState   String?
+  /// The reply's text is waiting for the client's morning.
+  textHeld    Boolean       @default(false)
+  createdAt   DateTime      @default(now())
+
+  photos SupportPhoto[]
+
+  @@index([ticketId, createdAt])
+  @@index([textHeld])
+}
+
+/// A photo sent with a support message: re-encoded at web size, its metadata dropped, and shown only to the
+/// business's own logins and Genisys.
+model SupportPhoto {
+  id        String         @id @default(cuid())
+  messageId String
+  message   SupportMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  position  Int            @default(0)
+  mimeType  String
+  sizeBytes Int
+  content   Bytes
+  createdAt DateTime       @default(now())
+
+  @@index([messageId, position])
 }
 
 /// A client's private "keep your site" page (/keep/<token>, src/lib/keep): their site, the work so far, the

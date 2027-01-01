@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, ArrowRight, Check, CircleCheck, ExternalLink, Folder, GitCompare, Loader2, Mail, MessageSquare, Paperclip, PenLine, Plus, RefreshCw, RotateCcw, Rocket, Search, Send, Sparkles, UserRoundSearch, X } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Check, CircleCheck, ExternalLink, Folder, GitCompare, LifeBuoy, Loader2, Mail, MessageSquare, Paperclip, PenLine, Plus, RefreshCw, RotateCcw, Rocket, Search, Send, Sparkles, UserRoundSearch, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { PageHeader } from '@/components/ui/page-header'
 import type { BoardData, TicketView } from '@/lib/site-changes/board'
@@ -96,7 +96,7 @@ export function ChangesBoard({
     <div className="mx-auto flex max-w-[1480px] flex-col gap-5">
       <PageHeader
         title="Changes Board"
-        subtitle="Website changes clients asked for. Every morning the Hub reads alex@leadgenisys.com’s email and the texts clients send to the GHL line, and puts each change it finds in New."
+        subtitle="Website changes clients asked for. Every morning the Hub reads alex@leadgenisys.com’s email and the texts clients send to the GHL line, and puts each change it finds in New. Site requests sent from Support in Genisys OS land there too."
         breadcrumbs={[{ label: 'Genisys' }, { label: 'Sites', href: '/sites' }, { label: 'Changes Board' }]}
         actions={
           <div className="flex flex-wrap items-center gap-2">
@@ -253,8 +253,8 @@ function ScanLine({ data, error }: { data: BoardData; error: string | null }) {
 }
 
 function SourceIcon({ t, className }: { t: TicketView; className?: string }) {
-  const Icon = t.source === 'email' ? Mail : t.source === 'text' ? MessageSquare : PenLine
-  return <Icon className={cn('h-3.5 w-3.5 shrink-0', className)} aria-label={t.source === 'email' ? 'Email' : t.source === 'text' ? 'Text' : 'Added by hand'} />
+  const Icon = t.source === 'email' ? Mail : t.source === 'text' ? MessageSquare : t.source === 'support' ? LifeBuoy : PenLine
+  return <Icon className={cn('h-3.5 w-3.5 shrink-0', className)} aria-label={t.source === 'email' ? 'Email' : t.source === 'text' ? 'Text' : t.source === 'support' ? 'Support ticket' : 'Added by hand'} />
 }
 
 function ClientLine({ t }: { t: TicketView }) {
@@ -579,11 +579,16 @@ function TicketDialog({
         <section className="flex flex-col gap-1 text-[12px] text-muted-foreground">
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <SourceIcon t={t} />
-            {t.source === 'manual' ? `Added by ${t.createdBy}` : `${t.source === 'email' ? 'Emailed' : 'Texted'} by ${t.fromLabel ?? 'them'}`}, {when(t.receivedAt)}
+            {t.source === 'manual' ? `Added by ${t.createdBy}` : `${t.source === 'email' ? 'Emailed' : t.source === 'support' ? 'Support ticket' : 'Texted'} by ${t.fromLabel ?? 'them'}`}, {when(t.receivedAt)}
             {t.threadUrl && (
               <a href={t.threadUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-foreground/80 hover:text-foreground">
                 <ExternalLink className="h-3.5 w-3.5" /> Open in Gmail
               </a>
+            )}
+            {t.supportTicket && (
+              <Link href={`/tickets/${t.supportTicket}`} className="inline-flex items-center gap-1 text-foreground/80 hover:text-foreground">
+                <ArrowRight className="h-3.5 w-3.5" /> Answer them on ticket #{t.supportTicket}
+              </Link>
             )}
           </p>
           {t.confidence !== null && t.confidence < 0.7 && <p className="text-amber-600 dark:text-amber-400">Claude was only {Math.round(t.confidence * 100)}% sure this is a change request.</p>}

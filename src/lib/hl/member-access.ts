@@ -24,9 +24,10 @@ export const MEMBER_HOME_SECTION = 'dashboard'
 
 /**
  * Pages under a sub-account that aren't menu sections but every login may
- * open: the help guide (the ? in the top bar, /genisys-os/<id>/help).
+ * open: the help guide (the ? in the top bar, /genisys-os/<id>/help) and their
+ * support tickets (/genisys-os/<id>/support, ?ticket= for one).
  */
-export const MEMBER_PAGES: string[] = ['help']
+export const MEMBER_PAGES: string[] = ['help', 'support']
 
 /**
  * Where a sub-account login may go under /genisys-os, or where to send them

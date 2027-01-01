@@ -82,6 +82,7 @@ export const HELP_TOPICS: HelpTopic[] = [
               '**On a computer:** the menu down the left has **Dashboard**, **Conversations**, **Calendars**, **Contacts** and **Opportunities**. Some screens have tabs across the top, like **Calendar View** and **Appointment List View**.',
               '**On a phone:** your five screens are along the bottom: **Dashboard**, **Messages**, **Calendar**, **Contacts** and **Pipeline**. Tap the menu button at the top left for the full menu.',
               '**Top right:** the bell opens your unread conversations (the number on it is how many are waiting). The **?** opens this help page.',
+              '**Support** (in the menu) is where you ask the Genisys team a question or for a change to your website.',
               '**Search** (in the menu, under your business name) finds a customer by name, phone or email.',
             ],
           },
@@ -722,11 +723,34 @@ export const HELP_TOPICS: HelpTopic[] = [
         ],
       },
       {
+        id: 'genisys-support',
+        q: 'How do I ask Genisys a question or for a change?',
+        keywords: 'support ticket help contact question request problem reply',
+        a: [
+          {
+            steps: [
+              'Open **Support** in the menu (on a phone, tap the menu button at the top left first) and press **New ticket**.',
+              'Pick what it’s about: **CRM / OS Question**, **Site Update / Requests** or **Other**.',
+              'Type your message, add photos if they help, and press **Send to Genisys**.',
+            ],
+          },
+          'We answer on the ticket, and email and text you when we do. Write back on the same ticket; a reply to the email or the text doesn’t reach it.',
+          {
+            bullets: [
+              '**Sent:** we have it.',
+              '**Working on it:** someone is on it.',
+              '**Need your reply:** we asked you something.',
+              '**Done:** finished. Write back and it opens again.',
+            ],
+          },
+        ],
+      },
+      {
         id: 'genisys-ask',
         q: 'What should I ask Genisys to change?',
         keywords: 'settings website change support',
         a: [
-          'Your login covers the day-to-day screens. For anything else, ask the Genisys team (contact details at the bottom of this page):',
+          'Your login covers the day-to-day screens. For anything else, send the Genisys team a ticket from **Support** in the menu:',
           {
             bullets: [
               'Your website: text, photos, services or your logo.',

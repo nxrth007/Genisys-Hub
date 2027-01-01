@@ -92,6 +92,7 @@ import { maybeRunWinback } from './winback/dispatch'
 import { maybeSendCardUpdateTexts } from './card-update-texts'
 import { maybeChaseInvoices } from './renewals/chase'
 import { maybeSendRenewalInvoices } from './renewals/send'
+import { maybeRunSupport } from './support/notify'
 
 let initialized = false
 
@@ -663,6 +664,12 @@ export function initScheduler() {
         if (n) console.log(`[scheduler] renewal follow-ups: ${n} sent`)
       })
       .catch((err) => console.error('[scheduler] renewal follow-ups failed:', err instanceof Error ? err.message : String(err)))
+    // Support tickets: texts to clients kept for their morning, and one reminder to Alex and Ethan per ticket waiting a business day (every 5 min).
+    void maybeRunSupport()
+      .then((r) => {
+        if (r && (r.texts || r.reminded)) console.log(`[scheduler] support: ${r.texts} held texts sent, ${r.reminded} tickets reminded about`)
+      })
+      .catch((err) => console.error('[scheduler] support failed:', err instanceof Error ? err.message : String(err)))
     // Render monitor: failed deploys, error logs, health check → text Ethan (every 5 min, RENDER_MONITOR_ENABLED=1).
     void maybeRunRenderMonitor()
       .then((r) => {

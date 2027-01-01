@@ -5,6 +5,7 @@ import { applyClientKit } from '@/lib/hl/client-kit'
 import { defaultAccountId } from '@/lib/hl/ghl-import'
 import { hlError, hlGuard, hlViewer, jsonBody, str } from '@/lib/hl/http'
 import { perAccount, whoReachedOut } from '@/lib/hl/real-leads'
+import { unreadSupport } from '@/lib/support/tickets'
 
 /**
  * GET  /api/hl/accounts: every sub-account (the switcher and the agency view),
@@ -41,6 +42,8 @@ export async function GET() {
   const unread = await prisma.hlContact.groupBy({ by: ['accountId'], where: { unread: { gt: 0 }, ...mine }, _count: { _all: true } })
   const homeId = only ? (only[0] ?? null) : await defaultAccountId()
   const lastLead = perAccount(await whoReachedOut(only ? { accountIds: only } : {}))
+  // Answers on their support tickets they haven't opened: a login's own count, and never the reason the app won't load.
+  const support = only ? await unreadSupport(only).catch(() => new Map<string, number>()) : null
   return NextResponse.json({
     accounts: accounts.map((a) => {
       const p = readProfile(a.profile)
@@ -55,6 +58,7 @@ export async function GET() {
         number: a.numbers[0] ? { number: a.numbers[0].number, kind: a.numbers[0].kind, verification: a.numbers[0].verificationStatus } : null,
         contacts: a._count.contacts,
         unread: unread.find((u) => u.accountId === a.id)?._count._all ?? 0,
+        support: support?.get(a.id) ?? 0,
         lastLeadAt: lastLead.get(a.id)?.last ?? null,
         createdAt: a.createdAt,
       }

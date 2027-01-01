@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { Fragment, useMemo, useState } from 'react'
-import { ArrowRight, ChevronDown, Info, Play, Search, TriangleAlert, X } from 'lucide-react'
+import { ArrowRight, ChevronDown, Info, LifeBuoy, Play, Search, TriangleAlert, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Card, PageHeader } from '@/components/genisys-os/ui'
 import { useHlViewer } from '@/components/genisys-os/viewer'
@@ -47,7 +47,15 @@ export default function HelpPage() {
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-5 px-4 py-4 sm:px-6 sm:py-6">
-      <PageHeader title="Help" description="How to use Genisys OS: every screen, your business number, and what to do when something looks off." />
+      <PageHeader
+        title="Help"
+        description="How to use Genisys OS: every screen, your business number, and what to do when something looks off."
+        actions={
+          <Link href={`${base}/support?new=1`} className="gos-btn gos-btn-steel inline-flex h-9 items-center gap-2 whitespace-nowrap rounded-md px-4 text-[13px] font-medium text-foreground">
+            <LifeBuoy className="h-4 w-4" /> Ask the Genisys team
+          </Link>
+        }
+      />
 
       {viewer.admin && (
         <p className="flex items-start gap-2 rounded-lg border border-border bg-surface px-3.5 py-2.5 text-[12.5px] text-muted-foreground">
@@ -96,7 +104,7 @@ export default function HelpPage() {
           {topics.map(({ topic, entries }) => (
             <TopicCard key={topic.id} topic={topic} entries={entries} base={base} open={open} searching={!!needle} onToggle={toggle} />
           ))}
-          <ContactCard />
+          <ContactCard base={base} />
         </div>
       </div>
     </div>
@@ -342,14 +350,17 @@ function Inline({ text }: { text: string }) {
   )
 }
 
-function ContactCard() {
+function ContactCard({ base }: { base: string }) {
   return (
     <Card className="px-4 py-4 sm:px-5">
       <p className="text-[15px] font-semibold text-foreground">Still stuck?</p>
       <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">
-        The Genisys team is happy to help: changes to your website, your number, where calls ring, or anything in here that doesn’t make sense.
+        Send the Genisys team a ticket: changes to your website, your number, where calls ring, or anything in here that doesn’t make sense. You’ll see our answer in Support.
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
+        <Link href={`${base}/support?new=1`} className="gos-btn gos-btn-primary inline-flex items-center rounded-md px-3 py-1.5 text-[13px] font-medium">
+          Send a ticket
+        </Link>
         <a href={`mailto:${HELP_CONTACT.email}`} className="rounded-md border border-border bg-surface px-3 py-1.5 text-[13px] text-foreground transition hover:bg-muted">
           Email {HELP_CONTACT.email}
         </a>

@@ -5,7 +5,7 @@ import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigat
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { signOut } from 'next-auth/react'
-import { ArrowLeft, Bell, Building2, ChevronDown, ChevronsUpDown, CircleHelp, EyeOff, Flame, Home, Layers, LayoutDashboard, LogOut, Pin, Search, Settings, Sparkles, Undo2 } from 'lucide-react'
+import { ArrowLeft, Bell, Building2, ChevronDown, ChevronsUpDown, CircleHelp, EyeOff, Flame, Home, Layers, LayoutDashboard, LifeBuoy, LogOut, Pin, Search, Settings, Sparkles, Undo2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { prettyPhone } from '@/lib/hl/merge'
 import { MEMBER_SECTIONS } from '@/lib/hl/member-access'
@@ -36,6 +36,8 @@ export type AccountRow = {
   number: { number: string; kind: string; verification: string } | null
   contacts: number
   unread: number
+  /** Answers on their support tickets they haven't opened (a sub-account login's own count). */
+  support: number
   lastLeadAt: string | null
   createdAt: string
 }
@@ -107,9 +109,9 @@ export function HellShell({ children, viewer }: { children: React.ReactNode; vie
   const base = accountId ? `/genisys-os/${accountId}` : null
   // GoHighLevel-import lists only show where an import filled them (Lead Genisys).
   const imported = !!current?.ghlLocationId
-  // The help guide (the ? at the top right) isn't a menu section, so it names itself here.
+  // The help guide (the ? at the top right) and Support aren't menu sections, so they name themselves here.
   const onHelp = sectionKey === 'help'
-  const title = section?.label ?? (onHelp ? 'Help' : accountId ? '' : agencyTitle(pathname))
+  const title = section?.label ?? (onHelp ? 'Help' : sectionKey === 'support' ? 'Support' : accountId ? '' : agencyTitle(pathname))
   // The number on a contractor's home-screen icon: their conversations waiting (staff see every client, so none).
   useAppBadge(viewer.admin || !accounts.data ? null : accounts.data.accounts.reduce((n, a) => n + a.unread, 0))
 
@@ -250,6 +252,9 @@ function SidebarBody({ viewer, roomy }: { viewer: HlViewer; roomy?: boolean }) {
               <NavLink key={s.key} href={`${base}/${s.key}`} label={s.label} icon={s.icon} active={sectionKey === s.key} tag={s.badge} roomy={roomy} />
             ))}
             {folded.length > 0 && <NotBuiltGroup base={base} sections={folded} active={sectionKey} roomy={roomy} />}
+            {/* Their questions and requests to Genisys; the badge is answers they haven't opened. */}
+            <div className="mx-2.5 my-2 h-px shrink-0 bg-border" />
+            <NavLink href={`${base}/support`} label="Support" icon={LifeBuoy} active={sectionKey === 'support'} badge={current?.support} roomy={roomy} />
           </>
         )}
       </nav>

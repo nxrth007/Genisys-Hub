@@ -83,7 +83,7 @@ const problem = (what: string) => ({ at: new Date().toISOString(), what })
 // 1. Claude writes the instruction
 // ---------------------------------------------------------------------------
 
-/** The ticket's pictures as links Lovable can download: texted photos as they are, emailed ones through a signed Hub link. */
+/** The ticket's pictures as links Lovable can download: texted photos as they are, emailed ones and a support ticket's through a signed Hub link. */
 function imagesFor(t: Loaded): { images: { name: string; url: string }[]; otherFiles: string[] } {
   const raw = Array.isArray(t.attachments) ? (t.attachments as unknown as Attachment[]) : []
   const secret = linkSecret()
@@ -92,7 +92,7 @@ function imagesFor(t: Loaded): { images: { name: string; url: string }[]; otherF
   raw.forEach((a, n) => {
     if (!a || typeof a.name !== 'string') return
     if (a.url && /^https:\/\//i.test(a.url)) images.push({ name: a.name, url: a.url })
-    else if (a.gmail && secret && LINKABLE_MIME.test(a.mime)) images.push({ name: a.name, url: signFileLink(HUB(), t.id, n, Date.now(), secret) })
+    else if ((a.gmail || a.support) && secret && LINKABLE_MIME.test(a.mime)) images.push({ name: a.name, url: signFileLink(HUB(), t.id, n, Date.now(), secret) })
     else otherFiles.push(a.name)
   })
   return { images, otherFiles }

@@ -35,6 +35,7 @@ import {
   ListChecks,
   AppWindow,
   RotateCcw,
+  LifeBuoy,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { canAccessPayments } from '@/lib/payments-access'
@@ -66,6 +67,8 @@ type NavItem = {
    *  /call-center/master-tracker) while still highlighting whenever
    *  the user is anywhere under the parent (/call-center/...). */
   match?: string
+  /** How many wait for someone (Tickets). None shows nothing. */
+  badge?: number
 }
 
 /** Email of the agency owner — sees the full Hub. Anyone else (Ethan
@@ -199,13 +202,26 @@ export function Sidebar({
 
   const email = (session?.user?.email || '').toLowerCase()
   const role = session?.user?.role
+  const staff = role === 'admin' || role === 'member'
+  // Tickets: how many clients wait for an answer (src/lib/support).
+  const { data: tickets } = useQuery<{ waiting: number }>({
+    queryKey: ['tickets-waiting'],
+    queryFn: async () => {
+      const res = await fetch('/api/tickets/count')
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      return res.json()
+    },
+    enabled: staff,
+    refetchInterval: 60_000,
+  })
   const fullView = FULL_VIEW_EMAILS.has(email)
   const baseNav = fullView ? FULL_NAV : SIMPLIFIED_NAV
   // SEO and Payments — tight email allowlists (owner + Ethan), NOT
   // role=admin, so Mary/Hannah (admins) don't get them. Appended to
   // whichever base nav the viewer sees, SEO just before Payments.
   const nav: NavItem[] = [
-    ...baseNav,
+    // Tickets, right under CRM: what clients send from Support in Genisys OS (staff only).
+    ...baseNav.flatMap((i) => (staff && i.href === '/crm' ? [i, { href: '/tickets', label: 'Tickets', icon: LifeBuoy, badge: tickets?.waiting }] : [i])),
     // Genisys OS: the agency's own GoHighLevel (same allowlist as Payments).
     // Opens on its entrance screen (src/components/genisys-os/enter-splash.tsx).
     // Sites: every client's website as a folder (staff only).
@@ -435,7 +451,7 @@ function NavLink({
   return (
     <Link
       href={item.href}
-      title={collapsed ? item.label : undefined}
+      title={collapsed ? (item.badge ? `${item.label} (${item.badge} waiting)` : item.label) : undefined}
       aria-label={collapsed ? item.label : undefined}
       className={cn(
         'relative flex items-center gap-2.5 rounded-md font-mono transition',
@@ -451,6 +467,14 @@ function NavLink({
         strokeWidth={1.75}
       />
       {!collapsed && item.label}
+      {!!item.badge &&
+        (collapsed ? (
+          <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-primary" aria-hidden />
+        ) : (
+          <span className="ml-auto rounded bg-primary px-1.5 text-[11px] leading-[17px] tabular-nums text-primary-foreground" aria-label={`${item.badge} waiting`}>
+            {item.badge > 99 ? '99+' : item.badge}
+          </span>
+        ))}
     </Link>
   )
 }

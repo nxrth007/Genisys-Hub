@@ -279,7 +279,8 @@ export const CHANGE_SCHEMA = z.object({
 })
 export type ChangeAnswer = z.infer<typeof CHANGE_SCHEMA>
 
-export type Attachment = { name: string; mime: string; url?: string; gmail?: { messageId: string; attachmentId: string } }
+/** One of a ticket's files: GHL's link (a text), where it is in Gmail (an email), or a support ticket's photo (SupportPhoto.id). */
+export type Attachment = { name: string; mime: string; url?: string; gmail?: { messageId: string; attachmentId: string }; support?: string }
 
 /** One thing for Claude to read: an email, or a client's new texts with the conversation before them. */
 export type ScanItem = {
