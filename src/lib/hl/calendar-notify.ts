@@ -27,7 +27,7 @@ const QUIET_START = 21
 const QUIET_END = 8
 
 type Notice = { id: string; on: string; at: string; ok: boolean; detail: string }
-type Meta = { members?: string[]; sent?: Record<string, string>; notices?: Notice[] } & Record<string, unknown>
+type Meta = { noTexts?: boolean; members?: string[]; sent?: Record<string, string>; notices?: Notice[] } & Record<string, unknown>
 
 export function notificationsOf(settings: unknown): HlNotification[] {
   const list = asCalendarSettings(settings).hlNotifications
@@ -85,6 +85,15 @@ async function memberContacts(a: Loaded): Promise<{ phones: string[]; emails: st
   }
 }
 
+/**
+ * Kept back: every text to the customer when whoever booked it left "text them" unticked, and "you're booked"
+ * (or moved) about a time that has already passed.
+ */
+export function keptBack(a: { meta: unknown; startTime: Date }, n: Pick<HlNotification, 'to' | 'on'>, now = new Date()): boolean {
+  if (n.to !== 'contact') return false
+  return ((a.meta ?? {}) as Meta).noTexts === true || ((n.on === 'booked' || n.on === 'rescheduled') && a.startTime <= now)
+}
+
 /** One notification, sent: any failure (no number, no consent, Gmail down) is recorded, never thrown, so the others still go. */
 async function deliver(a: Loaded, n: HlNotification): Promise<Notice> {
   try {
@@ -128,7 +137,7 @@ export async function notifyAppointment(appointmentId: string, on: 'booked' | 'r
     const meta = (a.meta ?? {}) as Meta
     if (meta.sent && Object.keys(meta.sent).length) await prisma.hlAppointment.update({ where: { id: a.id }, data: { meta: { ...meta, sent: {} } as Prisma.InputJsonValue } })
   }
-  const due = notificationsOf(a.calendar.settings).filter((n) => n.enabled && n.on === on)
+  const due = notificationsOf(a.calendar.settings).filter((n) => n.enabled && n.on === on && !keptBack(a, n))
   if (!due.length) return 0
   const notices: Notice[] = []
   for (const n of due) notices.push(await deliver(a, n))
@@ -163,7 +172,7 @@ export async function sendDueReminders(now = new Date()): Promise<number> {
       if (!a) continue
       const meta = (a.meta ?? {}) as Meta
       const due = timed.filter((n) => {
-        if (meta.sent?.[n.id]) return false
+        if (meta.sent?.[n.id] || keptBack(a, n, now)) return false
         const minutes = Number(n.minutes) || 0
         const dueAt = n.on === 'reminder' ? a.startTime.getTime() - minutes * MIN : a.endTime.getTime() + minutes * MIN
         if (dueAt > now.getTime() || now.getTime() - dueAt > GRACE) return false

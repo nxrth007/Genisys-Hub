@@ -43,6 +43,10 @@ export type StaffAppointmentInput = {
   ignoreAvailability?: boolean
   /** Just this one, on a calendar whose bookings repeat. */
   once?: boolean
+  /** false: no texts to the customer about this one, now or before it. Unset: as the calendar says. */
+  textThem?: boolean
+  /** Whoever's booking says the customer agreed to texts: recorded on the contact, like "Agreed to texts" on their card. */
+  agreedToTexts?: boolean
 }
 
 export type Made = { appointmentId: string; contactId: string | null; created: boolean; calendarId: string | null; kind: 'appointment' | 'block'; series: SeriesItem[] }
@@ -97,6 +101,7 @@ export async function createAppointment(accountId: string, input: StaffAppointme
   // The contact: one picked, or a new one (found again by phone or email if they're already here).
   let contactId: string
   let created = false
+  const agreed = input.agreedToTexts === true && input.textThem !== false
   if (input.contactId) {
     const c = await prisma.hlContact.findFirst({ where: { id: input.contactId, accountId }, select: { id: true } })
     if (!c) throw new HlInputError('That contact isn’t on this sub-account.')
@@ -151,7 +156,7 @@ export async function createAppointment(accountId: string, input: StaffAppointme
           notes,
           source: 'manual',
           token: newToken(),
-          meta: asJson({ ...(hosts.length ? { members: hosts.map((m) => m.key) } : {}), ...(taken ? { resources: taken } : {}), history: [{ at: new Date().toISOString(), what: `booked by ${by}` }] }),
+          meta: asJson({ ...(input.textThem === false ? { noTexts: true } : {}), ...(hosts.length ? { members: hosts.map((m) => m.key) } : {}), ...(taken ? { resources: taken } : {}), history: [{ at: new Date().toISOString(), what: `booked by ${by}` }] }),
         },
       })
       const series = input.once ? [] : await bookRestOfSeries(tx, row, { settings, team: hosts.length ? hosts : await teamOf(accountId, settings, tx), collective: hosts.length > 0, tz, by })
@@ -159,12 +164,14 @@ export async function createAppointment(accountId: string, input: StaffAppointme
     },
     { timeout: 30_000 },
   )
+  // Once it's booked, so a time that wasn't free records nothing.
+  if (agreed) await prisma.hlContact.updateMany({ where: { id: contactId, smsConsent: false }, data: { smsConsent: true, smsConsentAt: new Date() } })
   // The team booked it themselves: no notification to their own phones.
-  await logActivity(accountId, contactId, `Booked ${calendar!.name.trim()} (by ${by})\n${appointmentTimes({ startTime: row.startTime, timezone: tz }).full}${row.assignedTo ? ` with ${row.assignedTo}` : ''}${notes ? `\nNotes: ${notes}` : ''}${seriesNote(series, tz)}`, { appointmentId: row.id }, true, false)
+  await logActivity(accountId, contactId, `Booked ${calendar!.name.trim()} (by ${by})\n${appointmentTimes({ startTime: row.startTime, timezone: tz }).full}${row.assignedTo ? ` with ${row.assignedTo}` : ''}${notes ? `\nNotes: ${notes}` : ''}${agreed ? '\nThey agreed to texts' : ''}${seriesNote(series, tz)}`, { appointmentId: row.id }, true, false)
   return { appointmentId: row.id, contactId, created, calendarId: calendar!.id, kind, series }
 }
 
-export type StaffAppointmentChange = Partial<Omit<StaffAppointmentInput, 'kind' | 'contact' | 'contactId' | 'once'>> & {
+export type StaffAppointmentChange = Partial<Omit<StaffAppointmentInput, 'kind' | 'contact' | 'contactId' | 'once' | 'textThem' | 'agreedToTexts'>> & {
   /** With status cancelled: the later ones in its series too. */
   series?: 'following'
 }

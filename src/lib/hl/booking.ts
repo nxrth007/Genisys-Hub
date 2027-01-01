@@ -181,11 +181,12 @@ export type PublicCalendar = {
   recurring: string | null
 }
 
-/** The booking page's view of a calendar: no team details, no sub-account ids. */
+/** The booking page's view of a calendar: no team details, no sub-account ids. Null when it's off, or closed to online booking. */
 export async function publicCalendar(calendarId: string): Promise<PublicCalendar | null> {
   const cal = await prisma.hlCalendar.findUnique({ where: { id: calendarId }, include: { account: { select: { id: true, name: true, timezone: true, profile: true, archivedAt: true } } } })
   if (!cal || !cal.isActive || cal.account.archivedAt) return null
   const s = asCalendarSettings(cal.settings)
+  if (s.publicBooking === false) return null
   const profile = readProfile(cal.account.profile)
   const business = profile.businessName || cal.account.name
   const consents = (Array.isArray(s.consents) ? s.consents : DEFAULT_CONSENTS)

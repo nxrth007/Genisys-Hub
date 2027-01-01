@@ -79,6 +79,10 @@ export type HlCalendarSettings = {
   enableRecurring?: boolean
   recurring?: HlRecurring
   // --- Genisys OS's own ---
+  /** The client set it up themselves (own-calendar-plan.ts): they can change its hours. */
+  ownSetup?: boolean
+  /** Off: no booking page, and no website can book it; the team books in the calendar. Unset is on. */
+  publicBooking?: boolean
   /** The calendar's own notifications (GHL's Notifications tab). GHL's imported `notifications` are its older email switches, kept as they were. */
   hlNotifications?: HlNotification[]
   /** Where it happens when no team member has their own: an address, a phone number, a meeting link. */

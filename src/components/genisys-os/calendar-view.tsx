@@ -7,10 +7,12 @@ import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import { Ban, CalendarPlus, ChevronLeft, ChevronRight, Copy, Plus, Trash2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { asCalendarSettings, durationsOf, recurringLabel, recurringOf } from '@/lib/hl/calendar-shared'
+import { textChoice } from '@/lib/hl/own-calendar-plan'
 import type { StaffRow } from '@/lib/hl/staff'
-import { contactLabel, useAccount } from './bits'
+import { contactLabel, useAccount, type PhoneNumberRow } from './bits'
 import { useHlViewer } from './viewer'
 import { confirmAction } from './confirm'
+import { OwnHours, SetupCard } from './own-calendar'
 import { usePhoneWidth } from './phone-app'
 import { Badge, Button, ErrorNote, Field, Input, Modal, Select, Spinner, Tabs, Textarea, copyText, hlFetch } from './ui'
 
@@ -78,6 +80,13 @@ export function useRange(accountId: string, from: Date, to: Date, enabled = true
   })
 }
 
+/** Can the business text customers yet? The number texts go out from (messages.ts sendingNumber) has to be approved. */
+const textingOf = (numbers: PhoneNumberRow[] | undefined): 'live' | 'pending' | 'none' => {
+  const active = (numbers ?? []).filter((n) => n.status === 'active')
+  const from = active.find((n) => n.isDefault) ?? active[0]
+  return !from ? 'none' : from.verificationStatus === 'approved' ? 'live' : 'pending'
+}
+
 type Prefs = { prefs: { weekStartsOn: number }; me: { timezone?: string } }
 
 export function CalendarView({ accountId }: { accountId: string }) {
@@ -111,9 +120,12 @@ export function CalendarView({ accountId }: { accountId: string }) {
   const to = startOfDay(addDays(dates[dates.length - 1], 1), tz)
   const q = useRange(accountId, from, to, !!prefs.data && !!account.data)
   const cals = q.data?.calendars ?? []
-  // Nothing can be booked or blocked without a calendar (61 of 62 sub-accounts on 2026-11-23), so the buttons wait for one.
+  // Nothing can be booked or blocked without a calendar, so the buttons wait for one: the client makes it here (own-calendar.tsx).
   const noCalendars = !!q.data && cals.length === 0
   const { admin } = useHlViewer()
+  const texting = textingOf(account.data?.numbers)
+  // Their hours are kept in the business's timezone, whatever this viewer's own is.
+  const businessTz = account.data?.account.timezone ?? tz
   const staff = q.data?.staff ?? []
   const shown = (q.data?.appointments ?? []).filter((a) => (!calFilter || a.calendarId === calFilter) && (!userFilter || membersOf(a).includes(userFilter)))
   // Google busy times: the filtered user's, else the filtered calendar's team's, else everyone's.
@@ -205,18 +217,7 @@ export function CalendarView({ accountId }: { accountId: string }) {
           )}
         </div>
       </div>
-      {noCalendars && (
-        <p className="rounded-md border border-border bg-surface px-4 py-3 text-[13px] text-muted-foreground">
-          No calendar yet, so nothing can be booked here.{' '}
-          {admin ? (
-            <Link href={`/genisys-os/${accountId}/calendars?tab=settings`} className="font-medium text-primary hover:underline">
-              Create one in Calendar Settings
-            </Link>
-          ) : (
-            'Genisys sets one up for you.'
-          )}
-        </p>
-      )}
+      {noCalendars ? <SetupCard accountId={accountId} tz={businessTz} texting={texting} admin={admin} /> : <OwnHours accountId={accountId} calendars={cals} tz={businessTz} texting={texting} />}
       {q.isLoading || !prefs.data || !account.data ? (
         <div className="flex justify-center py-16">
           <Spinner />
@@ -244,6 +245,7 @@ export function CalendarView({ accountId }: { accountId: string }) {
           accountId={accountId}
           data={q.data}
           tz={tz}
+          texting={texting}
           initial={creating}
           calendarId={calFilter}
           userId={userFilter}
@@ -491,7 +493,7 @@ function TimeGrid({
 // New appointment / blocked-off time
 // ---------------------------------------------------------------------------
 
-type ContactHit = { id: string; firstName: string | null; lastName: string | null; phone: string | null; email: string | null }
+type ContactHit = { id: string; firstName: string | null; lastName: string | null; phone: string | null; email: string | null; smsConsent: boolean; dnd: boolean }
 
 function teamFor(cal: Cal | undefined, staff: StaffRow[]) {
   const members = asCalendarSettings(cal?.settings).teamMembers ?? []
@@ -504,6 +506,7 @@ function NewAppointment({
   accountId,
   data,
   tz,
+  texting,
   initial,
   calendarId,
   userId,
@@ -512,12 +515,14 @@ function NewAppointment({
   accountId: string
   data: RangeData
   tz: string
+  texting: 'live' | 'pending' | 'none'
   initial: { kind: 'appointment' | 'block'; date?: string; time?: string }
   calendarId: string
   userId: string
   onClose: () => void
 }) {
   const qc = useQueryClient()
+  const { admin } = useHlViewer()
   const usable = data.calendars.filter((c) => c.isActive).concat(data.calendars.filter((c) => !c.isActive))
   const [kind, setKind] = useState(initial.kind)
   const [calId, setCalId] = useState(calendarId || usable[0]?.id || '')
@@ -541,6 +546,10 @@ function NewAppointment({
   const [status, setStatus] = useState<'confirmed' | 'new'>('confirmed')
   const [anyway, setAnyway] = useState(false)
   const [once, setOnce] = useState(false)
+  /** The "text them" box, once touched. */
+  const [texts, setTexts] = useState<boolean | null>(null)
+  /** When the form opened: what "a day before" and "already passed" are measured from. */
+  const [now] = useState(() => new Date())
   const team = teamFor(cal, data.staff)
   const repeats = recurringOf(asCalendarSettings(cal?.settings))
   const hits = useQuery<{ contacts: ContactHit[] }>({
@@ -550,6 +559,13 @@ function NewAppointment({
     staleTime: 30_000,
   })
   const iso = (d: string, t: string) => fromZonedTime(`${d}T${t}:00`, tz).toISOString()
+  // On the calendar the client set up, the form says which texts go and lets them say no. Calendars Genisys made text as they're set up to.
+  const who = contact ?? (fresh ? { phone: fresh.phone, smsConsent: false, dnd: false } : null)
+  const choice =
+    kind === 'appointment' && who && date && time && asCalendarSettings(cal?.settings).ownSetup === true
+      ? textChoice({ texting, phone: who.phone, agreed: who.smsConsent, stopped: who.dnd, start: fromZonedTime(`${date}T${time}:00`, tz), now, unconfirmed: status === 'new' })
+      : null
+  const textThem = !!choice?.can && (texts ?? choice.on)
   const save = useMutation({
     mutationFn: () =>
       hlFetch(`/api/hl/accounts/${accountId}/appointments`, {
@@ -571,6 +587,7 @@ function NewAppointment({
                 status,
                 ignoreAvailability: anyway,
                 once,
+                ...(choice ? { textThem, agreedToTexts: textThem && choice.records } : {}),
               },
       }),
     onSuccess: () => {
@@ -643,7 +660,7 @@ function NewAppointment({
                   {contactLabel(contact)}
                   <span className="ml-2 font-mono text-[11.5px] text-muted-foreground">{contact.phone ?? contact.email ?? ''}</span>
                 </span>
-                <button type="button" className="text-[12.5px] text-primary hover:underline" onClick={() => setContact(null)}>
+                <button type="button" className="text-[12.5px] text-primary hover:underline" onClick={() => { setContact(null); setTexts(null) }}>
                   Change
                 </button>
               </div>
@@ -653,7 +670,7 @@ function NewAppointment({
                 <Input placeholder="Last name" value={fresh.lastName} onChange={(e) => setFresh({ ...fresh, lastName: e.target.value })} />
                 <Input placeholder="Mobile phone" value={fresh.phone} onChange={(e) => setFresh({ ...fresh, phone: e.target.value })} />
                 <Input placeholder="Email" value={fresh.email} onChange={(e) => setFresh({ ...fresh, email: e.target.value })} />
-                <button type="button" className="w-fit text-[12.5px] text-primary hover:underline" onClick={() => setFresh(null)}>
+                <button type="button" className="w-fit text-[12.5px] text-primary hover:underline" onClick={() => { setFresh(null); setTexts(null) }}>
                   Search contacts instead
                 </button>
               </div>
@@ -727,7 +744,16 @@ function NewAppointment({
             </label>
           </div>
         )}
-        {kind === 'appointment' && <p className="text-[12px] text-muted-foreground">Booking fires the calendar’s “Appointment booked” automations, like a booking from the page.</p>}
+        {choice &&
+          (choice.can ? (
+            <label className="flex items-start gap-2 rounded-md border border-border px-3 py-2.5 text-[13px] text-foreground/90">
+              <input type="checkbox" className="mt-[3px]" checked={textThem} onChange={(e) => setTexts(e.target.checked)} />
+              <span>{choice.label}</span>
+            </label>
+          ) : (
+            <p className="rounded-md border border-border px-3 py-2.5 text-[13px] text-muted-foreground">{choice.why}</p>
+          ))}
+        {kind === 'appointment' && admin && <p className="text-[12px] text-muted-foreground">Booking fires the calendar’s “Appointment booked” automations, like a booking from the page.</p>}
         <ErrorNote error={save.error || hits.error} />
       </div>
     </Modal>
@@ -747,8 +773,10 @@ const ACTIONS: { status: string; label: string }[] = [
 
 export function AppointmentDrawer({ accountId, a, data, tz, onClose }: { accountId: string; a: Appt; data: RangeData; tz: string; onClose: () => void }) {
   const qc = useQueryClient()
+  const { admin } = useHlViewer()
   const block = a.source === 'block'
   const cal = data.calendars.find((c) => c.id === a.calendarId)
+  const rules = asCalendarSettings(cal?.settings)
   const team = teamFor(cal, data.staff)
   const length0 = Math.round((new Date(a.endTime).getTime() - new Date(a.startTime).getTime()) / 60_000)
   const [date, setDate] = useState(formatInTimeZone(new Date(a.startTime), tz, 'yyyy-MM-dd'))
@@ -812,7 +840,7 @@ export function AppointmentDrawer({ accountId, a, data, tz, onClose }: { account
                 variant={status === x.status ? 'primary' : 'ghost'}
                 className={x.status === 'cancelled' && status !== 'cancelled' ? 'text-destructive' : undefined}
                 disabled={status === x.status || save.isPending}
-                onClick={() => void (x.status !== 'cancelled' ? Promise.resolve(true) : confirmAction('Cancel this appointment? Its “Appointment status: cancelled” automations run, and its reminders stop.', 'Cancel appointment')).then((ok) => ok && save.mutate({ status: x.status }))}
+                onClick={() => void (x.status !== 'cancelled' ? Promise.resolve(true) : confirmAction(rules.ownSetup ? 'Cancel this appointment? Its reminder stops. We don’t text them that it’s cancelled, so let them know.' : admin ? 'Cancel this appointment? Its “Appointment status: cancelled” automations run, and its reminders stop.' : 'Cancel this appointment? Its reminders stop.', 'Cancel appointment')).then((ok) => ok && save.mutate({ status: x.status }))}
               >
                 {x.label}
               </Button>
@@ -905,7 +933,8 @@ export function AppointmentDrawer({ accountId, a, data, tz, onClose }: { account
             <input type="checkbox" checked={anyway} onChange={(e) => setAnyway(e.target.checked)} /> Move it anyway (outside the calendar’s hours or over other bookings)
           </label>
         )}
-        {manage && (
+        {moved && !block && rules.ownSetup && <p className="text-[12.5px] text-muted-foreground">We don’t text them that it moved, so let them know. Their reminder moves to the new time.</p>}
+        {manage && !(rules.allowReschedule === false && rules.allowCancellation === false) && (
           <button type="button" className="flex w-fit items-center gap-1.5 text-[12.5px] text-primary hover:underline" onClick={() => copyText(manage)}>
             <Copy className="h-3.5 w-3.5" /> Copy their reschedule / cancel link
           </button>

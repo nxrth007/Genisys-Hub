@@ -107,7 +107,7 @@ export function cleanCalendarSettings(raw: unknown, existing: HlCalendarSettings
     const l = (s.lookBusyConfig ?? {}) as Record<string, unknown>
     out.lookBusyConfig = { enabled: l.enabled === true, lookBusyPercentage: l.enabled === true ? num(l.lookBusyPercentage ?? 0, 0, 90, 'Look busy') : Number(existing.lookBusyConfig?.lookBusyPercentage) || 0 }
   }
-  for (const k of ['autoConfirm', 'allowReschedule', 'allowCancellation', 'askEmail', 'requireEmail', 'askNotes'] as const) {
+  for (const k of ['publicBooking', 'autoConfirm', 'allowReschedule', 'allowCancellation', 'askEmail', 'requireEmail', 'askNotes'] as const) {
     if (s[k] !== undefined) out[k] = s[k] === true
   }
   if (s.eventTitle !== undefined) out.eventTitle = str(s.eventTitle, 200) || '{{contact.name}}'

@@ -8,7 +8,8 @@ import { BookOpen, CalendarDays, Contact, LayoutDashboard, LifeBuoy, MessageCirc
  * they can see and do, in plain words; when a screen, a text or an
  * automation changes, change its answer here.
  *
- * Checked against the code on 2026-12-18: the screens' labels, the call
+ * Calendars rewritten 2027-01-01, when clients could set up their own (src/lib/hl/own-calendar-plan.ts).
+ * The rest checked against the code on 2026-12-18: the screens' labels, the call
  * flow (src/lib/hl/calls.ts), the owner's text commands
  * (src/lib/hl/owner-text-plan.ts) and the client kit's automations
  * (src/lib/hl/client-kit.ts).
@@ -52,7 +53,7 @@ export const HELP_QUICK_START: { title: string; text: string; path?: string; anc
   { title: 'Put it on your phone', text: 'Add Genisys OS to your home screen so it opens like an app.', anchor: 'phone-app' },
   { title: 'Turn on notifications', text: 'Get a buzz when a lead texts, fills out your website form, or calls and you miss it.', anchor: 'phone-app' },
   { title: 'Answer your leads', text: 'Every text, call and website lead lands in Conversations.', path: 'conversations' },
-  { title: 'Check your calendar', text: 'See what’s booked, book a customer in, or block off time.', path: 'calendars' },
+  { title: 'Set up your calendar', text: 'Pick the days and hours you work, then book customers in or block off time.', path: 'calendars' },
   { title: 'Move your jobs along', text: 'Drag each job to its next stage. Job Completed asks the customer for a review.', path: 'opportunities' },
   { title: 'Text your business number', text: 'Send a job photo, ask for a review, or answer a lead, right from your phone’s texts.', anchor: 'text-commands' },
 ]
@@ -347,8 +348,35 @@ export const HELP_TOPICS: HelpTopic[] = [
     title: 'Calendars',
     icon: CalendarDays,
     path: 'calendars',
-    blurb: 'Your appointments: see your week, book a customer in, block off time, and mark how each appointment went.',
+    blurb: 'Set up your calendar, book customers in, block off time, and mark how each appointment went.',
     entries: [
+      {
+        id: 'cal-setup',
+        q: 'How do I set up my calendar?',
+        keywords: 'start create make days hours working estimate length no calendar yet first time',
+        a: [
+          'It takes about a minute, and you only do it once:',
+          {
+            steps: [
+              'Open **Calendars** and press **Set up my calendar**.',
+              'Tap the days you work.',
+              'Set your hours, **From** and **Until**. If Saturday is shorter, press **Different hours on some days**.',
+              'Pick how long an estimate usually takes.',
+              'Press **Set up my calendar**.',
+            ],
+          },
+          'That’s it. Now you can book customers in and block off time. It’s your calendar: customers can’t see it or book themselves into it.',
+        ],
+      },
+      {
+        id: 'cal-hours',
+        q: 'How do I change my days or hours?',
+        keywords: 'edit schedule working hours saturday weekend',
+        a: [
+          'In **Calendar View**, press **Change hours** next to **Your hours**, change what you need, and press **Save hours**. Appointments you already booked stay where they are.',
+          { tip: 'Away for a day or a week? Don’t change your hours. Use **Block time** instead.' },
+        ],
+      },
       {
         id: 'cal-views',
         q: 'How do I read the calendar?',
@@ -377,16 +405,28 @@ export const HELP_TOPICS: HelpTopic[] = [
               'Pick the **Calendar**, and a **Team member** if you have more than one.',
               'Under **Contact**, search for the customer by name, phone or email, or press **+ New contact** to add them.',
               'Set the **Date**, **Starts** time and **Length**. **Title**, **Location** and **Notes** are optional.',
+              'Choose whether to text them (see **Does my customer get a reminder?**).',
               'Press **Book appointment**.',
             ],
           },
-          'It’s handled just like a booking from your online booking page: the same confirmations and reminders go out, the way your calendar is set up. Texts only go to customers who agreed to texts.',
           {
             bullets: [
               '**Unconfirmed**: tick it if the time isn’t settled yet.',
               '**Book anyway**: books outside your hours or on top of another booking. Without it, Genisys OS won’t let you double-book.',
             ],
           },
+        ],
+      },
+      {
+        id: 'cal-texts',
+        q: 'Does my customer get a reminder?',
+        keywords: 'confirmation text sms reminder agreed consent',
+        a: [
+          'Yes, if you tick the text box when you book them. They get two texts from your business number:',
+          { bullets: ['A confirmation right away, with the day and time.', 'A reminder the day before. If the appointment is less than a day away, they only get the confirmation.'] },
+          'If they haven’t agreed to texts yet, the box says **They said texts are OK**. Only tick it if they told you so. If they already agreed, it’s ticked for you.',
+          'When they reply, it lands in **Conversations**. No box? The form tells you why, for example your number is still waiting on texting approval. Call them to confirm instead.',
+          { warn: 'If you move or cancel an appointment, we don’t text them about the change. Let them know yourself. After a move, the reminder goes out for the new time.' },
         ],
       },
       {
@@ -424,13 +464,9 @@ export const HELP_TOPICS: HelpTopic[] = [
       },
       {
         id: 'cal-link',
-        q: 'Can my customer reschedule or cancel on their own?',
-        a: ['Yes. Click the appointment and press **Copy their reschedule / cancel link**, then text or email it to them. The link lets them pick a new time or cancel.'],
-      },
-      {
-        id: 'cal-none',
-        q: 'It says “No calendar yet”',
-        a: ['Your booking calendar hasn’t been set up yet, so nothing can be booked. Genisys sets one up for you; ask us if you’d like customers to book online.'],
+        q: 'Can my customer book, move or cancel on their own?',
+        keywords: 'online booking website reschedule link',
+        a: ['No. You stay in charge of your calendar. They call you or reply to the text, and you book, move or cancel it for them.'],
       },
     ],
   },
@@ -755,7 +791,6 @@ export const HELP_TOPICS: HelpTopic[] = [
             bullets: [
               'Your website: text, photos, services or your logo.',
               'Where calls ring and where texts get forwarded.',
-              'Your online booking calendar and its hours.',
               'What the automatic texts say, or when they go out.',
               'A login for someone else on your team.',
               'Sending email from your own business address.',
@@ -804,7 +839,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       {
         id: 'fix-cant-see',
         q: 'I can’t find Settings, or a screen someone mentioned',
-        a: ['Your login shows the day-to-day screens: **Dashboard**, **Conversations**, **Calendars**, **Contacts** and **Opportunities**. Setup, like your number, website, automations and booking calendars, is handled by Genisys. Ask us for any change.'],
+        a: ['Your login shows the day-to-day screens: **Dashboard**, **Conversations**, **Calendars**, **Contacts** and **Opportunities**. Setup, like your number, website and automations, is handled by Genisys. Your calendar’s days and hours are yours to set, in **Calendars**. Ask us for any change.'],
       },
       {
         id: 'fix-stale',

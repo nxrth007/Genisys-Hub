@@ -62,14 +62,17 @@ export const GHL_CUSTOM_VALUE_KEYS: Record<string, keyof HlProfile> = {
   notification_email: 'notifyEmail',
 }
 
+/** Newer Node puts a narrow space before AM/PM; in a text that one character makes the whole message bill as two or three. */
+const plainSpaces = (s: string) => s.replace(/[\u202f\u00a0]/g, ' ')
+
 /** "Tuesday, October 28, 2026 at 2:00 PM EDT" and its parts, in the appointment's zone. */
 export function appointmentTimes(a: Pick<MergeAppointment, 'startTime' | 'timezone'>) {
   const d = new Date(a.startTime)
   const f = (o: Intl.DateTimeFormatOptions) => {
     try {
-      return new Intl.DateTimeFormat('en-US', { timeZone: a.timezone, ...o }).format(d)
+      return plainSpaces(new Intl.DateTimeFormat('en-US', { timeZone: a.timezone, ...o }).format(d))
     } catch {
-      return new Intl.DateTimeFormat('en-US', o).format(d)
+      return plainSpaces(new Intl.DateTimeFormat('en-US', o).format(d))
     }
   }
   const date = f({ weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })

@@ -494,6 +494,7 @@ function CalendarEditor({ accountId, data }: { accountId: string; data: Detail }
           <Card className="flex flex-col gap-3 p-5">
             {(
               [
+                ['publicBooking', 'Let people book online', 'From its booking page or a website. Off: only the team books here'],
                 ['autoConfirm', 'Confirm bookings straight away', 'Off: they come in as unconfirmed for someone to confirm'],
                 ['allowReschedule', 'Let people reschedule', 'From the link in their texts'],
                 ['allowCancellation', 'Let people cancel', 'From the link in their texts'],
