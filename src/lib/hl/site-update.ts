@@ -54,13 +54,16 @@ async function gather(clientId: string) {
           archivedAt: true,
           timezone: true,
           numbers: { where: { status: 'active' }, select: { number: true } },
-          members: { select: { user: { select: { email: true } } } },
+          members: { select: { user: { select: { email: true, passwordHash: true } } } },
         },
       },
     },
   })
 }
 type Client = NonNullable<Awaited<ReturnType<typeof gather>>>
+
+/** The logins whose person has already chosen a password. */
+const passworded = (a: Client['hlAccount']) => a?.members.filter((m) => m.user.passwordHash).map((m) => m.user.email) ?? []
 
 function facts(c: Client) {
   const a = c.hlAccount && !c.hlAccount.archivedAt ? c.hlAccount : null
@@ -106,6 +109,7 @@ export async function siteUpdateView(clientId: string): Promise<SiteUpdateView |
     email: owner.email,
     canLogin: !!a,
     logins: a?.members.map((m) => m.user.email) ?? [],
+    passworded: passworded(a),
     signInUrl: `${publicBase()}/login`,
     google,
     last: log[log.length - 1] ?? null,
@@ -117,7 +121,7 @@ export async function siteUpdateView(clientId: string): Promise<SiteUpdateView |
  * outright, from the sub-account's default. Anything else that goes wrong isn't tried again: GHL
  * may have taken it.
  */
-async function textClient(to: string, text: string, o: { firstName: string; business: string }): Promise<void> {
+export async function textClient(to: string, text: string, o: { firstName: string; business: string }): Promise<void> {
   const config = await prisma.remindersConfig.findUnique({ where: { id: 'singleton' }, select: { senderPhone: true } }).catch(() => null)
   const sender = config?.senderPhone?.trim() || null
   const params = { phone: `+1${to}`, message: text, firstName: o.firstName || undefined, companyName: o.business }
@@ -192,19 +196,22 @@ export async function sendSiteUpdate(
       return { ok: false, reason: `The Google step couldn’t be made (${message(err)}), so nothing was sent. Try again, or untick it to send the text without it.` }
     }
   }
+  const loginEmail = (o.email ?? '').trim().toLowerCase()
+  const hasPassword = passworded(a).includes(loginEmail)
   // The packet next, before any login is made: if it can't be made, nothing goes out.
   let packet: string | null = null
   if (o.includePacket) {
     try {
-      packet = (await makePacket(clientId, { by: o.by, loginSending: o.includeLogin })).url
+      packet = (await makePacket(clientId, { by: o.by, loginSending: o.includeLogin && !hasPassword })).url
     } catch (err) {
       console.error(`[site-update] ${business}'s Delivery Packet failed:`, err)
       return { ok: false, reason: `The Delivery Packet couldn’t be made (${message(err)}), so nothing was sent. Try again, or untick it to send the text without it.` }
     }
   }
   let login: SiteUpdateLogin | null = null
-  if (o.includeLogin && a) {
-    const email = (o.email ?? '').trim().toLowerCase()
+  if (o.includeLogin && hasPassword) login = { link: null, email: loginEmail, signInUrl: `${publicBase()}/login` }
+  else if (o.includeLogin && a) {
+    const email = loginEmail
     try {
       const staffId = await ownerStaffId(a.id, email, p.ownerName || c.contactName?.trim() || business, 'site update')
       login = { link: (await inviteLogin({ accountId: a.id, staffId, email, by: o.by, quiet: true })).link, email, signInUrl: `${publicBase()}/login` }

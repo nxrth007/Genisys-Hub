@@ -97,6 +97,7 @@ function SendDialog({ clientId, view, onClose, onSent }: { clientId: string; vie
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const hasLogin = view.logins.includes(email.trim().toLowerCase())
+  const hasPassword = view.passworded.includes(email.trim().toLowerCase())
   const step = withGoogle ? view.google.kind : null
   const max = siteUpdateBodyMax(!!step)
   const checked = checkBody(body, !!step)
@@ -114,11 +115,11 @@ function SendDialog({ clientId, view, onClose, onSent }: { clientId: string; vie
   const added = [
     step ? googleStepLines(step, { link: '(the link to their Google setup page)', siteUrl: view.siteUrl ?? '' }) : null,
     withPacket ? packetLines('(the link to their packet)') : null,
-    withLogin ? siteUpdateLoginLines({ link: '(their link to choose a password)', email: email.trim() || 'their email', signInUrl: view.signInUrl }) : null,
+    withLogin ? siteUpdateLoginLines({ link: hasPassword ? null : '(their link to choose a password)', email: email.trim() || 'their email', signInUrl: view.signInUrl }) : null,
   ]
     .filter(Boolean)
     .join('\n\n')
-  const previewHref = `/api/clients/${clientId}/delivery-packet${withLogin ? '?login=1' : ''}`
+  const previewHref = `/api/clients/${clientId}/delivery-packet${withLogin && !hasPassword ? '?login=1' : ''}`
 
   async function send() {
     setBusy(true)
@@ -193,9 +194,10 @@ function SendDialog({ clientId, view, onClose, onSent }: { clientId: string; vie
           <label className="flex items-start gap-2">
             <input type="checkbox" checked={withLogin} disabled={!view.canLogin} onChange={(e) => setWithLogin(e.target.checked)} className="mt-0.5" />
             <span>
-              Include their Genisys OS login (a link to choose their password, good for 7 days)
+              Include their Genisys OS login ({hasPassword ? 'where to sign in' : 'a link to choose their password, good for 7 days'})
               {!view.canLogin && <span className="block text-[12px] text-muted-foreground">They have no Genisys OS sub-account yet, so there’s no login to send.</span>}
-              {hasLogin && withLogin && <span className="block text-[12px] text-muted-foreground">{email.trim()} already has a login: this sends a fresh link and the old one stops working.</span>}
+              {hasPassword && withLogin && <span className="block text-[12px] text-muted-foreground">{email.trim()} has already chosen a password, so no new link goes.</span>}
+              {hasLogin && !hasPassword && withLogin && <span className="block text-[12px] text-muted-foreground">{email.trim()} already has a login: this sends a fresh link and the old one stops working.</span>}
             </span>
           </label>
           <label className="flex flex-col gap-1">

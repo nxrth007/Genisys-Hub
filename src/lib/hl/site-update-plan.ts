@@ -73,7 +73,8 @@ export function ownerContact(f: OwnerContactFacts): { phone: string | null; emai
   }
 }
 
-export type SiteUpdateLogin = { link: string; email: string; signInUrl: string }
+/** `link` null: they've already chosen a password (from the onboarding form, say), so they're only told where to sign in. */
+export type SiteUpdateLogin = { link: string | null; email: string; signInUrl: string }
 
 /** Alex's words (2026-11-25), the site link on its own line: what the message box starts with. */
 export function siteUpdateBody(o: { firstName: string; siteUrl: string }): string {
@@ -93,6 +94,7 @@ export function siteUpdateBody(o: { firstName: string; siteUrl: string }): strin
 
 /** The login lines, always the Hub's: their link is made only when the text goes. */
 export function siteUpdateLoginLines(login: SiteUpdateLogin): string {
+  if (!login.link) return ['Your Genisys OS login (your leads, texts and calendar in one place): sign in any time with the password you chose:', `${login.signInUrl} with ${login.email}`].join('\n')
   return ['Your Genisys OS login (your leads, texts and calendar in one place): set your password here, the link works for 7 days:', login.link, `Then sign in any time at ${login.signInUrl} with ${login.email}`].join('\n')
 }
 
@@ -242,6 +244,8 @@ export type SiteUpdateView = {
   canLogin: boolean
   /** Emails that already have a login there. */
   logins: string[]
+  /** The ones of those who've chosen a password: the text only says where to sign in. */
+  passworded: string[]
   signInUrl: string
   /** What they still have to do on Google, and their setup page's link isn't made until it goes. */
   google: GoogleStep

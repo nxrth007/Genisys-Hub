@@ -11,8 +11,9 @@ import { WhiteFire } from './white-fire'
 import s from './enter-splash.module.css'
 
 /**
- * /login (contractors' sign-in, src/lib/hl/logins.ts) and /login/password
- * (choosing a password from an invite or reset link): Genisys OS's entrance
+ * /login (contractors' sign-in, src/lib/hl/logins.ts), /login/password
+ * (choosing a password from an invite or reset link) and /login/start (a new
+ * client's first login, src/lib/hl/first-login.ts): Genisys OS's entrance
  * with a form where its button was. Getting in plays the entrance's exit,
  * and the CRM comes up out of the white (ArrivalGate, enter-splash.tsx).
  */
@@ -278,34 +279,70 @@ export function SignInForm({ callbackUrl, forgot, notice, signOutFirst }: { call
   )
 }
 
-/** /login/password?u=&t=: choose a password from an invite or reset link, then straight in. */
-export function SetPasswordForm({ u, t }: { u: string; t: string }) {
+/** What the first-login link answers (openFirstLogin, src/lib/hl/first-login.ts). */
+type Opened = { state: 'waiting' } | { state: 'choose'; u: string; t: string } | { state: 'signin'; email: string } | { state: 'gone' }
+
+/** A new client's account is normally ready within a minute or two of the onboarding form. */
+const ASK_EVERY_MS = 3000
+const GIVE_UP_MS = 6 * 60_000
+
+/**
+ * /login/password?u=&t=: choose a password from an invite or reset link, then straight in.
+ * /login/start/<token> (`start`): the same for a new client's first login, once their account is ready.
+ */
+export function SetPasswordForm(props: { u: string; t: string } | { start: string }) {
+  const start = 'start' in props ? props.start : null
+  const [link, setLink] = useState<{ u: string; t: string } | null>('start' in props ? null : { u: props.u, t: props.t })
   const { leaving, leave } = useLeave()
-  const [check, setCheck] = useState<{ email: string } | { error: string } | null>(null)
+  const [check, setCheck] = useState<{ email: string } | { error: string } | { signIn: string } | null>(null)
   const [password, setPassword] = useState('')
   const [again, setAgain] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
 
+  // A first login: ask until the account is ready.
   useEffect(() => {
-    const q = new URLSearchParams({ u, t })
+    if (!start) return
+    const since = Date.now()
+    let timer = 0
+    let over = false
+    const ask = async () => {
+      const r = await fetch('/api/hl/public/login/start', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: start }) }).catch(() => null)
+      const o = r?.ok ? ((await r.json().catch(() => null)) as Opened | null) : null
+      if (over) return
+      if (o?.state === 'choose') return setLink({ u: o.u, t: o.t })
+      if (o?.state === 'signin') return setCheck({ signIn: o.email })
+      if (o?.state === 'gone') return setCheck({ error: 'This link doesn’t work anymore.' })
+      if (Date.now() - since > GIVE_UP_MS) return setCheck({ error: 'This is taking longer than it should. Try this link again in a few minutes.' })
+      timer = window.setTimeout(() => void ask(), ASK_EVERY_MS)
+    }
+    void ask()
+    return () => {
+      over = true
+      window.clearTimeout(timer)
+    }
+  }, [start])
+
+  useEffect(() => {
+    if (!link) return
+    const q = new URLSearchParams(link)
     void fetch(`/api/hl/public/login/password?${q}`)
       .then(async (r) => {
         const body = (await r.json().catch(() => ({}))) as { email?: string; error?: string }
         setCheck(r.ok && body.email ? { email: body.email } : { error: r.status === 429 ? TOO_MANY : body.error || 'This link didn’t work.' })
       })
       .catch(() => setCheck({ error: 'That didn’t load. Check your connection and refresh.' }))
-  }, [u, t])
+  }, [link])
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (busy || leaving || !check || !('email' in check)) return
+    if (busy || leaving || !link || !check || !('email' in check)) return
     if (password.length < 8) return setError('Use at least 8 characters.')
     if (password !== again) return setError('Those two don’t match.')
     setBusy(true)
     setError(null)
-    const r = await fetch('/api/hl/public/login/password', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ u, t, password }) }).catch(() => null)
+    const r = await fetch('/api/hl/public/login/password', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...link, password }) }).catch(() => null)
     const body = (await r?.json().catch(() => ({}))) as { email?: string; error?: string } | undefined
     if (!r?.ok || !body?.email) {
       setBusy(false)
@@ -324,7 +361,20 @@ export function SetPasswordForm({ u, t }: { u: string; t: string }) {
     <LoginFrame leaving={leaving} line="Choose your password.">
       <form className={s.form} onSubmit={submit}>
         {!check ? (
-          <p className={s.note}>Checking your link…</p>
+          <p className={s.note} role="status">
+            {start && !link ? 'Setting up your account. This can take a minute or two. Keep this page open and you’ll choose your password here.' : 'Checking your link…'}
+          </p>
+        ) : 'signIn' in check ? (
+          <>
+            <p className={s.note}>
+              You’ve already chosen a password. Sign in with <b>{check.signIn}</b>.
+            </p>
+            <div>
+              <Link href="/login" className={s.textBtn}>
+                Go to sign in →
+              </Link>
+            </div>
+          </>
         ) : 'error' in check ? (
           <>
             <p className={s.error} role="alert">

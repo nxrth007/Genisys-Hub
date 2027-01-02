@@ -14,6 +14,7 @@ import { markTrackerStep } from '@/lib/onboarding-tracker'
 import { advanceJourneyStage, getJourney, recordJourney, setJourneyStage } from '@/lib/client-journey'
 import { createAccountForClient } from '@/lib/hl/accounts'
 import { fillBrandFromSite } from '@/lib/hl/logo'
+import { finishFirstLogin, startFirstLogin } from '@/lib/hl/first-login'
 import { askForClientNumber } from '@/lib/hl/number-request'
 import { askForClientDomain } from '@/lib/hl/domain-request'
 import { askForClientSite } from '@/lib/hl/site-request'
@@ -153,6 +154,8 @@ export type IngestResult = {
   created: boolean
   /** True when this exact submission was already stored (same time, same business). */
   duplicate: boolean
+  /** A new client's link to their Genisys OS login, for the form's last page; null when they get none (src/lib/hl/first-login.ts). */
+  firstLoginUrl: string | null
 }
 
 /**
@@ -173,7 +176,7 @@ export async function ingestIntake(body: Record<string, unknown>, source: 'webho
       take: 20,
     })
     const dup = near.find((n) => sameSubmitter(data, n))
-    if (dup) return { id: dup.id, clientId: dup.clientId, created: false, duplicate: true }
+    if (dup) return { id: dup.id, clientId: dup.clientId, created: false, duplicate: true, firstLoginUrl: null }
   }
 
   const intake = await prisma.clientIntake.create({
@@ -188,6 +191,7 @@ export async function ingestIntake(body: Record<string, unknown>, source: 'webho
   let clientId: string | null = null
   let created = false
   let matched: { name: string; why: string } | undefined
+  let firstLoginUrl: string | null = null
   try {
     const promoted = await promoteIntakeToClient(intake.id)
     clientId = promoted?.clientId ?? null
@@ -253,6 +257,12 @@ export async function ingestIntake(body: Record<string, unknown>, source: 'webho
     // so every new client gets one with the starter pipeline, forms and automations.
     // Nothing texts until someone buys the client a number. Its business profile is filled from the tidied answers.
     const accountStep = tidied.then(() => createAccountForClient(id))
+    // Their login to it: the link now, for the form's last page; the login, a text and an email once the account
+    // is there. Only a client this form created: one linked to a client already on file mustn't open their account.
+    if (created) {
+      firstLoginUrl = await startFirstLogin(id, intake.receivedAt)
+      void accountStep.then(() => finishFirstLogin(id)).catch((err) => console.warn(`[client-onboarding] first login for ${id}:`, err))
+    }
     // Forge asks whether to build their website in Lovable (src/lib/hl/site-request.ts); nothing runs before a Yes.
     // It doesn't ask while the site lacks what only the client can give (their business name, what they do):
     // then this is what's missing, for the team's text below.
@@ -319,5 +329,5 @@ export async function ingestIntake(body: Record<string, unknown>, source: 'webho
       .catch((err) => console.warn(`[client-onboarding] team text failed for intake ${intake.id}:`, err))
   }
 
-  return { id: intake.id, clientId, created, duplicate: false }
+  return { id: intake.id, clientId, created, duplicate: false, firstLoginUrl }
 }

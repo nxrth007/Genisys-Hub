@@ -66,6 +66,7 @@ import { maybeSyncAllSeoWork } from './disputes/seo-work'
 import { recoverStuckRuns, resumeDueRuns } from './hl/automation'
 import { sweepScreening } from './hl/form-screen'
 import { maybeRefreshVerifications } from './hl/verification'
+import { maybeFinishFirstLogins } from './hl/first-login'
 import { maybeSweepNumberRequests } from './hl/number-request'
 import { maybeSweepDomainRequests } from './hl/domain-request'
 import { maybeSweepSiteRequests } from './hl/site-request'
@@ -638,6 +639,12 @@ export function initScheduler() {
         if (n) console.log(`[scheduler] onboarded tag: ${n} GHL contact(s) tagged`)
       })
       .catch((err) => console.error('[scheduler] onboarded tag failed:', err))
+    // New clients' first Genisys OS logins that a restart cut off between the form and the messages (every 2 min; none while it's switched off).
+    void maybeFinishFirstLogins()
+      .then((n) => {
+        if (n) console.log(`[scheduler] first logins: ${n} picked up`)
+      })
+      .catch((err) => console.error('[scheduler] first logins failed:', err))
     // Stripe sign-up gate: can the Hub ask Stripe, are the Vault entries there (every 6 h; says so in Slack once it works, and when it breaks).
     void maybeCheckStripeOnboarding().catch((err) => console.error('[stripe-onboarding] self-check:', err))
     // Win-back: messages due on failed trial-end conversions, behind every gate

@@ -246,6 +246,24 @@ test('the press texts the owner from Lead Genisys’s line, with a fresh login l
   assert.ok(!plain.calls.sms[0].message.includes('login'))
 })
 
+test('someone who already chose a password is told where to sign in: no new link, and their old one is left alone', async () => {
+  const members = [{ user: { email: 'chris@example.com', passwordHash: 'hash' } }]
+  const h = handler()
+  h.client.hlAccount.members = members
+  assert.deepEqual((await h.mod.siteUpdateView('cli1')).passworded, ['chris@example.com'])
+  const r = await h.mod.sendSiteUpdate('cli1', { to: '7199744712', email: 'Chris@Example.com', includeLogin: true, includePacket: true, by: 'Alex' }, DAY)
+  assert.equal(r.ok, true)
+  assert.equal(r.login, 'chris@example.com')
+  assert.equal(h.calls.invites.length, 0)
+  assert.equal(h.calls.packets[0].loginSending, false, 'the packet says they have a login, not that the text brings a link')
+  assert.ok(h.calls.sms[0].message.endsWith('sign in any time with the password you chose:\nhttps://hub.example/login with chris@example.com'))
+  // Another email is a login of its own, with a link.
+  const other = handler()
+  other.client.hlAccount.members = members
+  await other.mod.sendSiteUpdate('cli1', { to: '7199744712', email: 'new@example.com', includeLogin: true, by: 'Alex' }, DAY)
+  assert.equal(other.calls.invites.length, 1)
+})
+
 test('the message can be rewritten in the dialog; the login lines still go after it, with a fresh link', async () => {
   // As written: line breaks tidied, never blank, never too long for one text with the login after it.
   assert.deepEqual(plan.checkBody('  Hey David.  \r\n\r\n\r\n\r\nSend photos!\r\n'), { body: 'Hey David.\n\nSend photos!' })

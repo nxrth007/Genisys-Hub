@@ -142,6 +142,20 @@ export async function ownerStaffId(accountId: string, email: string, name: strin
   return row.id
 }
 
+/**
+ * For a login this sub-account has: a fresh "choose your password" link's two parts, good for an hour, or
+ * 'chosen' when they already have a password. Null when there's no such login, or (`make: false`) no
+ * password and no link wanted. Never makes a login.
+ */
+export async function memberPasswordLink(accountId: string, email: string, o: { make?: boolean } = {}): Promise<{ u: string; t: string } | 'chosen' | null> {
+  const member = await prisma.hlMember.findFirst({ where: { accountId, user: { email, role: HL_ROLE } }, select: { user: { select: { id: true, passwordHash: true } } } })
+  if (!member) return null
+  if (member.user.passwordHash) return 'chosen'
+  if (o.make === false) return null
+  const link = new URL(await passwordLink(member.user.id, RESET_TTL)).searchParams
+  return { u: link.get('u')!, t: link.get('t')! }
+}
+
 /** Take someone's login off this sub-account; with none left, the login itself goes (and its session ends). */
 export async function removeLogin(accountId: string, userId: string): Promise<void> {
   await prisma.hlMember.deleteMany({ where: { accountId, userId } })

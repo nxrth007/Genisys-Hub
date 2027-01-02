@@ -151,8 +151,9 @@ export async function POST(req: NextRequest) {
   const result = await ingestIntake(body, 'webhook')
   // "No" to a Google Business Profile: the form's "You're in" page links the owner to their setup page.
   // "Yes": it asks them to connect it instead, once Connect Google is switched on.
+  // A new client's link to choose their Genisys OS password goes back too, when that's on (src/lib/hl/first-login.ts).
   const gbpSetupUrl = result.clientId ? ((await setupLinkForNewIntake(result.clientId)) ?? (await connectLinkForNewIntake(result.clientId))) : null
-  return NextResponse.json({ ok: true, id: result.id, clientId: result.clientId, duplicate: result.duplicate, ...(gbpSetupUrl ? { gbpSetupUrl } : {}) })
+  return NextResponse.json({ ok: true, id: result.id, clientId: result.clientId, duplicate: result.duplicate, ...(gbpSetupUrl ? { gbpSetupUrl } : {}), ...(result.firstLoginUrl ? { osLoginUrl: result.firstLoginUrl } : {}) })
 }
 
 /** A GET here is almost always someone checking the URL is live. */
